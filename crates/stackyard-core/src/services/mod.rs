@@ -74,6 +74,7 @@ impl Context<'_> {
             ports: self.ports.clone(),
             restart_on_crash: true,
             stop_with: None,
+            wake_on: None,
         }
     }
 }
@@ -180,7 +181,7 @@ impl ServiceManager {
         let installed = self.get(id).ok_or_else(|| not_installed(def))?;
         // Before ports are checked: a leftover copy would hold them.
         crate::platform::stop_strays(&installed.path.join(program(def.id, self.platform.os)));
-        let ctx = Context {
+        let mut ctx = Context {
             def,
             os: self.platform.os,
             install: &installed.path,
@@ -192,6 +193,22 @@ impl ServiceManager {
                 choose_ports(&self.home, def)?
             },
         };
+        // A database server that may sleep listens on a private port, and
+        // Stackyard holds the usual one to wake it (see `crate::wake`).
+        let mut wake_on = None;
+        if matches!(def.id, "mysql" | "mariadb") {
+            let settings = Settings::load_from(&self.home.join("settings.toml"))?;
+            if let (Some(idle), Some(private)) = (
+                settings.sleep_after("databases"),
+                crate::wake::private_port(),
+            ) {
+                wake_on = Some(crate::wake::WakeOn {
+                    port: ctx.ports[0],
+                    idle,
+                });
+                ctx.ports[0] = private;
+            }
+        }
         for dir in [&ctx.data, &ctx.config] {
             std::fs::create_dir_all(dir).map_err(|source| Error::Io {
                 path: dir.clone(),
@@ -206,8 +223,8 @@ impl ServiceManager {
                 caddy::spec(&ctx, ports, &web::caddy_sites(&sites))
             }
             "mailpit" => mailpit::spec(&ctx),
-            "mysql" => mysql::spec(&ctx),
-            "mariadb" => mariadb::spec(&ctx),
+            "mysql" => mysql::spec(&ctx).map(|spec| ProcessSpec { wake_on, ..spec }),
+            "mariadb" => mariadb::spec(&ctx).map(|spec| ProcessSpec { wake_on, ..spec }),
             "meilisearch" => meilisearch::spec(&ctx),
             "postgres" => postgres::spec(&ctx),
             "redis" => redis::spec(&ctx),

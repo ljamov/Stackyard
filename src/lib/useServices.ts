@@ -66,7 +66,7 @@ export function useServices() {
     stop: (id: string) => run(id, () => api.stopService(id)),
     /** Starts every installed, switched-on service at once; returns what could not start. */
     startAll: async (): Promise<string[]> => {
-      const waiting = services.filter((s) => s.installed && s.state !== "running" && s.state !== "restarting");
+      const waiting = services.filter((s) => s.installed && s.state !== "running" && s.state !== "restarting" && s.state !== "sleeping");
       setBusy((all) => ({ ...all, ...Object.fromEntries(waiting.map((s) => [s.id, true])) }));
       try {
         const done = await api.startAllServices();

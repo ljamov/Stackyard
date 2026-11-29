@@ -328,6 +328,14 @@ pub const MODULES: &[ModuleDef] = &[
         true,
         true,
     ),
+    module(
+        "sleep",
+        "Sleep when idle",
+        Feature,
+        "Stop MySQL, MariaDB and PHP after a while without use to free memory; the next visit starts them again",
+        true,
+        true,
+    ),
 ];
 
 pub fn find(id: &str) -> Option<&'static ModuleDef> {

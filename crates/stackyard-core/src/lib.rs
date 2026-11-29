@@ -50,6 +50,7 @@ pub mod system;
 pub mod themes;
 pub mod thumbnails;
 pub mod videos;
+pub mod wake;
 pub mod web;
 pub mod wordpress;
 pub mod wppackage;

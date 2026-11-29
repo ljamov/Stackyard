@@ -565,6 +565,7 @@ pub fn dev_servers(home: &Path, sites: &[ServedSite]) -> Vec<ProcessSpec> {
                 ports: vec![port],
                 restart_on_crash: true,
                 stop_with: None,
+                wake_on: None,
             })
         })
         .collect()
@@ -638,6 +639,7 @@ fn command_server(
         ports: port.into_iter().collect(),
         restart_on_crash: true,
         stop_with: None,
+        wake_on: None,
     })
 }
 
@@ -660,6 +662,9 @@ pub fn php_processes(
         })
         .collect();
     let os = runtimes.platform().os;
+    let sleep = Settings::load_from(&home.join("settings.toml"))
+        .ok()
+        .and_then(|s| s.sleep_after("php"));
     let mut specs: Vec<ProcessSpec> = versions
         .into_iter()
         .filter_map(|v| runtimes.get(RuntimeKind::Php, v))
@@ -685,7 +690,51 @@ pub fn php_processes(
             }
         }
     }
+    if let Some(idle) = sleep {
+        for spec in &mut specs {
+            sleep_when_idle(spec, idle);
+        }
+    }
     Ok(specs)
+}
+
+/// Moves a PHP process to a private port, with Stackyard holding its usual
+/// one to wake it after it slept (see [`crate::wake`]).
+fn sleep_when_idle(spec: &mut ProcessSpec, idle: std::time::Duration) {
+    let (Some(&public), Some(private)) = (spec.ports.first(), crate::wake::private_port()) else {
+        return;
+    };
+    let (old, new) = (
+        format!("127.0.0.1:{public}"),
+        format!("127.0.0.1:{private}"),
+    );
+    let mut moved = false;
+    for arg in &mut spec.args {
+        if *arg == old {
+            *arg = new.clone();
+            moved = true;
+        }
+    }
+    // php-fpm reads its port from its config file.
+    if !moved {
+        if let Some(conf) = spec
+            .args
+            .iter()
+            .position(|a| a == "--fpm-config")
+            .and_then(|i| spec.args.get(i + 1))
+        {
+            let path = std::path::PathBuf::from(conf);
+            if let Ok(text) = std::fs::read_to_string(&path) {
+                if text.contains(&old) && std::fs::write(&path, text.replace(&old, &new)).is_ok() {
+                    moved = true;
+                }
+            }
+        }
+    }
+    if moved {
+        spec.ports = vec![private];
+        spec.wake_on = Some(crate::wake::WakeOn { port: public, idle });
+    }
 }
 
 /// The first port of PHP processes that serve one site each.
@@ -857,6 +906,7 @@ fn php_process(
         ports: vec![port],
         restart_on_crash: true,
         stop_with: None,
+        wake_on: None,
     })
 }
 

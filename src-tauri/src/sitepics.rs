@@ -123,7 +123,7 @@ pub async fn wp_theme_screenshot(domain: String, theme: String) -> CmdResult<Opt
 
 fn status_of(engine: &Engine, domain: &str) -> CmdResult<Option<SiteDb>> {
     let (site, _) = find_site(domain)?;
-    let running = |id: &str| matches!(engine.state(id), ProcessState::Running { .. });
+    let running = |id: &str| engine.state(id).is_up();
     Ok(sitedb::status(&paths::home(), &site, &running))
 }
 

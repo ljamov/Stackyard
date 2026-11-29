@@ -45,6 +45,46 @@ pub struct Settings {
     /// [`crate::remote::ignore`].
     #[serde(skip_serializing_if = "UploadIgnore::is_empty")]
     pub upload_ignore: UploadIgnore,
+    /// Sleep when idle; see [`crate::wake`].
+    #[serde(skip_serializing_if = "SleepSettings::is_default")]
+    pub sleep: SleepSettings,
+}
+
+/// Which processes sleep when nobody uses them, and after how long.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SleepSettings {
+    /// Minutes without a connection before a process sleeps; 20 when unset.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub minutes: Option<u32>,
+    /// What keeps running however long it is idle: `databases`, `php`.
+    #[serde(skip_serializing_if = "BTreeSet::is_empty")]
+    pub keep_running: BTreeSet<String>,
+}
+
+impl SleepSettings {
+    pub const DEFAULT_MINUTES: u32 = 20;
+
+    fn is_default(&self) -> bool {
+        self == &Self::default()
+    }
+
+    pub fn idle(&self) -> std::time::Duration {
+        let minutes = self
+            .minutes
+            .unwrap_or(Self::DEFAULT_MINUTES)
+            .clamp(1, 24 * 60);
+        std::time::Duration::from_secs(u64::from(minutes) * 60)
+    }
+}
+
+impl Settings {
+    /// How long `kind` (`databases` or `php`) may be idle before it sleeps;
+    /// `None` when it keeps running.
+    pub fn sleep_after(&self, kind: &str) -> Option<std::time::Duration> {
+        (self.module_enabled("sleep") && !self.sleep.keep_running.contains(kind))
+            .then(|| self.sleep.idle())
+    }
 }
 
 /// What AI tools may do through the MCP server.
@@ -70,6 +110,7 @@ impl Default for Settings {
             editor: None,
             interface: toml::Table::new(),
             upload_ignore: UploadIgnore::default(),
+            sleep: SleepSettings::default(),
         }
     }
 }

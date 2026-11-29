@@ -159,7 +159,9 @@ export type ServiceState =
   | { state: "stopped" }
   | { state: "running"; pid: number }
   | { state: "restarting"; attempt: number }
-  | { state: "crashed"; code: number | null };
+  | { state: "crashed"; code: number | null }
+  /** Stopped after a while without use; the next connection starts it. */
+  | { state: "sleeping" };
 
 export type Service = {
   id: string;
@@ -360,6 +362,14 @@ export type SiteVersion = {
 export type DefenderExclusions = { paths: string[]; processes: string[] };
 
 /** Windows Defender exclusions for the sites, Stackyard's data and its servers. */
+/** Sleep when idle: MySQL, MariaDB and PHP stop after a while unused and start on the next visit. */
+export type SleepSettings = {
+  on: boolean;
+  minutes: number;
+  keep_databases: boolean;
+  keep_php: boolean;
+};
+
 export type DefenderStatus = {
   supported: boolean;
   wanted: DefenderExclusions;
@@ -864,6 +874,8 @@ export interface Api {
   defenderStatus(): Promise<DefenderStatus>;
   /** Shows Windows' administrator prompt, then adds the missing Defender exclusions. */
   addDefenderExclusions(): Promise<DefenderStatus>;
+  sleepSettings(): Promise<SleepSettings>;
+  setSleepSettings(minutes: number, keepDatabases: boolean, keepPhp: boolean): Promise<SleepSettings>;
   terminalStatus(): Promise<TerminalStatus>;
   /** Creates or removes the terminal commands and their PATH entry. */
   setTerminal(on: boolean): Promise<TerminalStatus>;
@@ -1160,6 +1172,8 @@ const tauriApi: Api = {
   runSystemSetup: () => invoke("run_system_setup"),
   defenderStatus: () => invoke("defender_status"),
   addDefenderExclusions: () => invoke("add_defender_exclusions"),
+  sleepSettings: () => invoke("sleep_settings"),
+  setSleepSettings: (minutes, keepDatabases, keepPhp) => invoke("set_sleep_settings", { minutes, keepDatabases, keepPhp }),
   terminalStatus: () => invoke("terminal_status"),
   setTerminal: (on) => invoke("set_terminal", { on }),
   onSitesChanged: (handler) => listen("sites-changed", () => handler()),
@@ -1459,6 +1473,7 @@ function browserApi(): Api {
     mod("scheduler", "Task scheduler", "feature", "Run commands on a schedule in a project folder, like cron", false, true),
     mod("images", "Image optimizer", "feature", "Make WebP and AVIF copies of JPG and PNG images, and smaller JPGs and PNGs", true, true),
     mod("videos", "Video optimizer", "feature", "Make web-ready MP4, WebM and GIF copies of videos with FFmpeg (downloaded when you first use it)", true, true),
+    mod("sleep", "Sleep when idle", "feature", "Stop MySQL, MariaDB and PHP after a while without use to free memory; the next visit starts them again", true, true),
   ];
   let dbs: Database[] = [
     { name: "blog", tables: 3, size: 360448 },
@@ -1593,6 +1608,7 @@ function browserApi(): Api {
     processes: ["php-cgi.exe", "mariadbd.exe", "mysqld.exe", "caddy.exe"],
   };
   let defender: DefenderStatus = { supported: true, wanted: preview, missing: preview, read_from_defender: false };
+  let sleep: SleepSettings = { on: true, minutes: 20, keep_databases: false, keep_php: false };
   let system: SystemStatus = {
     needed: ["Send .stack names to Stackyard", "Trust Stackyard's local HTTPS certificate"],
     waiting_for_certificate: false,
@@ -2050,6 +2066,11 @@ function browserApi(): Api {
       return system;
     },
     defenderStatus: async () => defender,
+    sleepSettings: async () => sleep,
+    setSleepSettings: async (minutes, keep_databases, keep_php) => {
+      sleep = { ...sleep, minutes, keep_databases, keep_php };
+      return sleep;
+    },
     addDefenderExclusions: async () => {
       await new Promise((r) => setTimeout(r, 400));
       defender = { ...defender, missing: { paths: [], processes: [] } };
