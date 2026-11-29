@@ -465,6 +465,15 @@ button.tree-name { cursor: pointer; }
 .queue-row { display: flex; flex-direction: column; gap: 4px; padding: 6px 0; border-bottom: 1px solid color-mix(in srgb, var(--border) 50%, transparent); }
 .queue-status { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 60%; }
 .queue-progress { width: 100%; max-width: none; }
+.pane-cell.draggable { cursor: grab; touch-action: none; user-select: none; }
+[data-side][data-over] { background: color-mix(in srgb, var(--accent) 16%, transparent); outline: 1px dashed var(--accent); outline-offset: -1px; }
+.pane-cell.missing { align-self: stretch; }
+.drag-hint { color: var(--accent-ink); }
+.context-menu { position: fixed; z-index: 50; min-width: 210px; padding: 4px; display: flex; flex-direction: column; background: var(--surface); border: 1px solid var(--border-strong); border-radius: 8px; box-shadow: 0 6px 24px color-mix(in srgb, var(--text) 18%, transparent); }
+.context-menu button { text-align: left; background: none; border: 0; padding: 6px 10px; border-radius: 4px; color: var(--text); font-size: 13px; cursor: pointer; }
+.context-menu button:hover:not(:disabled), .context-menu button:focus-visible { background: var(--surface-2); }
+.context-menu button:disabled { color: var(--muted); cursor: default; }
+.context-menu .danger-text { color: var(--error); }
 .upload-history summary { cursor: pointer; }
 .upload-history[open] { display: flex; flex-direction: column; gap: 6px; }
 .history-row { padding: 4px 0; border-bottom: 1px solid color-mix(in srgb, var(--border) 50%, transparent); }
