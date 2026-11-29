@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { IgnoredNote, ignoreForSite } from "../IgnoreList";
-import { ChangeTree, type TreeItem } from "../ChangeTree";
+import { ChangeTree, rememberUnticked, startTicked, type TreeItem } from "../ChangeTree";
 import { ExternalLink } from "../ExternalLink";
 import { api, errorText } from "../../lib/api";
 import { useT } from "../../lib/i18n";
@@ -230,7 +230,8 @@ function SyncChanges({
     const l = await work(t("Comparing with the live site…"), () => wp.syncChanges(domain, way));
     if (!l) return;
     setList(l);
-    setFiles(new Set(l.files.filter((f) => !f.conflict).map((f) => f.path)));
+    const conflicts = new Set(l.files.filter((f) => f.conflict).map((f) => f.path));
+    setFiles(startTicked(`${domain}:${way}`, l.files.map((f) => f.path), (p) => conflicts.has(p)));
     setSwitches(new Set(l.switches.filter((s) => !s.conflict).map((s) => s.id)));
     setSettings(new Set(l.settings.filter((s) => !s.conflict).map((s) => s.name)));
     // Posts and pages are in the database: when only the live side changed
@@ -325,7 +326,10 @@ function SyncChanges({
                   }),
                 )}
                 picked={files}
-                onChange={setFiles}
+                onChange={(next) => {
+                  setFiles(next);
+                  rememberUnticked(`${domain}:${way}`, list.files.filter((f) => !f.conflict).map((f) => f.path), next);
+                }}
                 onIgnore={(path) => {
                   // Saved for next time; taken off this list at once.
                   ignoreForSite(domain, [path]).catch((e) => setError(errorText(e)));

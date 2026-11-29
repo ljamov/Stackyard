@@ -26,7 +26,7 @@ import { InstallOnHost } from "./wordpress/InstallOnHost";
 import { Tip, TipMark } from "./Tip";
 import { ConnectionCheck } from "./ConnectionCheck";
 import { IgnoredNote, SiteIgnoreList, ignoreForSite } from "./IgnoreList";
-import { ChangeTree, type TreeItem } from "./ChangeTree";
+import { ChangeTree, rememberUnticked, startTicked, type TreeItem } from "./ChangeTree";
 import { RemoteBrowser } from "./RemoteBrowser";
 
 type WpLive = NonNullable<WpEnvironment["live"]>;
@@ -683,6 +683,7 @@ function ConnectionCard({
           onRun={(files) => run(files, job.plan.direction)}
           onCancel={() => setJob(null)}
           site={c.site}
+          connectionId={c.id}
           onEditIgnore={onEditIgnore}
         />
       )}
@@ -823,9 +824,11 @@ function PlanView({
   onRun,
   onCancel,
   site,
+  connectionId,
   onEditIgnore,
 }: {
   site: string;
+  connectionId: string;
   onEditIgnore: () => void;
   plan: TransferPlan;
   compare: TransferCompare;
@@ -836,8 +839,16 @@ function PlanView({
   onCancel: () => void;
 }) {
   const upload = plan.direction === "upload";
-  const [picked, setPicked] = useState<Set<string>>(() => new Set(plan.files.map((f) => f.path)));
-  useEffect(() => setPicked(new Set(plan.files.map((f) => f.path))), [plan]);
+  // Unticked files are remembered per server and direction.
+  const remember = `${connectionId}:${plan.direction}`;
+  const paths = plan.files.map((f) => f.path);
+  const [picked, setPickedNow] = useState<Set<string>>(() => startTicked(remember, paths));
+  useEffect(() => setPickedNow(startTicked(remember, plan.files.map((f) => f.path))), [plan, remember]);
+  const setPicked = (next: Set<string>) => {
+    setPickedNow(next);
+    rememberUnticked(remember, paths, next);
+  };
+  const remembered = paths.filter((p) => !picked.has(p)).length;
   const [ignoring, setIgnoring] = useState<string | null>(null);
   const chosen = plan.files.filter((f) => picked.has(f.path));
   const copies = chosen.filter((f) => !f.action.startsWith("delete")).length;
@@ -902,8 +913,9 @@ function PlanView({
           <p className="small">
             {plural(plan.files.length, "file")} differ{plan.files.length === 1 ? "s" : ""}.{" "}
             <span className="muted">
-              {plural(plan.unchanged, "file")} left as they are. Untick what should stay as it is; Ignore puts a file or
-              folder on this site's ignore list.
+              {plural(plan.unchanged, "file")} left as they are. Untick what should stay as it is (remembered for next
+              time); Ignore puts a file or folder on this site's ignore list.
+              {remembered > 0 && ` ${plural(remembered, "file")} unticked.`}
             </span>
           </p>
           <ChangeTree

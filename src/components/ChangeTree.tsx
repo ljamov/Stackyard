@@ -268,3 +268,37 @@ function Rows({
     </>
   );
 }
+
+const REMEMBER_PREFIX = "stackyard.unticked.";
+const REMEMBER_MAX = 2000;
+
+/** Files the user unticked last time for this list (a server or a live site), so they start unticked. */
+export function rememberedUnticked(key: string): Set<string> {
+  try {
+    const raw = localStorage.getItem(REMEMBER_PREFIX + key);
+    const list: unknown = raw ? JSON.parse(raw) : [];
+    return new Set(Array.isArray(list) ? list.filter((x): x is string => typeof x === "string") : []);
+  } catch {
+    return new Set();
+  }
+}
+
+/** Remembers what is unticked in `paths` now; files not in this list stay remembered for when they change again. */
+export function rememberUnticked(key: string, paths: string[], picked: Set<string>) {
+  try {
+    const shown = new Set(paths);
+    const kept = [...rememberedUnticked(key)].filter((p) => !shown.has(p));
+    const now = paths.filter((p) => !picked.has(p));
+    const all = [...now, ...kept].slice(0, REMEMBER_MAX);
+    if (all.length) localStorage.setItem(REMEMBER_PREFIX + key, JSON.stringify(all));
+    else localStorage.removeItem(REMEMBER_PREFIX + key);
+  } catch {
+    // Remembering is only a convenience.
+  }
+}
+
+/** Ticked to start with: every path, less what was unticked last time (and `also`). */
+export function startTicked(key: string, paths: string[], also: (p: string) => boolean = () => false) {
+  const off = rememberedUnticked(key);
+  return new Set(paths.filter((p) => !off.has(p) && !also(p)));
+}
