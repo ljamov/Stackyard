@@ -58,7 +58,7 @@ export function useWorkbenchCommands({
     const open = t("Open");
     const svc = t("Services");
     const installed = shownServices.filter((s) => s.installed);
-    const isRunning = (s: (typeof installed)[number]) => s.state === "running" || s.state === "restarting";
+    const isRunning = (s: (typeof installed)[number]) => s.state === "running" || s.state === "restarting" || s.state === "sleeping";
 
     const commands: Command[] = [
       { id: "workbench.commands", category: view, title: t("Show all commands"), run: () => openPalette("commands") },

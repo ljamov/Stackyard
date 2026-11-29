@@ -81,7 +81,7 @@ impl ServiceItem {
     fn running(&self) -> bool {
         matches!(
             self.state,
-            ProcessState::Running { .. } | ProcessState::Restarting { .. }
+            ProcessState::Running { .. } | ProcessState::Restarting { .. } | ProcessState::Sleeping
         )
     }
 
@@ -89,6 +89,7 @@ impl ServiceItem {
         match self.state {
             ProcessState::Restarting { .. } => format!("{} (restarting)", self.name),
             ProcessState::Crashed { .. } => format!("{} (stopped by a problem)", self.name),
+            ProcessState::Sleeping => format!("{} (sleeping)", self.name),
             _ => self.name.to_string(),
         }
     }
@@ -524,7 +525,7 @@ fn toggle(app: &AppHandle, engine: Arc<Engine>, id: String) {
     std::thread::spawn(move || {
         let running = matches!(
             engine.state(&id),
-            ProcessState::Running { .. } | ProcessState::Restarting { .. }
+            ProcessState::Running { .. } | ProcessState::Restarting { .. } | ProcessState::Sleeping
         );
         let done = if running {
             engine.stop(&id)

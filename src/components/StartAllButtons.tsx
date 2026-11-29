@@ -3,7 +3,7 @@ import type { Service } from "../lib/api";
 import type { ServicesHook } from "../lib/useServices";
 import { useT } from "../lib/i18n";
 
-const isRunning = (s: Service) => s.state === "running" || s.state === "restarting";
+const isRunning = (s: Service) => s.state === "running" || s.state === "restarting" || s.state === "sleeping";
 
 /**
  * Stop all and Start all for a list of services, for the top right of a

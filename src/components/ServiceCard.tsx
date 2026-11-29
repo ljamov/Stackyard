@@ -11,6 +11,7 @@ export const SERVICE_STATE: Record<Service["state"], string> = {
   running: "Running",
   restarting: "Restarting",
   crashed: "Crashed",
+  sleeping: "Sleeping",
 };
 
 export function ServiceCard({
@@ -25,11 +26,11 @@ export function ServiceCard({
   compact?: boolean;
 }) {
   const t = useT();
-  const running = s.state === "running" || s.state === "restarting";
+  const running = s.state === "running" || s.state === "restarting" || s.state === "sleeping";
   const busy = hook.busy[s.id] || s.installing;
   const error = hook.errors[s.id];
   const status = t(s.installing ? "Installing" : s.installed ? SERVICE_STATE[s.state] : "Not installed");
-  const tone = s.state === "running" ? "ok" : s.state === "crashed" ? "error" : s.state === "restarting" ? "warn" : "";
+  const tone = s.state === "running" ? "ok" : s.state === "crashed" ? "error" : s.state === "restarting" ? "warn" : s.state === "sleeping" ? "sleep" : "";
 
   const primary = !s.installed ? (
     <button

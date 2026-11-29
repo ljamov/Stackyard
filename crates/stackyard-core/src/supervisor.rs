@@ -16,6 +16,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
+use crate::wake::{Proxy, WakeOn};
 use crate::{ports, Error, Result};
 
 const POLL_INTERVAL: Duration = Duration::from_millis(250);
@@ -44,6 +45,9 @@ pub struct ProcessSpec {
     /// ended. Windows has no polite signal, so a database server would be
     /// killed mid-write and run crash recovery at its next start.
     pub stop_with: Option<StopCommand>,
+    /// Sleep when idle: the process listens on its own (private) port and
+    /// Stackyard holds this one, starting it again on the first connection.
+    pub wake_on: Option<WakeOn>,
 }
 
 /// A program and its arguments; see [`ProcessSpec::stop_with`].
@@ -53,9 +57,24 @@ pub type StopCommand = (PathBuf, Vec<String>);
 #[serde(tag = "state", rename_all = "lowercase")]
 pub enum ProcessState {
     Stopped,
-    Running { pid: u32 },
-    Restarting { attempt: u32 },
-    Crashed { code: Option<i32> },
+    Running {
+        pid: u32,
+    },
+    Restarting {
+        attempt: u32,
+    },
+    Crashed {
+        code: Option<i32>,
+    },
+    /// Stopped because nobody used it; the next connection starts it.
+    Sleeping,
+}
+
+impl ProcessState {
+    /// Running, or asleep and woken by the next connection.
+    pub fn is_up(&self) -> bool {
+        matches!(self, ProcessState::Running { .. } | ProcessState::Sleeping)
+    }
 }
 
 struct Entry {
@@ -65,6 +84,8 @@ struct Entry {
     restarts: u32,
     started_at: Instant,
     restart_at: Option<Instant>,
+    /// Holds the usual port while the process may sleep.
+    proxy: Option<Arc<Proxy>>,
 }
 
 type Listener = Box<dyn Fn() + Send + Sync>;
@@ -126,6 +147,10 @@ impl Supervisor {
 
     /// Starts a process, or returns the pid if it is already running.
     pub fn start(&self, spec: ProcessSpec) -> Result<u32> {
+        // Asleep counts as started: the next connection wakes it.
+        if self.state(&spec.id) == ProcessState::Sleeping {
+            return Ok(0);
+        }
         let pid = self.start_locked(spec)?;
         self.shared.changed();
         Ok(pid)
@@ -140,7 +165,18 @@ impl Supervisor {
         {
             return Ok(*pid);
         }
-        if let Some(port) = spec.ports.iter().copied().find(|p| !ports::is_free(*p)) {
+        // A proxy left from before (the process crashed) lets go of its port.
+        if let Some(old) = entries.get_mut(&spec.id).and_then(|e| e.proxy.take()) {
+            old.close();
+        }
+        let public = spec.wake_on.as_ref().map(|w| w.port);
+        if let Some(port) = spec
+            .ports
+            .iter()
+            .copied()
+            .chain(public)
+            .find(|p| !ports::is_free(*p))
+        {
             return Err(Error::PortInUse {
                 name: spec.name.clone(),
                 port,
@@ -151,6 +187,25 @@ impl Supervisor {
             source,
         })?;
         let pid = child.id();
+        let proxy = match (&spec.wake_on, spec.ports.first()) {
+            (Some(wake_on), Some(&target)) => {
+                let weak = Arc::downgrade(&self.shared);
+                let id = spec.id.clone();
+                let started = Proxy::start(
+                    wake_on.port,
+                    target,
+                    Box::new(move || weak.upgrade().is_some_and(|shared| wake(&shared, &id))),
+                );
+                match started {
+                    Ok(proxy) => Some(proxy),
+                    Err(e) => {
+                        terminate(child, spec.stop_with.as_ref());
+                        return Err(e);
+                    }
+                }
+            }
+            _ => None,
+        };
         entries.insert(
             spec.id.clone(),
             Entry {
@@ -160,6 +215,7 @@ impl Supervisor {
                 restarts: 0,
                 started_at: Instant::now(),
                 restart_at: None,
+                proxy,
             },
         );
         Ok(pid)
@@ -174,16 +230,24 @@ impl Supervisor {
                 .ok_or_else(|| Error::UnknownProcess(id.to_string()))?;
             entry.state = ProcessState::Stopped;
             entry.restart_at = None;
-            (entry.child.take(), entry.spec.stop_with.clone())
+            (
+                entry.child.take(),
+                entry.spec.stop_with.clone(),
+                entry.proxy.take(),
+            )
         };
         self.shared.changed();
-        if let (Some(child), stop_with) = child {
+        if let Some(proxy) = &child.2 {
+            proxy.close();
+        }
+        if let (Some(child), stop_with, _) = child {
             terminate(child, stop_with.as_ref());
         }
         Ok(())
     }
 
     pub fn stop_all(&self) {
+        let mut proxies = Vec::new();
         let children: Vec<(Child, Option<StopCommand>)> = {
             let mut entries = self.shared.lock();
             entries
@@ -191,12 +255,16 @@ impl Supervisor {
                 .filter_map(|entry| {
                     entry.state = ProcessState::Stopped;
                     entry.restart_at = None;
+                    proxies.extend(entry.proxy.take());
                     let stop_with = entry.spec.stop_with.clone();
                     entry.child.take().map(|child| (child, stop_with))
                 })
                 .collect()
         };
         self.shared.changed();
+        for proxy in proxies {
+            proxy.close();
+        }
         // Side by side, so quitting waits for the slowest, not for the sum.
         std::thread::scope(|scope| {
             for (child, stop_with) in children {
@@ -287,9 +355,13 @@ fn watch(shared: Weak<Shared>) {
         let now = Instant::now();
         let mut entries = shared.lock();
         let mut changed = false;
+        let mut sleepers = Vec::new();
         for entry in entries.values_mut() {
             let before = std::mem::discriminant(&entry.state);
             check_exit(entry, now);
+            if let Some(child) = fall_asleep(entry, now) {
+                sleepers.push((child, entry.spec.stop_with.clone()));
+            }
             if entry.restart_at.is_some_and(|at| now >= at) {
                 entry.restart_at = None;
                 entry.restarts += 1;
@@ -308,7 +380,78 @@ fn watch(shared: Weak<Shared>) {
         if changed {
             shared.changed();
         }
+        for (child, stop_with) in sleepers {
+            // A clean database stop can take seconds; the watch goes on.
+            let _ = std::thread::Builder::new()
+                .name("stackyard-sleep".into())
+                .spawn(move || terminate(child, stop_with.as_ref()));
+        }
     }
+}
+
+/// A running process that may sleep and had no connection for its idle
+/// time is marked asleep; returns its process to stop.
+fn fall_asleep(entry: &mut Entry, now: Instant) -> Option<Child> {
+    let idle = entry.spec.wake_on.as_ref()?.idle;
+    let proxy = entry.proxy.as_ref()?;
+    let quiet = matches!(entry.state, ProcessState::Running { .. })
+        && proxy.open() == 0
+        && proxy.idle_for() >= idle
+        && now.duration_since(entry.started_at) >= idle;
+    if !quiet {
+        return None;
+    }
+    entry.state = ProcessState::Sleeping;
+    entry.restart_at = None;
+    entry.child.take()
+}
+
+/// Starts a sleeping process again, for a connection that came in; `true`
+/// once it runs (or is restarting, so the connection may wait for it).
+fn wake(shared: &Shared, id: &str) -> bool {
+    let spec = {
+        let entries = shared.lock();
+        match entries.get(id) {
+            Some(Entry {
+                state: ProcessState::Running { .. } | ProcessState::Restarting { .. },
+                ..
+            }) => return true,
+            Some(entry) if entry.state == ProcessState::Sleeping => entry.spec.clone(),
+            _ => return false,
+        }
+    };
+    // The process put to sleep may still be letting go of its port.
+    let until = Instant::now() + Duration::from_secs(30);
+    while !spec.ports.iter().all(|p| ports::is_free(*p)) && Instant::now() < until {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let woke = {
+        let mut entries = shared.lock();
+        let Some(entry) = entries.get_mut(id) else {
+            return false;
+        };
+        if entry.state != ProcessState::Sleeping {
+            return matches!(entry.state, ProcessState::Running { .. });
+        }
+        match spawn(&entry.spec, &shared.log_dir) {
+            Ok(child) => {
+                entry.state = ProcessState::Running { pid: child.id() };
+                entry.child = Some(child);
+                entry.started_at = Instant::now();
+                entry.restarts = 0;
+                if let Some(proxy) = &entry.proxy {
+                    proxy.touch();
+                }
+                true
+            }
+            Err(_) => {
+                entry.state = ProcessState::Crashed { code: None };
+                false
+            }
+        }
+    };
+    shared.changed();
+    woke
 }
 
 /// Notices a process that exited on its own and decides what happens next.
@@ -484,6 +627,7 @@ mod tests {
             ports: Vec::new(),
             restart_on_crash: false,
             stop_with: None,
+            wake_on: None,
         }
     }
 
@@ -496,6 +640,35 @@ mod tests {
             std::thread::sleep(Duration::from_millis(50));
         }
         false
+    }
+
+    #[test]
+    fn sleeps_when_idle_and_wakes_on_a_connection() {
+        let supervisor = Supervisor::new(crate::testutil::tempdir());
+        let mut spec = sleeper("napper");
+        let private = crate::wake::private_port().unwrap();
+        let public = crate::wake::private_port().unwrap();
+        spec.ports = vec![private];
+        spec.wake_on = Some(WakeOn {
+            port: public,
+            idle: Duration::from_millis(300),
+        });
+        supervisor.start(spec).unwrap();
+        assert!(wait_for(
+            || supervisor.state("napper") == ProcessState::Sleeping
+        ));
+        // Asked to start again while asleep: stays asleep until used.
+        assert_eq!(supervisor.start(sleeper("napper")).unwrap(), 0);
+        let _client =
+            std::net::TcpStream::connect((std::net::Ipv4Addr::LOCALHOST, public)).unwrap();
+        assert!(wait_for(|| matches!(
+            supervisor.state("napper"),
+            ProcessState::Running { .. }
+        )));
+        supervisor.stop("napper").unwrap();
+        assert_eq!(supervisor.state("napper"), ProcessState::Stopped);
+        // The public port is let go when it stops.
+        assert!(wait_for(|| ports::is_free(public)));
     }
 
     #[test]
@@ -552,6 +725,7 @@ mod tests {
         sup.start(ProcessSpec {
             restart_on_crash: true,
             stop_with: None,
+            wake_on: None,
             ..crasher("flaky")
         })
         .unwrap();

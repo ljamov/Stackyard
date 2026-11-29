@@ -33,7 +33,7 @@ export function StatusBar({
 }) {
   const t = useT();
   const { status: update } = useUpdate();
-  const running = shownServices.filter((s) => s.state === "running").length;
+  const running = shownServices.filter((s) => s.state === "running" || s.state === "sleeping").length;
   const crashed = shownServices.some((s) => s.state === "crashed");
   const tone = crashed ? "error" : running > 0 ? "ok" : "";
 

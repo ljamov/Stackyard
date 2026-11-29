@@ -62,8 +62,12 @@ impl Engine {
         self.supervisor.state(id)
     }
 
+    /// Running, or asleep with its port held, so it wakes when used.
     fn is_running(&self, id: &str) -> bool {
-        matches!(self.state(id), ProcessState::Running { .. })
+        matches!(
+            self.state(id),
+            ProcessState::Running { .. } | ProcessState::Sleeping
+        )
     }
 
     /// Starts a service; `caddy` serves the sites, with PHP for each version they use.
@@ -228,7 +232,9 @@ impl Engine {
             .filter(|def| {
                 matches!(
                     self.state(def.id),
-                    ProcessState::Running { .. } | ProcessState::Restarting { .. }
+                    ProcessState::Running { .. }
+                        | ProcessState::Restarting { .. }
+                        | ProcessState::Sleeping
                 )
             })
             .map(|def| def.id.to_string())

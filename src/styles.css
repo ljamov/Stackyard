@@ -309,6 +309,8 @@ input[type="range"]::-moz-range-thumb { width: 12px; height: 12px; border-radius
 .dot.ok { background: var(--ok); }
 .dot.warn { background: var(--warn); }
 .dot.error { background: var(--error); }
+.status.sleep { color: var(--muted, inherit); }
+.dot.sleep { background: transparent; box-shadow: inset 0 0 0 1.5px var(--ok); }
 .log { max-height: 360px; overflow: auto; white-space: pre-wrap; word-break: break-all; margin: 0; }
 .task .grow { flex: 1 1 auto; min-width: 0; }
 .task code, .task .path { overflow-wrap: anywhere; }

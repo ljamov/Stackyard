@@ -42,6 +42,7 @@ mod perf;
 mod remote;
 mod sitepics;
 mod sitetools;
+mod sleep;
 mod tray;
 mod updates;
 mod wordpress;
@@ -823,7 +824,7 @@ async fn phpmyadmin_open(app: AppHandle) -> CmdResult<()> {
 pub(crate) async fn open_phpmyadmin(app: AppHandle, database: Option<String>) -> CmdResult<()> {
     let engine = app.state::<Arc<Engine>>().inner().clone();
     let url = tauri::async_runtime::spawn_blocking(move || {
-        let running = |id: &str| matches!(engine.state(id), ProcessState::Running { .. });
+        let running = |id: &str| engine.state(id).is_up();
         if !running("caddy") {
             engine.start("caddy").map_err(err)?;
         }
@@ -1792,7 +1793,7 @@ async fn add_starter_site(
             "" => settings.sites_folder(&home).join(&site_name),
             typed => paths::expand_home(std::path::Path::new(typed)),
         };
-        let running = |id: &str| matches!(engine.state(id), ProcessState::Running { .. });
+        let running = |id: &str| engine.state(id).is_up();
         if starter.needs_database() {
             start_database(&engine, starter.name())?;
         }
@@ -1860,7 +1861,7 @@ async fn add_starter_site(
 
 /// Starts MySQL or MariaDB, whichever is installed, unless one runs.
 fn start_database(engine: &Engine, needed_by: &str) -> CmdResult<()> {
-    let running = |id: &str| matches!(engine.state(id), ProcessState::Running { .. });
+    let running = |id: &str| engine.state(id).is_up();
     if running("mysql") || running("mariadb") {
         return Ok(());
     }
@@ -2167,7 +2168,7 @@ fn unpark_folder(app: AppHandle, path: String) -> CmdResult<Vec<String>> {
 /// background so the interface stays responsive.
 /// Starts MySQL or MariaDB unless one is running, for work that needs a database.
 pub(crate) fn ensure_database(engine: &Engine) -> CmdResult<()> {
-    let running = |id: &str| matches!(engine.state(id), ProcessState::Running { .. });
+    let running = |id: &str| engine.state(id).is_up();
     if running("mysql") || running("mariadb") {
         return Ok(());
     }
@@ -2623,6 +2624,8 @@ pub fn run() {
             system_status,
             run_system_setup,
             defender_status,
+            sleep::sleep_settings,
+            sleep::set_sleep_settings,
             add_defender_exclusions,
             terminal_status,
             set_terminal,

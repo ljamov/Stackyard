@@ -1662,6 +1662,7 @@ fn print_status(client: &control::Client, response: Response) {
     for service in &services {
         let state = match service.state {
             ProcessState::Stopped => "stopped".to_string(),
+            ProcessState::Sleeping => "sleeping (starts when used)".to_string(),
             ProcessState::Running { pid } => format!("running (pid {pid})"),
             ProcessState::Restarting { attempt } => format!("restarting (attempt {attempt})"),
             ProcessState::Crashed { code: Some(code) } => {
