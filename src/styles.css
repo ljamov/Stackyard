@@ -408,6 +408,13 @@ details summary { cursor: pointer; color: var(--text-2); }
 .remote-panel h3 { margin: 0; font: 600 14px var(--display); }
 
 .remote-files { max-height: 280px; }
+.self-start { align-self: flex-start; }
+.ignore-chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.ignore-chip { font: 12px var(--mono); padding: 2px 8px; border-radius: 999px; border: 1px solid var(--border-strong); background: var(--surface-2); color: var(--text-2); white-space: nowrap; }
+button.ignore-chip { cursor: pointer; }
+button.ignore-chip:hover { border-color: var(--accent); }
+.ignore-chip.off { background: transparent; color: var(--muted); text-decoration: line-through; border-style: dashed; }
+.ignore-note { gap: 6px; }
 .remote-browser .grid-wrap { max-height: 360px; }
 .check.small { min-height: 32px; font-size: 13px; }
 

@@ -231,6 +231,8 @@ export type WpSyncChanges = {
   live_php: string;
   local_wordpress: string;
   notes: string[];
+  /** Files and folders here that the ignore list (or the clone) left out, e.g. `.claude`. */
+  ignored: string[];
 };
 export type WpPushed = { backup: string; files: number; switches: number; settings: number; site_answers: boolean; notes: string[] };
 export type WpInstalled = { backup: string; files: number; site_answers: boolean; notes: string[] };
@@ -851,6 +853,7 @@ function mockWp(): WpApi {
         live_php: "8.2.29",
         local_wordpress: "6.8.3",
         notes: [],
+        ignored: push ? [".claude", ".git", "wp-content/themes/shop/node_modules", "CLAUDE.md"] : [],
       };
     },
     push: async (domain, choice) => {

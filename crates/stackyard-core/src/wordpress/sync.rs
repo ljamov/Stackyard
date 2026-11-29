@@ -154,7 +154,7 @@ pub fn forget_base(home: &Path, domain: &str) {
 fn as_live(files: &Manifest, content: &str) -> Manifest {
     files
         .iter()
-        .filter(|(rel, _)| !left_out(rel, content))
+        .filter(|(rel, _)| !left_out(rel, content, &[]))
         .map(|(rel, e)| {
             (
                 rel.clone(),
@@ -200,9 +200,11 @@ pub(super) fn record_after_clone(
 
 /// Files neither push nor pull touches: each side's config, the live
 /// object cache, Stackyard's own files, caches and backups kept inside
-/// the site.
-fn left_out(rel: &str, content: &str) -> bool {
-    merge::kept_apart(rel, content)
+/// the site, and what `ignore` names (the ignore list, and what the clone
+/// left out).
+fn left_out(rel: &str, content: &str, ignore: &[String]) -> bool {
+    remote::sync::skipped(rel, ignore)
+        || merge::kept_apart(rel, content)
         || super::one_side_only(rel, content)
         || live::SKIP
             .iter()
@@ -251,6 +253,7 @@ fn file_list(
     local: &Manifest,
     live: &Manifest,
     content: &str,
+    ignore: &[String],
     media_from_live: bool,
 ) -> Vec<FileChange> {
     let empty = Manifest::new();
@@ -266,7 +269,7 @@ fn file_list(
     }
     let mut out = Vec::new();
     for rel in paths {
-        if left_out(rel, content) {
+        if left_out(rel, content, ignore) {
             continue;
         }
         let media = snapshot::is_media(rel);
@@ -416,6 +419,9 @@ pub struct SyncChanges {
     pub live_php: String,
     pub local_wordpress: String,
     pub notes: Vec<String>,
+    /// Files and folders here the ignore list (or the clone) left out,
+    /// e.g. `.claude` or `wp-content/themes/site/node_modules`.
+    pub ignored: Vec<String>,
 }
 
 // ---------------------------------------------------------------------------
@@ -639,6 +645,9 @@ struct Reached<'a> {
     wp: WpSite,
     env: Environment,
     live: Live,
+    /// Paths neither side's files are taken from: what the clone left out
+    /// and the site's ignore list.
+    ignore: Vec<String>,
     server: Server<'a>,
     info: Info,
     work: PathBuf,
@@ -721,15 +730,23 @@ fn reach<'a>(
             return Err(e);
         }
     };
+    let ignore = ignore_of(home, domain, &live);
     Ok(Reached {
         site,
         wp,
         env,
         live,
+        ignore,
         server,
         info,
         work,
     })
+}
+
+fn ignore_of(home: &Path, domain: &str, live: &Live) -> Vec<String> {
+    let mut ignore = live.left_out.clone();
+    ignore.extend(remote::ignore::for_site(home, domain));
+    ignore
 }
 
 fn media_from_live(r: &Reached) -> bool {
@@ -803,8 +820,15 @@ fn compare(home: &Path, r: &Reached, way: Way, progress: OnProgress) -> Result<C
     let mut local_files = snapshot::manifest_with(&r.site.path, &known)?;
     // What was left out of the clone (copied by hand, maybe) stays out of
     // the comparison on both sides.
-    local_files.retain(|rel, _| !remote::sync::skipped(rel, &r.live.left_out));
-    let (live_files, lister) = r.server.files(from_live, &r.live.left_out, progress)?;
+    let ignored = remote::ignore::collapse(
+        local_files
+            .keys()
+            .filter(|rel| !merge::kept_apart(rel, &content)),
+        &r.ignore,
+        remote::sync::MAX_IGNORED_SHOWN,
+    );
+    local_files.retain(|rel, _| !remote::sync::skipped(rel, &r.ignore));
+    let (live_files, lister) = r.server.files(from_live, &r.ignore, progress)?;
     if let Some(b) = base.as_mut().filter(|b| b.live_lister != lister) {
         rekey(b, &live_files, lister);
         save_base(home, &domain, b)?;
@@ -826,6 +850,7 @@ fn compare(home: &Path, r: &Reached, way: Way, progress: OnProgress) -> Result<C
         &local_files,
         &live_files,
         &content,
+        &r.ignore,
         from_live,
     );
     let mut notes = Vec::new();
@@ -934,6 +959,7 @@ fn compare(home: &Path, r: &Reached, way: Way, progress: OnProgress) -> Result<C
             live_php: r.info.php.clone(),
             local_wordpress,
             notes,
+            ignored,
         },
         local_files,
         live_files,
@@ -1545,8 +1571,7 @@ pub fn push(
 
     // In step again: the new base.
     say(progress, Stage::Finishing, "Noting where both sides stand…")?;
-    let (live_files, live_lister) =
-        s.files(media_from_live(&r), &r.live.left_out, &mut |_| true)?;
+    let (live_files, live_lister) = s.files(media_from_live(&r), &r.ignore, &mut |_| true)?;
     let live_facts = s.facts().ok();
     let content = merge::content_rel(&r.wp);
     let base = advance_base(
@@ -1618,7 +1643,8 @@ fn advance_base(old: Option<Base>, choice: &Choice, now: Now, content: &str) -> 
             live_facts: now.live_facts,
             local_facts: now.local_facts,
         };
-        base.live_files.retain(|rel, _| !left_out(rel, content));
+        base.live_files
+            .retain(|rel, _| !left_out(rel, content, &[]));
         return base;
     };
     base.at = env::now();
@@ -2165,11 +2191,13 @@ pub fn install(
         synced_at: 0,
         left_out: Vec::new(),
     };
+    let ignore = ignore_of(home, &site.domain(), &live);
     let mut r = Reached {
         site,
         wp,
         env: environment,
         live,
+        ignore,
         server,
         info: Info::default(),
         work,
@@ -2265,7 +2293,7 @@ pub fn install(
     let sending: Vec<&String> = local_files
         .iter()
         .filter(|(rel, entry)| {
-            !left_out(rel, &content)
+            !left_out(rel, &content, &r.ignore)
                 && !crate::livepaths::stays_here(&r.site.path, rel)
                 && !same_across(Some(entry), live_files.get(*rel), false)
         })
@@ -2481,6 +2509,50 @@ mod tests {
     }
 
     #[test]
+    fn ignored_files_are_never_pushed_or_removed() {
+        // The clone brought the theme's .git; it was deleted here since.
+        let base = Base {
+            at: 1,
+            live_lister: Lister::Walk,
+            local_files: files(&[
+                ("wp-content/themes/a/style.css", entry(10, 100, Some("x"))),
+                ("wp-content/themes/a/.git/HEAD", entry(4, 100, Some("g"))),
+            ]),
+            live_files: files(&[
+                ("wp-content/themes/a/style.css", entry(10, 100, None)),
+                ("wp-content/themes/a/.git/HEAD", entry(4, 100, None)),
+            ]),
+            ..Base::default()
+        };
+        let local = files(&[
+            ("wp-content/themes/a/style.css", entry(11, 200, Some("y"))),
+            (".claude/settings.json", entry(3, 200, Some("c"))),
+            (
+                "wp-content/themes/a/node_modules/x/i.js",
+                entry(3, 200, Some("n")),
+            ),
+            (".env", entry(3, 200, Some("e"))),
+        ]);
+        let live = base.live_files.clone();
+        let ignore = crate::remote::ignore::UploadIgnore::default().for_site("a.stack");
+        let push = file_list(
+            Way::Push,
+            Some(&base),
+            &local,
+            &live,
+            "wp-content",
+            &ignore,
+            false,
+        );
+        let got: Vec<&str> = push.iter().map(|f| f.path.as_str()).collect();
+        assert_eq!(got, vec!["wp-content/themes/a/style.css"]);
+        // Without a base every local file would be offered.
+        let push = file_list(Way::Push, None, &local, &live, "wp-content", &ignore, false);
+        let got: Vec<&str> = push.iter().map(|f| f.path.as_str()).collect();
+        assert_eq!(got, vec!["wp-content/themes/a/style.css"]);
+    }
+
+    #[test]
     fn lists_what_changed_on_each_side() {
         let base = Base {
             at: 1,
@@ -2509,7 +2581,15 @@ mod tests {
             ("index.php", entry(5, 100, None)),
             ("wp-content/uploads/2026/10/a.jpg", entry(7, 300, None)),
         ]);
-        let push = file_list(Way::Push, Some(&base), &local, &live, "wp-content", false);
+        let push = file_list(
+            Way::Push,
+            Some(&base),
+            &local,
+            &live,
+            "wp-content",
+            &[],
+            false,
+        );
         let got: Vec<(&str, Change, bool)> = push
             .iter()
             .map(|f| (f.path.as_str(), f.change, f.conflict))
@@ -2523,7 +2603,15 @@ mod tests {
                 ("wp-content/themes/a/style.css", Change::Changed, false),
             ]
         );
-        let pull = file_list(Way::Pull, Some(&base), &local, &live, "wp-content", false);
+        let pull = file_list(
+            Way::Pull,
+            Some(&base),
+            &local,
+            &live,
+            "wp-content",
+            &[],
+            false,
+        );
         let got: Vec<(&str, Change, bool)> = pull
             .iter()
             .map(|f| (f.path.as_str(), f.change, f.conflict))
@@ -2536,10 +2624,18 @@ mod tests {
             ]
         );
         // Media left on the live site is not pulled.
-        let pull = file_list(Way::Pull, Some(&base), &local, &live, "wp-content", true);
+        let pull = file_list(
+            Way::Pull,
+            Some(&base),
+            &local,
+            &live,
+            "wp-content",
+            &[],
+            true,
+        );
         assert!(pull.iter().all(|f| f.group != "media"));
         // Without a base, differences are offered as conflicts, never removals.
-        let none = file_list(Way::Push, None, &local, &live, "wp-content", false);
+        let none = file_list(Way::Push, None, &local, &live, "wp-content", &[], false);
         assert!(none
             .iter()
             .all(|f| f.conflict && f.change != Change::Removed));

@@ -9,8 +9,9 @@ use std::sync::{Arc, Mutex};
 
 use serde::Serialize;
 use stackyard_core::git;
+use stackyard_core::paths;
 use stackyard_core::remote::{
-    self, secrets, Compare, Connection, ConnectionInput, Direction, Listing, Outcome, Plan,
+    self, ignore, secrets, Compare, Connection, ConnectionInput, Direction, Listing, Outcome, Plan,
     PlannedFile, Progress, RemoteStore, Sessions,
 };
 use stackyard_core::services::ServiceManager;
@@ -273,8 +274,14 @@ pub async fn remote_plan(
     paths: Option<Vec<String>>,
 ) -> CmdResult<Plan> {
     require("remote")?;
-    let connection = connection(&id)?;
+    let mut connection = connection(&id)?;
     let local = remote::local_root(&connection, &site_folder(&connection.site)?);
+    // The ignore list goes with the connection's own.
+    for pattern in ignore::for_site(&paths::home(), &connection.site) {
+        if !connection.skip.contains(&pattern) {
+            connection.skip.push(pattern);
+        }
+    }
     blocking(move || {
         let busy = Busy::start(&app, &id)?;
         app.state::<RemoteState>()
@@ -392,4 +399,57 @@ pub fn site_renamed(old: &str, new: &str) {
             let _ = store.save();
         }
     }
+}
+
+/// The ignore list, for Settings and for one site's Servers tab.
+#[derive(Serialize)]
+pub struct IgnoreView {
+    /// What Stackyard leaves out unless changed.
+    defaults: Vec<String>,
+    /// The list for every site.
+    all: Vec<String>,
+    /// `all` was changed from the defaults.
+    changed: bool,
+    /// The site's own entries (`!name` takes a name off); empty without a site.
+    site: Vec<String>,
+    /// What the site leaves out in the end; `all` without a site.
+    used: Vec<String>,
+}
+
+fn ignore_view(settings: &Settings, site: Option<&str>) -> IgnoreView {
+    let list = &settings.upload_ignore;
+    IgnoreView {
+        defaults: ignore::DEFAULTS.iter().map(|s| s.to_string()).collect(),
+        all: list.all(),
+        changed: list.all.is_some(),
+        site: site.map(|d| list.site(d)).unwrap_or_default(),
+        used: site.map_or_else(|| list.all(), |d| list.for_site(d)),
+    }
+}
+
+#[tauri::command]
+pub fn upload_ignore(site: Option<String>) -> CmdResult<IgnoreView> {
+    let settings = Settings::load().map_err(err)?;
+    Ok(ignore_view(&settings, site.as_deref()))
+}
+
+/// Changes the list for every site; `None` puts the defaults back.
+#[tauri::command]
+pub fn set_upload_ignore(list: Option<Vec<String>>, site: Option<String>) -> CmdResult<IgnoreView> {
+    let mut settings = Settings::load().map_err(err)?;
+    settings.upload_ignore.set_all(list);
+    settings.save().map_err(err)?;
+    Ok(ignore_view(&settings, site.as_deref()))
+}
+
+/// Changes one site's own entries.
+#[tauri::command]
+pub fn set_site_upload_ignore(site: String, list: Vec<String>) -> CmdResult<IgnoreView> {
+    if !ignore::known_site(&paths::home(), &site) && site_folder(&site).is_err() {
+        return Err(format!("no site named {site}"));
+    }
+    let mut settings = Settings::load().map_err(err)?;
+    settings.upload_ignore.set_site(&site, list);
+    settings.save().map_err(err)?;
+    Ok(ignore_view(&settings, Some(&site)))
 }

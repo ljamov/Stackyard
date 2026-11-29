@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { IgnoredNote } from "../IgnoreList";
 import { ExternalLink } from "../ExternalLink";
 import { api, errorText } from "../../lib/api";
 import { useT } from "../../lib/i18n";
@@ -76,7 +77,18 @@ export function Progress({ progress, onStop }: { progress: WpSyncProgress | null
 
 /** The Live site part of a WordPress copy's Servers & Git tab; it waits
  * to learn which site is the main one (this, or the one it is a staging of). */
-export function LiveSiteTab({ domain, live, ask }: { domain: string; live: Live; ask?: LiveAsk | null }) {
+export function LiveSiteTab({
+  domain,
+  live,
+  ask,
+  onEditIgnore,
+}: {
+  domain: string;
+  live: Live;
+  ask?: LiveAsk | null;
+  /** Opens the site's ignore list. */
+  onEditIgnore?: () => void;
+}) {
   const [main, setMain] = useState<string | null>(null);
   useEffect(() => {
     wp.stagings(domain)
@@ -84,12 +96,24 @@ export function LiveSiteTab({ domain, live, ask }: { domain: string; live: Live;
       .catch(() => setMain(domain));
   }, [domain]);
   if (!main) return null;
-  return <LivePanel key={ask?.at ?? 0} domain={domain} main={main} live={live} ask={ask ?? undefined} />;
+  return <LivePanel key={ask?.at ?? 0} domain={domain} main={main} live={live} ask={ask ?? undefined} onEditIgnore={onEditIgnore} />;
 }
 
 /** Push to and pull from the live site this copy was cloned from: changes
  * since they were last in step, or single posts and pages. */
-export function LivePanel({ domain, main, live, ask }: { domain: string; main: string; live: Live; ask?: LiveAsk }) {
+export function LivePanel({
+  domain,
+  main,
+  live,
+  ask,
+  onEditIgnore,
+}: {
+  domain: string;
+  main: string;
+  live: Live;
+  ask?: LiveAsk;
+  onEditIgnore?: () => void;
+}) {
   const t = useT();
   const [way, setWay] = useState<WpWay>(ask?.way ?? "pull");
   const panel = useRef<HTMLElement>(null);
@@ -140,7 +164,7 @@ export function LivePanel({ domain, main, live, ask }: { domain: string; main: s
           </label>
         </div>
       </div>
-      {mode === "changes" ? <SyncChanges key={way} domain={domain} main={main} way={way} onError={onError} /> : <LivePosts key={way} domain={domain} way={way} />}
+      {mode === "changes" ? <SyncChanges key={way} domain={domain} main={main} way={way} onError={onError} onEditIgnore={onEditIgnore} /> : <LivePosts key={way} domain={domain} way={way} />}
       <details open={backupsShown} onToggle={(e) => setBackupsShown((e.target as HTMLDetailsElement).open)}>
         <summary className="small">{t("Backups of the live site")}</summary>
         {backupsShown && <LiveBackups domain={domain} />}
@@ -149,7 +173,19 @@ export function LivePanel({ domain, main, live, ask }: { domain: string; main: s
   );
 }
 
-function SyncChanges({ domain, main, way, onError }: { domain: string; main: string; way: WpWay; onError: (error: string) => void }) {
+function SyncChanges({
+  domain,
+  main,
+  way,
+  onError,
+  onEditIgnore,
+}: {
+  domain: string;
+  main: string;
+  way: WpWay;
+  onError: (error: string) => void;
+  onEditIgnore?: () => void;
+}) {
   const t = useT();
   const [list, setList] = useState<WpSyncChanges | null>(null);
   const [files, setFiles] = useState<Set<string>>(new Set());
@@ -267,6 +303,7 @@ function SyncChanges({ domain, main, way, onError }: { domain: string; main: str
               {n}
             </p>
           ))}
+          <IgnoredNote ignored={list.ignored ?? []} site={domain} onEdit={onEditIgnore} />
           {nothing && level !== "everything" && <p className="muted small">{t("No files, plugins or settings changed.")}</p>}
           {!push && level !== "everything" && list.live_content_changed && (
             <p className="warn small">

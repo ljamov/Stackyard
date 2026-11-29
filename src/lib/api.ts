@@ -625,6 +625,22 @@ export type TransferPlan = {
   unchanged: number;
   /** Files that differ but stay as they are on each side, such as a WordPress site's own wp-config.php. */
   kept_apart: string[];
+  /** Files and folders the ignore list left out, e.g. `.claude` or `node_modules`. */
+  ignored: string[];
+};
+
+/** The ignore list: what never goes to a server or comes back from one. */
+export type UploadIgnore = {
+  /** What Stackyard leaves out unless changed. */
+  defaults: string[];
+  /** The list for every site. */
+  all: string[];
+  /** `all` was changed from the defaults. */
+  changed: boolean;
+  /** The site's own entries; `!name` takes a name off the list for that site. */
+  site: string[];
+  /** What the site leaves out in the end (`all` when no site was asked for). */
+  used: string[];
 };
 export type TransferOutcome = { done: number; bytes: number; failed: { path: string; error: string }[]; stopped: boolean };
 
@@ -947,6 +963,11 @@ export interface Api {
     paths: string[] | null,
   ): Promise<TransferPlan>;
   remoteRun(id: string, files: PlannedFile[]): Promise<TransferOutcome>;
+  /** The ignore list, with a site's own entries when `site` is given. */
+  uploadIgnore(site: string | null): Promise<UploadIgnore>;
+  /** Changes the list for every site; null puts the defaults back. */
+  setUploadIgnore(list: string[] | null, site: string | null): Promise<UploadIgnore>;
+  setSiteUploadIgnore(site: string, list: string[]): Promise<UploadIgnore>;
   remoteStop(id: string): Promise<void>;
   remoteLocalFolder(id: string): Promise<string>;
   onRemoteProgress(handler: (p: RemoteProgress) => void): Promise<() => void>;
@@ -1206,6 +1227,9 @@ const tauriApi: Api = {
   remotePlan: (id, direction, compare, del, paths) =>
     invoke("remote_plan", { id, direction, compare, delete: del, paths }),
   remoteRun: (id, files) => invoke("remote_run", { id, files }),
+  uploadIgnore: (site) => invoke("upload_ignore", { site }),
+  setUploadIgnore: (list, site) => invoke("set_upload_ignore", { list, site }),
+  setSiteUploadIgnore: (site, list) => invoke("set_site_upload_ignore", { site, list }),
   remoteStop: (id) => invoke("remote_stop", { id }),
   remoteLocalFolder: (id) => invoke("remote_local_folder", { id }),
   onRemoteProgress: (handler) => listen<RemoteProgress>("remote-progress", (e) => handler(e.payload)),
@@ -2369,7 +2393,8 @@ function browserApi(): Api {
               ? [{ path: "old-page.html", action: direction === "upload" ? "delete-remote" : "delete-local", reason: "extra", size: 900 } as PlannedFile]
               : []),
           ];
-      return { direction, files, bytes: files.reduce((n, f) => n + (f.action.startsWith("delete") ? 0 : f.size), 0), unchanged: 1_204, kept_apart: [] };
+      const ignored = paths ? [] : [".claude", ".git", "node_modules", "wp-content/debug.log"];
+      return { direction, files, bytes: files.reduce((n, f) => n + (f.action.startsWith("delete") ? 0 : f.size), 0), unchanged: 1_204, kept_apart: [], ignored };
     },
     remoteRun: async (id, files) => {
       for (const [index, f] of files.entries()) {
@@ -2381,6 +2406,15 @@ function browserApi(): Api {
       return { done: files.length, bytes: files.reduce((n, f) => n + f.size, 0), failed: [], stopped: false };
     },
     remoteStop: async () => {},
+    uploadIgnore: async (site) => previewIgnore(site),
+    setUploadIgnore: async (list, site) => {
+      ignoreAll = list;
+      return previewIgnore(site);
+    },
+    setSiteUploadIgnore: async (site, list) => {
+      ignoreSites[site] = list;
+      return previewIgnore(site);
+    },
     remoteLocalFolder: async () => "C:\\stackyard\\www\\blog",
     onRemoteProgress: async (handler) => {
       remoteHandlers.add(handler);
@@ -2656,6 +2690,16 @@ let siteBackups: SiteBackup[] = [
 let share: ShareStatus = { cloudflared: null, links: [], web_running: true };
 
 const remoteHandlers = new Set<(p: RemoteProgress) => void>();
+const IGNORE_DEFAULTS = [".git", ".gitignore", ".github", "node_modules", ".cache", ".claude", ".skills", ".impeccable", ".cursor", ".codex", "CLAUDE.md", "AGENTS.md", ".vscode", ".idea", ".env", ".env.*", "*.pem", "*.log", ".DS_Store", "Thumbs.db"];
+let ignoreAll: string[] | null = null;
+const ignoreSites: Record<string, string[]> = {};
+function previewIgnore(site: string | null): UploadIgnore {
+  const all = ignoreAll ?? IGNORE_DEFAULTS;
+  const own = site ? (ignoreSites[site] ?? []) : [];
+  const off = own.filter((p) => p.startsWith("!")).map((p) => p.slice(1));
+  const used = [...all.filter((p) => !off.includes(p)), ...own.filter((p) => !p.startsWith("!") && !all.includes(p))];
+  return { defaults: IGNORE_DEFAULTS, all, changed: ignoreAll !== null, site: own, used };
+}
 let remotes: RemoteConnection[] = [
   {
     id: "k3m9q2xa",

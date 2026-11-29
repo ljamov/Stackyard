@@ -26,6 +26,8 @@ const MAX_FAILURES_IN_A_ROW: usize = 5;
 /// server folders are listed `BATCH` at once too.
 const SMALL_FILE: u64 = 512 * 1024;
 const BATCH: usize = 16;
+/// Ignored names a plan lists; the rest are only left out.
+pub const MAX_IGNORED_SHOWN: usize = 200;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -99,6 +101,9 @@ pub struct Plan {
     /// site's own `wp-config.php` and the like (see
     /// [`crate::wordpress::KeptApart`]).
     pub kept_apart: Vec<String>,
+    /// Files and folders the ignore list left out, on either side, e.g.
+    /// `.claude` or `wp-content/debug.log`; at most [`MAX_IGNORED_SHOWN`].
+    pub ignored: Vec<String>,
     /// How many files each side held, for the next compare's estimate.
     #[serde(skip)]
     pub(crate) counted: Counts,
@@ -185,6 +190,7 @@ pub(crate) fn plan(
     let mut files = Vec::new();
     let mut unchanged = 0;
     let mut counted = Counts::default();
+    let mut ignored = Vec::new();
     if let Some(picked) = only {
         for rel in picked {
             let rel = rel.trim_matches('/');
@@ -194,10 +200,18 @@ pub(crate) fn plan(
                 )));
             }
             let found = match direction {
-                Direction::Upload => walk_local(sides.local, rel, sides.skip, None, progress)?,
-                Direction::Download => {
-                    walk_remote(remote, sides.remote, rel, sides.skip, None, progress)?
+                Direction::Upload => {
+                    walk_local(sides.local, rel, sides.skip, None, &mut ignored, progress)?
                 }
+                Direction::Download => walk_remote(
+                    remote,
+                    sides.remote,
+                    rel,
+                    sides.skip,
+                    None,
+                    &mut ignored,
+                    progress,
+                )?,
             };
             let action = match direction {
                 Direction::Upload => Action::Upload,
@@ -211,11 +225,26 @@ pub(crate) fn plan(
             }));
         }
     } else {
-        let local = walk_local(sides.local, "", sides.skip, sides.before.local, progress)?;
+        let local = walk_local(
+            sides.local,
+            "",
+            sides.skip,
+            sides.before.local,
+            &mut ignored,
+            progress,
+        )?;
         // The site folder is mostly a copy of the server's, so its count is
         // a fair guess the first time.
         let guess = sides.before.server.unwrap_or(local.len());
-        let server = walk_remote(remote, sides.remote, "", sides.skip, Some(guess), progress)?;
+        let server = walk_remote(
+            remote,
+            sides.remote,
+            "",
+            sides.skip,
+            Some(guess),
+            &mut ignored,
+            progress,
+        )?;
         counted = Counts {
             local: Some(local.len()),
             server: Some(server.len()),
@@ -264,6 +293,12 @@ pub(crate) fn plan(
         bytes,
         unchanged,
         kept_apart: Vec::new(),
+        ignored: {
+            ignored.sort();
+            ignored.dedup();
+            ignored.truncate(MAX_IGNORED_SHOWN);
+            ignored
+        },
         counted,
     })
 }
@@ -321,6 +356,13 @@ fn wildcard(pattern: &str, name: &str) -> bool {
     p[pi..].iter().all(|c| *c == '*')
 }
 
+fn note_ignored(ignored: &mut Vec<String>, path: String) {
+    // Both sides add theirs; repeats go when the plan is made.
+    if ignored.len() < MAX_IGNORED_SHOWN * 2 {
+        ignored.push(path);
+    }
+}
+
 fn rel_join(dir: &str, name: &str) -> String {
     if dir.is_empty() {
         name.to_string()
@@ -335,6 +377,7 @@ fn walk_local(
     start: &str,
     skip: &[String],
     expected: Option<usize>,
+    ignored: &mut Vec<String>,
     progress: &mut dyn FnMut(Progress) -> bool,
 ) -> Result<BTreeMap<String, FileInfo>> {
     let mut found = BTreeMap::new();
@@ -376,7 +419,11 @@ fn walk_local(
                 continue;
             };
             let child = rel_join(&rel, &name);
-            if skipped(&child, skip) || name.ends_with(".part") {
+            if name.ends_with(".part") {
+                continue;
+            }
+            if skipped(&child, skip) {
+                note_ignored(ignored, child);
                 continue;
             }
             let Ok(kind) = entry.file_type() else {
@@ -423,6 +470,7 @@ pub(crate) fn walk_remote(
     start: &str,
     skip: &[String],
     expected: Option<usize>,
+    ignored: &mut Vec<String>,
     progress: &mut dyn FnMut(Progress) -> bool,
 ) -> Result<BTreeMap<String, FileInfo>> {
     let mut found = BTreeMap::new();
@@ -473,6 +521,7 @@ pub(crate) fn walk_remote(
                 }
                 let child = rel_join(&rel, &entry.name);
                 if skipped(&child, skip) {
+                    note_ignored(ignored, child);
                     continue;
                 }
                 if entry.dir {
