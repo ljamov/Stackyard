@@ -75,8 +75,11 @@ export function ChangeTree({
   picked,
   onChange,
   onIgnore,
+  onOpen,
   label,
 }: {
+  /** Shows what changed inside a file. */
+  onOpen?: (path: string) => void;
   items: TreeItem[];
   picked: Set<string>;
   onChange: (picked: Set<string>) => void;
@@ -168,7 +171,7 @@ export function ChangeTree({
       </div>
       <div className="change-tree-body" role="tree" aria-label={label} aria-multiselectable="true">
         {shown.length === 0 && <p className="muted small">No file matches.</p>}
-        <Rows folder={root} depth={0} picked={picked} set={set} isOpen={isOpen} toggle={toggle} onIgnore={onIgnore} />
+        <Rows folder={root} depth={0} picked={picked} set={set} isOpen={isOpen} toggle={toggle} onIgnore={onIgnore} onOpen={onOpen} />
       </div>
       <p className="small" role="status">
         {chosen.length} of {items.length} {items.length === 1 ? "file" : "files"} ticked
@@ -196,7 +199,9 @@ function Rows({
   isOpen,
   toggle,
   onIgnore,
+  onOpen,
 }: {
+  onOpen?: (path: string) => void;
   folder: Folder;
   depth: number;
   picked: Set<string>;
@@ -238,7 +243,7 @@ function Rows({
             </div>
             {opened && (
               <div role="group">
-                <Rows folder={inner} depth={depth + 1} picked={picked} set={set} isOpen={isOpen} toggle={toggle} onIgnore={onIgnore} />
+                <Rows folder={inner} depth={depth + 1} picked={picked} set={set} isOpen={isOpen} toggle={toggle} onIgnore={onIgnore} onOpen={onOpen} />
               </div>
             )}
           </div>
@@ -250,9 +255,15 @@ function Rows({
           <div key={i.path} className="tree-row" role="treeitem" aria-selected={picked.has(i.path)} style={pad}>
             <span className="tree-caret" />
             <input type="checkbox" checked={picked.has(i.path)} aria-label={i.path} onChange={(e) => set([i], e.target.checked)} />
-            <span className="tree-name mono" title={i.path}>
-              {name}
-            </span>
+            {onOpen && i.kind === "changed" ? (
+              <button type="button" className="tree-name tree-open mono" title={`See what changed in ${i.path}`} onClick={() => onOpen(i.path)}>
+                {name}
+              </button>
+            ) : (
+              <span className="tree-name mono" title={i.path}>
+                {name}
+              </span>
+            )}
             <span className={`tree-kind kind-${i.kind}`} title={i.note}>
               {i.label}
             </span>

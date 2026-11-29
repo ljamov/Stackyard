@@ -28,6 +28,7 @@ import { ConnectionCheck } from "./ConnectionCheck";
 import { IgnoredNote, SiteIgnoreList, ignoreForSite } from "./IgnoreList";
 import { ChangeTree, rememberUnticked, startTicked, type TreeItem } from "./ChangeTree";
 import { RemoteBrowser } from "./RemoteBrowser";
+import { FileDiff } from "./FileDiff";
 
 type WpLive = NonNullable<WpEnvironment["live"]>;
 
@@ -850,6 +851,7 @@ function PlanView({
   };
   const remembered = paths.filter((p) => !picked.has(p)).length;
   const [ignoring, setIgnoring] = useState<string | null>(null);
+  const [diffOf, setDiffOf] = useState<string | null>(null);
   const chosen = plan.files.filter((f) => picked.has(f.path));
   const copies = chosen.filter((f) => !f.action.startsWith("delete")).length;
   const deletes = chosen.length - copies;
@@ -914,7 +916,7 @@ function PlanView({
             {plural(plan.files.length, "file")} differ{plan.files.length === 1 ? "s" : ""}.{" "}
             <span className="muted">
               {plural(plan.unchanged, "file")} left as they are. Untick what should stay as it is (remembered for next
-              time); Ignore puts a file or folder on this site's ignore list.
+              time); click a changed file to see what changed in it; Ignore puts a file or folder on this site's ignore list.
               {remembered > 0 && ` ${plural(remembered, "file")} unticked.`}
             </span>
           </p>
@@ -923,8 +925,10 @@ function PlanView({
             picked={picked}
             onChange={setPicked}
             onIgnore={ignoring ? undefined : ignore}
+            onOpen={setDiffOf}
             label={upload ? "Files to upload" : "Files to download"}
           />
+          {diffOf && <FileDiff connectionId={connectionId} path={diffOf} onClose={() => setDiffOf(null)} />}
         </>
       )}
       <label className="check small">

@@ -12,6 +12,7 @@ import {
 import { useBusy } from "../lib/tabLife";
 import { useUploadIgnore } from "./IgnoreList";
 import { Icon } from "./Icon";
+import { FileDiff } from "./FileDiff";
 
 function size(bytes: number) {
   if (bytes < 1024) return `${bytes} B`;
@@ -120,6 +121,7 @@ export function RemoteBrowser({
   const [hideSame, setHideSame] = useState(false);
   const [jobs, setJobs] = useState<Job[]>([]);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [diffOf, setDiffOf] = useState<string | null>(null);
   const nextId = useRef(1);
   const runningRef = useRef(false);
   const running = jobs.some((j) => j.status === "listing" || j.status === "running");
@@ -312,7 +314,18 @@ export function RemoteBrowser({
                 </span>
                 <Side entry={r.local} dir={r.dir} name={r.name} onOpen={open} />
                 <span role="gridcell" className={`state-col state-${r.state}`}>
-                  {STATE_TEXT[r.state]}
+                  {!r.dir && ["differs", "newer-here", "newer-server"].includes(r.state) ? (
+                    <button
+                      type="button"
+                      disabled={running}
+                      title="See what changed inside this file"
+                      onClick={() => setDiffOf(joinRel(dir, r.name))}
+                    >
+                      {STATE_TEXT[r.state]}
+                    </button>
+                  ) : (
+                    STATE_TEXT[r.state]
+                  )}
                 </span>
                 <Side entry={r.server} dir={r.dir} name={r.name} onOpen={open} />
               </div>
@@ -320,6 +333,7 @@ export function RemoteBrowser({
           })}
         </div>
       )}
+      {diffOf && <FileDiff connectionId={connection.id} path={diffOf} onClose={() => setDiffOf(null)} />}
       <div className="row wrap centered">
         <button type="button" className="btn small primary" disabled={canUpload.length === 0} onClick={() => enqueue("upload", canUpload.map((r) => joinRel(dir, r.name)))}>
           Upload {canUpload.length > 0 ? plural(canUpload.length, "item") : ""} →

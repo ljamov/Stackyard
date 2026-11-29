@@ -465,6 +465,19 @@ button.tree-name { cursor: pointer; }
 .queue-row { display: flex; flex-direction: column; gap: 4px; padding: 6px 0; border-bottom: 1px solid color-mix(in srgb, var(--border) 50%, transparent); }
 .queue-status { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 60%; }
 .queue-progress { width: 100%; max-width: none; }
+.file-diff { padding: 12px; }
+.diff-body { max-height: 420px; overflow: auto; border: 1px solid var(--border); border-radius: 6px; font: 12px/1.5 var(--mono); background: var(--surface); }
+.diff-line { display: grid; grid-template-columns: 44px 44px 16px minmax(0, 1fr); }
+.diff-no { color: var(--muted); text-align: right; padding-right: 8px; user-select: none; }
+.diff-mark { color: var(--muted); user-select: none; }
+.diff-text { white-space: pre-wrap; overflow-wrap: anywhere; padding-right: 8px; }
+.diff-add { background: color-mix(in srgb, var(--ok) 14%, transparent); }
+.diff-remove { background: color-mix(in srgb, var(--error) 14%, transparent); }
+.diff-add .diff-mark, .diff-add-text { color: var(--ok); }
+.diff-remove .diff-mark, .diff-remove-text { color: var(--error); }
+.diff-fold { display: block; width: 100%; text-align: left; padding: 2px 12px; border: 0; border-block: 1px dashed var(--border); background: var(--surface-2); color: var(--accent-ink); font: 12px var(--body, inherit); cursor: pointer; }
+.tree-open { background: none; border: 0; padding: 0; color: var(--text); cursor: pointer; text-decoration: underline dotted; text-underline-offset: 3px; }
+.state-col button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline dotted; text-underline-offset: 3px; }
 .remote-browser .grid-wrap { max-height: 360px; }
 .check.small { min-height: 32px; font-size: 13px; }
 

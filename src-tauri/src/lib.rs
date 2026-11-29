@@ -2690,6 +2690,7 @@ pub fn run() {
             remote::set_upload_ignore,
             remote::set_site_upload_ignore,
             remote::site_gitignore,
+            remote::remote_compare_file,
             remote::remote_stop,
             remote::remote_local_folder,
             remote::git_status,

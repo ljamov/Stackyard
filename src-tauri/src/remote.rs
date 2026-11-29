@@ -469,3 +469,67 @@ pub fn set_site_upload_ignore(site: String, list: Vec<String>) -> CmdResult<Igno
 pub fn site_gitignore(site: String) -> CmdResult<Vec<String>> {
     Ok(ignore::from_gitignore(&site_folder(&site)?))
 }
+
+/// A file's text here and on the server, for the line-by-line compare.
+#[derive(Serialize)]
+pub struct FileCompare {
+    /// `None` when the file isn't on that side, or is too big or not text.
+    local: Option<String>,
+    server: Option<String>,
+    local_size: Option<u64>,
+    server_size: Option<u64>,
+    /// Either side holds bytes that aren't text (an image, an archive).
+    binary: bool,
+    /// Either side is bigger than this compare reads.
+    too_big: bool,
+}
+
+const COMPARE_MAX: u64 = 2 * 1024 * 1024;
+
+fn as_text(bytes: Option<Vec<u8>>) -> (Option<String>, bool) {
+    match bytes {
+        None => (None, false),
+        Some(b) if b.iter().take(8192).any(|c| *c == 0) => (None, true),
+        Some(b) => match String::from_utf8(b) {
+            Ok(t) => (Some(t), false),
+            Err(e) => (
+                Some(String::from_utf8_lossy(e.as_bytes()).into_owned()),
+                false,
+            ),
+        },
+    }
+}
+
+#[tauri::command]
+pub async fn remote_compare_file(
+    app: AppHandle,
+    id: String,
+    path: String,
+) -> CmdResult<FileCompare> {
+    require("remote")?;
+    let connection = connection(&id)?;
+    let local = remote::local_root(&connection, &site_folder(&connection.site)?);
+    let work = paths::home().join("tmp");
+    blocking(move || {
+        let busy = Busy::start(&app, &id)?;
+        let pair = app
+            .state::<RemoteState>()
+            .sessions
+            .file_pair(&connection, &local, &path, COMPARE_MAX, &work)
+            .map_err(err)?;
+        drop(busy);
+        let too_big = pair.local_size.is_some_and(|s| s > COMPARE_MAX)
+            || pair.server_size.is_some_and(|s| s > COMPARE_MAX);
+        let (local_text, a) = as_text(pair.local);
+        let (server_text, b) = as_text(pair.server);
+        Ok(FileCompare {
+            local: local_text,
+            server: server_text,
+            local_size: pair.local_size,
+            server_size: pair.server_size,
+            binary: a || b,
+            too_big,
+        })
+    })
+    .await
+}

@@ -629,6 +629,16 @@ export type TransferPlan = {
   ignored: string[];
 };
 
+/** A file's text in the site folder and on the server; a side is null when the file isn't there (or is too big, or not text). */
+export type FileCompare = {
+  local: string | null;
+  server: string | null;
+  local_size: number | null;
+  server_size: number | null;
+  binary: boolean;
+  too_big: boolean;
+};
+
 /** The ignore list: what never goes to a server or comes back from one. */
 export type UploadIgnore = {
   /** What Stackyard leaves out unless changed. */
@@ -974,6 +984,8 @@ export interface Api {
   remoteLocalFolder(id: string): Promise<string>;
   /** One folder of the site's files; `dir` is relative to the connection's local folder. */
   remoteLocalList(id: string, dir: string): Promise<RemoteEntry[]>;
+  /** One file's text on both sides, for a line-by-line compare. */
+  remoteCompareFile(id: string, path: string): Promise<FileCompare>;
   onRemoteProgress(handler: (p: RemoteProgress) => void): Promise<() => void>;
   /** Opens the system's file picker; empty when cancelled. */
   pickFiles(title: string, start?: string, multiple?: boolean): Promise<string[]>;
@@ -1238,6 +1250,7 @@ const tauriApi: Api = {
   remoteStop: (id) => invoke("remote_stop", { id }),
   remoteLocalFolder: (id) => invoke("remote_local_folder", { id }),
   remoteLocalList: (id, dir) => invoke("remote_local_list", { id, dir }),
+  remoteCompareFile: (id, path) => invoke("remote_compare_file", { id, path }),
   onRemoteProgress: (handler) => listen<RemoteProgress>("remote-progress", (e) => handler(e.payload)),
   pickFiles: async (title, start, multiple = true) => {
     const picked = await openDialog({ directory: false, multiple, title, defaultPath: start || undefined });
@@ -2416,6 +2429,15 @@ function browserApi(): Api {
       return previewIgnore(site);
     },
     remoteLocalFolder: async () => "C:\\stackyard\\www\\blog",
+    remoteCompareFile: async (_id, path) => {
+      await new Promise((r) => setTimeout(r, 300));
+      const server = Array.from({ length: 40 }, (_, i) => `/* ${path} line ${i + 1} */`);
+      const local = [...server];
+      local.splice(12, 1, "/* changed here */", "body { color: var(--text); }");
+      local.splice(30, 2);
+      local.push("/* added at the end */");
+      return { local: local.join("\n"), server: server.join("\n"), local_size: 900, server_size: 880, binary: false, too_big: false };
+    },
     remoteLocalList: async (_id, dir) => PREVIEW_LOCAL[dir.replace(/^\/+|\/+$/g, "")] ?? [],
     onRemoteProgress: async (handler) => {
       remoteHandlers.add(handler);

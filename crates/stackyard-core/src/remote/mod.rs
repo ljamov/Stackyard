@@ -807,6 +807,56 @@ impl Sessions {
         })
     }
 
+    /// One file as it is here and on the server, for showing what changed
+    /// inside it. A side is `None` when the file isn't there; a file over
+    /// `max` bytes on either side is not read.
+    pub fn file_pair(
+        &self,
+        connection: &Connection,
+        local_root: &Path,
+        rel: &str,
+        max: u64,
+        work: &Path,
+    ) -> Result<FilePair> {
+        let rel = rel.trim_matches('/');
+        if rel.is_empty() || !is_relative_inside(rel) {
+            return Err(Error::Remote(format!(
+                "{rel:?} is outside this connection's folder"
+            )));
+        }
+        let mut pair = FilePair::default();
+        let local = local_root.join(rel);
+        if let Ok(meta) = std::fs::metadata(&local) {
+            if meta.is_file() {
+                pair.local_size = Some(meta.len());
+                if meta.len() <= max {
+                    pair.local = Some(std::fs::read(&local).map_err(io_error(&local))?);
+                }
+            }
+        }
+        self.with(connection, |r| {
+            let root = remote_root(connection, r)?;
+            let (parent, name) = rel.rsplit_once('/').unwrap_or(("", rel));
+            let listed = r.list(&join(&root, parent)).unwrap_or_default();
+            let Some(entry) = listed.iter().find(|e| e.name == name && !e.dir) else {
+                return Ok(());
+            };
+            pair.server_size = Some(entry.size);
+            if entry.size > max {
+                return Ok(());
+            }
+            std::fs::create_dir_all(work).map_err(io_error(work))?;
+            let temp = work.join(format!("compare-{}", std::process::id()));
+            let _ = std::fs::remove_file(&temp);
+            let got = r.download(&join(&root, rel), &temp, &mut |_| true);
+            let read = got.and_then(|_| std::fs::read(&temp).map_err(io_error(&temp)));
+            let _ = std::fs::remove_file(&temp);
+            pair.server = Some(read?);
+            Ok(())
+        })?;
+        Ok(pair)
+    }
+
     /// Carries out a plan made by [`Sessions::plan`].
     pub fn run(
         &self,
@@ -853,6 +903,15 @@ fn remember_key(id: &str, key: String) -> Result<()> {
     let mut store = RemoteStore::load()?;
     store.set_server_key(id, Some(key))?;
     store.save()
+}
+
+/// A file's bytes on each side; see [`Sessions::file_pair`].
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct FilePair {
+    pub local: Option<Vec<u8>>,
+    pub server: Option<Vec<u8>>,
+    pub local_size: Option<u64>,
+    pub server_size: Option<u64>,
 }
 
 /// A server folder's contents.
