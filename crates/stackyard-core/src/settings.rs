@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::catalog::RuntimeKind;
+use crate::remote::ignore::UploadIgnore;
 use crate::{domain, modules, paths, Error, Result};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -40,6 +41,10 @@ pub struct Settings {
     /// written; see [`crate::interface`].
     #[serde(skip_serializing_if = "toml::Table::is_empty")]
     pub interface: toml::Table,
+    /// What never goes to a server or comes back from one; see
+    /// [`crate::remote::ignore`].
+    #[serde(skip_serializing_if = "UploadIgnore::is_empty")]
+    pub upload_ignore: UploadIgnore,
 }
 
 /// What AI tools may do through the MCP server.
@@ -64,6 +69,7 @@ impl Default for Settings {
             start_databases: BTreeSet::new(),
             editor: None,
             interface: toml::Table::new(),
+            upload_ignore: UploadIgnore::default(),
         }
     }
 }

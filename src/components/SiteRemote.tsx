@@ -26,6 +26,7 @@ import { LiveSiteTab, type LiveAsk } from "./wordpress/Live";
 import { InstallOnHost } from "./wordpress/InstallOnHost";
 import { Tip, TipMark } from "./Tip";
 import { ConnectionCheck } from "./ConnectionCheck";
+import { IgnoredNote, SiteIgnoreList } from "./IgnoreList";
 
 type WpLive = NonNullable<WpEnvironment["live"]>;
 
@@ -69,6 +70,8 @@ export function SiteRemote({
   const wordpress = site.framework === "WordPress" || site.framework === "WooCommerce";
   const tabs = [(live || wordpress) && isOn("wordpress") && "Live site", isOn("remote") && "Servers", isOn("git") && "Git"].filter(Boolean) as string[];
   const [tab, setTab] = useRememberedTab(`remote:${site.domain}`, liveAsk ? "Live site" : "");
+  const [ignoreOpen, setIgnoreOpen] = useState(false);
+  const editIgnore = () => setIgnoreOpen(true);
   useEffect(() => {
     if (liveAsk) setTab("Live site");
   }, [liveAsk]);
@@ -77,6 +80,7 @@ export function SiteRemote({
   }
   const shown = tabs.includes(tab) ? tab : tabs[0];
   const label = (x: string) => (x === "Live site" ? t("Live site") : x);
+
   return (
     <div className="stack remote-panel">
       {tabs.length > 1 && (
@@ -95,9 +99,12 @@ export function SiteRemote({
             : "Upload and Download copy files only, and leave each side's wp-config.php alone. Posts, pages and settings are in the database."}
         </p>
       )}
+      {(shown === "Servers" || (shown === "Live site" && live)) && (
+        <SiteIgnoreList site={site.domain} open={ignoreOpen} onOpen={setIgnoreOpen} />
+      )}
       {tabs.includes("Live site") && live && (
         <Keep shown={shown === "Live site"}>
-          <LiveSiteTab domain={site.domain} live={live} ask={liveAsk} />
+          <LiveSiteTab domain={site.domain} live={live} ask={liveAsk} onEditIgnore={editIgnore} />
         </Keep>
       )}
       {tabs.includes("Live site") && !live && (
@@ -107,7 +114,7 @@ export function SiteRemote({
       )}
       {tabs.includes("Servers") && (
         <Keep shown={shown === "Servers"}>
-          <Servers site={site} />
+          <Servers site={site} onEditIgnore={editIgnore} />
         </Keep>
       )}
       {tabs.includes("Git") && (
@@ -119,7 +126,7 @@ export function SiteRemote({
   );
 }
 
-function Servers({ site }: { site: Site }) {
+function Servers({ site, onEditIgnore }: { site: Site; onEditIgnore: () => void }) {
   const [data, setData] = useState<RemoteConnections | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState<RemoteConnection | "new" | null>(null);
@@ -166,6 +173,7 @@ function Servers({ site }: { site: Site }) {
           <ConnectionCard
             key={c.id}
             connection={c}
+            onEditIgnore={onEditIgnore}
             onEdit={() => setEditing(c)}
             onChanged={setData}
             onError={setError}
@@ -514,8 +522,10 @@ function ConnectionCard({
   onEdit,
   onChanged,
   onError,
+  onEditIgnore,
 }: {
   connection: RemoteConnection;
+  onEditIgnore: () => void;
   onEdit: () => void;
   onChanged: (d: RemoteConnections) => void;
   onError: (e: string | null) => void;
@@ -669,6 +679,8 @@ function ConnectionCard({
           onDelete={(del) => plan(job.plan.direction, job.compare, del)}
           onRun={() => run(job.plan.files, job.plan.direction)}
           onCancel={() => setJob(null)}
+          site={c.site}
+          onEditIgnore={onEditIgnore}
         />
       )}
 
@@ -807,7 +819,11 @@ function PlanView({
   onDelete,
   onRun,
   onCancel,
+  site,
+  onEditIgnore,
 }: {
+  site: string;
+  onEditIgnore: () => void;
   plan: TransferPlan;
   compare: TransferCompare;
   del: boolean;
@@ -845,9 +861,11 @@ function PlanView({
         <span className="muted small">{chosen?.tip}</span>
         <Tip id={`compare-tip-${plan.direction}`}>
           Files that are only on the {upload ? "site folder" : "server"} side are always {upload ? "uploaded" : "downloaded"}.
-          The list below updates when you change this. Files in Never transfer are always left out.
+          The list below updates when you change this. Files in the ignore list and in this server's Never transfer are
+          always left out.
         </Tip>
       </div>
+      <IgnoredNote ignored={plan.ignored} site={site} onEdit={onEditIgnore} />
       {plan.kept_apart.length > 0 && (
         <p className="muted small">
           Left as they are on each side, since the site folder and the server each need their own:{" "}

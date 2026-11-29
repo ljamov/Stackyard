@@ -10,6 +10,7 @@
 
 pub mod check;
 mod ftp;
+pub mod ignore;
 mod plugin;
 pub mod secrets;
 mod sftp;
@@ -782,10 +783,12 @@ impl Sessions {
         progress: &mut dyn FnMut(Progress) -> bool,
     ) -> Result<BTreeMap<String, (u64, Option<i64>)>> {
         self.with(connection, |r| {
-            Ok(sync::walk_remote(r, root, "", skip, None, progress)?
-                .into_iter()
-                .map(|(rel, info)| (rel, (info.size, info.modified)))
-                .collect())
+            Ok(
+                sync::walk_remote(r, root, "", skip, None, &mut Vec::new(), progress)?
+                    .into_iter()
+                    .map(|(rel, info)| (rel, (info.size, info.modified)))
+                    .collect(),
+            )
         })
     }
 

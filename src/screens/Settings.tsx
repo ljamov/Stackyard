@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { DefenderExclusions } from "../components/DefenderExclusions";
 import { DiskSpace } from "../components/DiskSpace";
+import { IgnoreSettings } from "../components/IgnoreList";
 import { McpPermissions } from "../components/McpPermissions";
 import { Updates } from "../components/Updates";
 import { api, errorText, type McpStatus, type McpTool, type Module } from "../lib/api";
@@ -209,6 +210,8 @@ export function Settings() {
             ))}
         </section>
       ))}
+
+      {modules.some((m) => (m.id === "remote" || m.id === "wordpress") && m.enabled) && <IgnoreSettings />}
 
       {mcpOn && mcp && (
         <section aria-labelledby="ai-h" className="card">
