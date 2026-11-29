@@ -535,41 +535,23 @@ impl Remote for Ftp {
     }
 
     fn upload(&mut self, local: &Path, remote: &str, on_bytes: OnBytes) -> Result<()> {
-        let mut file = std::fs::File::open(local).map_err(io_error(local))?;
-        let modified = file.metadata().ok().as_ref().and_then(super::mtime_of);
-        let command = format!("STOR {remote}");
-        let mut stream = self.data(&command)?;
-        let mut buf = vec![0u8; CHUNK];
-        let mut done = 0u64;
-        let copied = loop {
-            match file.read(&mut buf) {
-                Ok(0) => break Ok(()),
-                Ok(n) => {
-                    if let Err(e) = stream.write_all(&buf[..n]) {
-                        break Err(fail(format!("upload failed: {e}")));
-                    }
-                    done += n as u64;
-                    if !on_bytes(done) {
-                        break Err(fail("stopped"));
-                    }
-                }
-                Err(e) => {
-                    break Err(Error::Io {
-                        path: local.to_owned(),
-                        source: e,
-                    })
-                }
-            }
-        };
-        stream.finish();
-        let finished = self.done(&command);
-        copied.and(finished)?;
-        if let (true, Some(at)) = (self.mfmt, modified) {
-            let _ = self
-                .control
-                .send(&format!("MFMT {} {remote}", format_time(at)));
-        }
-        Ok(())
+        self.upload_from(local, remote, 0, on_bytes)
+    }
+
+    fn can_resume(&self) -> bool {
+        true
+    }
+
+    fn append(&mut self, local: &Path, remote: &str, from: u64, on_bytes: OnBytes) -> Result<()> {
+        self.upload_from(local, remote, from, on_bytes)
+    }
+
+    fn rename(&mut self, from: &str, to: &str) -> Result<()> {
+        self.control
+            .expect(&format!("RNFR {from}"), &format!("Renaming {from}"), &[350])?;
+        self.control
+            .expect(&format!("RNTO {to}"), &format!("Renaming {from}"), &[250])
+            .map(|_| ())
     }
 
     fn make_dir(&mut self, dir: &str) -> Result<()> {
@@ -827,6 +809,64 @@ pub(crate) fn check(connection: &Connection, password: Option<&str>) -> check::R
         )),
     };
     check::report(connection.protocol, done, stop, None)
+}
+
+impl Ftp {
+    /// Uploads `local` from byte `from` on: STOR when 0, else APPE onto the
+    /// part already on the server.
+    fn upload_from(
+        &mut self,
+        local: &Path,
+        remote: &str,
+        from: u64,
+        on_bytes: OnBytes,
+    ) -> Result<()> {
+        let mut file = std::fs::File::open(local).map_err(io_error(local))?;
+        let modified = file.metadata().ok().as_ref().and_then(super::mtime_of);
+        if from > 0 {
+            use std::io::Seek;
+            file.seek(std::io::SeekFrom::Start(from))
+                .map_err(io_error(local))?;
+        }
+        let command = if from > 0 {
+            format!("APPE {remote}")
+        } else {
+            format!("STOR {remote}")
+        };
+        let mut stream = self.data(&command)?;
+        let mut buf = vec![0u8; CHUNK];
+        let mut done = from;
+
+        let copied = loop {
+            match file.read(&mut buf) {
+                Ok(0) => break Ok(()),
+                Ok(n) => {
+                    if let Err(e) = stream.write_all(&buf[..n]) {
+                        break Err(fail(format!("upload failed: {e}")));
+                    }
+                    done += n as u64;
+                    if !on_bytes(done) {
+                        break Err(fail("stopped"));
+                    }
+                }
+                Err(e) => {
+                    break Err(Error::Io {
+                        path: local.to_owned(),
+                        source: e,
+                    })
+                }
+            }
+        };
+        stream.finish();
+        let finished = self.done(&command);
+        copied.and(finished)?;
+        if let (true, Some(at)) = (self.mfmt, modified) {
+            let _ = self
+                .control
+                .send(&format!("MFMT {} {remote}", format_time(at)));
+        }
+        Ok(())
+    }
 }
 
 #[cfg(test)]

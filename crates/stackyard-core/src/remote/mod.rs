@@ -10,6 +10,7 @@
 
 pub mod check;
 mod ftp;
+pub mod history;
 pub mod ignore;
 mod plugin;
 pub mod secrets;
@@ -26,7 +27,7 @@ use crate::settings::{read_toml, write_toml};
 use crate::{paths, Error, Result};
 
 pub(crate) use sync::MAX_FILES;
-pub use sync::{Action, Compare, Direction, Outcome, Plan, PlannedFile, Progress, Side};
+pub use sync::{Action, Compare, Direction, Kept, Outcome, Plan, PlannedFile, Progress, Side};
 
 /// Seconds a command on a server may go without printing anything.
 pub const EXEC_IDLE: u64 = 600;
@@ -445,6 +446,28 @@ pub(crate) trait Remote: Send {
     /// Uploads the file and, where the server allows, keeps its local
     /// modification time, so later comparisons see the two as the same.
     fn upload(&mut self, local: &Path, remote: &str, on_bytes: OnBytes) -> Result<()>;
+    /// Whether [`Remote::append`] and [`Remote::rename`] work, so a big
+    /// upload can go on where it stopped.
+    fn can_resume(&self) -> bool {
+        false
+    }
+    /// Writes the file from byte `from` on, onto the first `from` bytes
+    /// already on the server, then keeps its local modification time.
+    fn append(
+        &mut self,
+        _local: &Path,
+        _remote: &str,
+        _from: u64,
+        _on_bytes: OnBytes,
+    ) -> Result<()> {
+        Err(Error::Remote(
+            "this connection can't go on with an upload".into(),
+        ))
+    }
+    /// Renames a file on the server; may fail when `to` exists.
+    fn rename(&mut self, _from: &str, _to: &str) -> Result<()> {
+        Err(Error::Remote("this connection can't rename files".into()))
+    }
     /// Makes a folder; succeeds when it already exists.
     fn make_dir(&mut self, dir: &str) -> Result<()>;
     fn remove_file(&mut self, path: &str) -> Result<()>;
@@ -807,6 +830,106 @@ impl Sessions {
         })
     }
 
+    /// One file as it is here and on the server, for showing what changed
+    /// inside it. A side is `None` when the file isn't there; a file over
+    /// `max` bytes on either side is not read.
+    pub fn file_pair(
+        &self,
+        connection: &Connection,
+        local_root: &Path,
+        rel: &str,
+        max: u64,
+        work: &Path,
+    ) -> Result<FilePair> {
+        let rel = rel.trim_matches('/');
+        if rel.is_empty() || !is_relative_inside(rel) {
+            return Err(Error::Remote(format!(
+                "{rel:?} is outside this connection's folder"
+            )));
+        }
+        let mut pair = FilePair::default();
+        let local = local_root.join(rel);
+        if let Ok(meta) = std::fs::metadata(&local) {
+            if meta.is_file() {
+                pair.local_size = Some(meta.len());
+                if meta.len() <= max {
+                    pair.local = Some(std::fs::read(&local).map_err(io_error(&local))?);
+                }
+            }
+        }
+        self.with(connection, |r| {
+            let root = remote_root(connection, r)?;
+            let (parent, name) = rel.rsplit_once('/').unwrap_or(("", rel));
+            let listed = r.list(&join(&root, parent)).unwrap_or_default();
+            let Some(entry) = listed.iter().find(|e| e.name == name && !e.dir) else {
+                return Ok(());
+            };
+            pair.server_size = Some(entry.size);
+            if entry.size > max {
+                return Ok(());
+            }
+            std::fs::create_dir_all(work).map_err(io_error(work))?;
+            let temp = work.join(format!("compare-{}", std::process::id()));
+            let _ = std::fs::remove_file(&temp);
+            let got = r.download(&join(&root, rel), &temp, &mut |_| true);
+            let read = got.and_then(|_| std::fs::read(&temp).map_err(io_error(&temp)));
+            let _ = std::fs::remove_file(&temp);
+            pair.server = Some(read?);
+            Ok(())
+        })?;
+        Ok(pair)
+    }
+
+    /// Carries out files as given, without leaving out a site's own
+    /// files: for putting back a backup.
+    pub(crate) fn run_raw(
+        &self,
+        connection: &Connection,
+        local_root: &Path,
+        files: &[PlannedFile],
+        progress: &mut dyn FnMut(Progress) -> bool,
+    ) -> Result<Outcome> {
+        self.with(connection, |r| {
+            let root = remote_root(connection, r)?;
+            sync::run(r, local_root, &root, files, progress)
+        })
+    }
+
+    /// Like [`Sessions::run`], keeping the server's copy of every file it
+    /// replaces or deletes under `keep_dir` first.
+    pub fn run_keeping(
+        &self,
+        connection: &Connection,
+        local_root: &Path,
+        files: &[PlannedFile],
+        keep_dir: &Path,
+        progress: &mut dyn FnMut(Progress) -> bool,
+    ) -> Result<(Outcome, Kept)> {
+        let kept_apart = crate::wordpress::KeptApart::of(local_root);
+        let files: Vec<PlannedFile> = files
+            .iter()
+            .filter(|f| {
+                let rel = f.path.trim_matches('/');
+                !kept_apart.as_ref().is_some_and(|k| k.keeps(rel))
+                    && !crate::livepaths::stays_here(local_root, rel)
+            })
+            .cloned()
+            .collect();
+        let mut kept = Kept::default();
+        let outcome = self.with(connection, |r| {
+            let root = remote_root(connection, r)?;
+            sync::run_keeping(
+                r,
+                local_root,
+                &root,
+                &files,
+                Some((keep_dir, &mut kept)),
+                progress,
+            )
+        })?;
+        Ok((outcome, kept))
+    }
+
     /// Carries out a plan made by [`Sessions::plan`].
     pub fn run(
         &self,
@@ -855,6 +978,15 @@ fn remember_key(id: &str, key: String) -> Result<()> {
     store.save()
 }
 
+/// A file's bytes on each side; see [`Sessions::file_pair`].
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct FilePair {
+    pub local: Option<Vec<u8>>,
+    pub server: Option<Vec<u8>>,
+    pub local_size: Option<u64>,
+    pub server_size: Option<u64>,
+}
+
 /// A server folder's contents.
 #[derive(Debug, Clone, Serialize)]
 pub struct Listing {
@@ -878,6 +1010,49 @@ pub(crate) fn join(base: &str, rel: &str) -> String {
 
 /// The local folder a connection transfers: the site's folder, or the part
 /// of it set in the connection.
+/// The files and folders in `rel` (relative, `/`-separated) under a
+/// connection's local folder, folders first, for the two-pane browser.
+pub fn list_local(root: &Path, rel: &str) -> Result<Vec<Entry>> {
+    let rel = rel.trim_matches('/');
+    if !rel.is_empty() && !is_relative_inside(rel) {
+        return Err(Error::Remote(format!(
+            "{rel:?} is outside the site's folder"
+        )));
+    }
+    let dir = if rel.is_empty() {
+        root.to_path_buf()
+    } else {
+        root.join(rel)
+    };
+    let mut out = Vec::new();
+    let read = match std::fs::read_dir(&dir) {
+        Ok(read) => read,
+        // Not made here yet: an empty folder, as on a server.
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(out),
+        Err(source) => return Err(Error::Io { path: dir, source }),
+    };
+    for entry in read.flatten() {
+        let Ok(name) = entry.file_name().into_string() else {
+            continue;
+        };
+        let Ok(meta) = std::fs::metadata(entry.path()) else {
+            continue;
+        };
+        out.push(Entry {
+            name,
+            dir: meta.is_dir(),
+            size: if meta.is_dir() { 0 } else { meta.len() },
+            modified: mtime_of(&meta),
+        });
+    }
+    out.sort_by(|a, b| {
+        b.dir
+            .cmp(&a.dir)
+            .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+    });
+    Ok(out)
+}
+
 pub fn local_root(connection: &Connection, site_folder: &Path) -> PathBuf {
     if connection.local_dir.is_empty() {
         site_folder.to_owned()
@@ -953,6 +1128,22 @@ pub(crate) fn io_error(path: &Path) -> impl FnOnce(std::io::Error) -> Error + '_
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn lists_a_local_folder_folders_first() {
+        let root = crate::testutil::tempdir();
+        std::fs::create_dir_all(root.join("b/inner")).unwrap();
+        std::fs::write(root.join("a.txt"), "hi").unwrap();
+        std::fs::write(root.join("b/c.php"), "x").unwrap();
+        let top = list_local(&root, "").unwrap();
+        let names: Vec<(&str, bool)> = top.iter().map(|e| (e.name.as_str(), e.dir)).collect();
+        assert_eq!(names, vec![("b", true), ("a.txt", false)]);
+        assert_eq!(top[1].size, 2);
+        let inner = list_local(&root, "b/").unwrap();
+        assert_eq!(inner.len(), 2);
+        assert!(list_local(&root, "missing").unwrap().is_empty());
+        assert!(list_local(&root, "../x").is_err());
+    }
 
     #[test]
     fn a_typed_in_password_is_never_written_out() {
