@@ -610,57 +610,19 @@ impl Remote for Sftp {
     }
 
     fn upload(&mut self, local: &Path, remote: &str, on_bytes: OnBytes) -> Result<()> {
-        let what = format!("Uploading {remote}");
-        let mut file = std::fs::File::open(local).map_err(io_error(local))?;
-        let modified = file.metadata().ok().as_ref().and_then(super::mtime_of);
-        let mut target = self.step(&what, self.sftp.create(remote))?;
-        let mut buf = vec![0u8; CHUNK];
-        let mut done = 0u64;
-        let copied = loop {
-            let n = match std::io::Read::read(&mut file, &mut buf) {
-                Ok(n) => n,
-                Err(e) => {
-                    break Err(Error::Io {
-                        path: local.to_owned(),
-                        source: e,
-                    })
-                }
-            };
-            if n == 0 {
-                break Ok(());
-            }
-            let wrote = self.runtime.block_on(async {
-                tokio::time::timeout(STEP_TIMEOUT, target.write_all(&buf[..n])).await
-            });
-            match wrote {
-                Ok(Ok(())) => {}
-                Ok(Err(e)) => break Err(fail(format!("{what}: {e}"))),
-                Err(_) => break Err(fail(format!("{what}: the server stopped answering"))),
-            }
-            done += n as u64;
-            if !on_bytes(done) {
-                break Err(fail("stopped"));
-            }
-        };
-        let closed = self
-            .runtime
-            .block_on(async { tokio::time::timeout(STEP_TIMEOUT, target.shutdown()).await });
-        copied?;
-        match closed {
-            Ok(Ok(())) => {}
-            Ok(Err(e)) => return Err(fail(format!("{what}: {e}"))),
-            Err(_) => return Err(fail(format!("{what}: the server stopped answering"))),
-        }
-        if let Some(at) = modified {
-            let times = FileAttributes {
-                atime: Some(at as u32),
-                mtime: Some(at as u32),
-                ..FileAttributes::empty()
-            };
-            // Not every server allows it; the upload itself still counts.
-            let _ = self.step(&what, self.sftp.set_metadata(remote, times));
-        }
-        Ok(())
+        self.upload_from(local, remote, 0, on_bytes)
+    }
+
+    fn can_resume(&self) -> bool {
+        true
+    }
+
+    fn append(&mut self, local: &Path, remote: &str, from: u64, on_bytes: OnBytes) -> Result<()> {
+        self.upload_from(local, remote, from, on_bytes)
+    }
+
+    fn rename(&mut self, from: &str, to: &str) -> Result<()> {
+        self.step(&format!("Renaming {from}"), self.sftp.rename(from, to))
     }
 
     fn make_dir(&mut self, dir: &str) -> Result<()> {
@@ -730,5 +692,88 @@ impl Remote for Sftp {
                 errors: String::from_utf8_lossy(&errors).trim().to_string(),
             })
         })
+    }
+}
+
+impl Sftp {
+    /// Uploads `local` from byte `from` on: a fresh file when 0, else onto
+    /// the part already on the server.
+    fn upload_from(
+        &mut self,
+        local: &Path,
+        remote: &str,
+        from: u64,
+        on_bytes: OnBytes,
+    ) -> Result<()> {
+        let what = format!("Uploading {remote}");
+        let mut file = std::fs::File::open(local).map_err(io_error(local))?;
+        let modified = file.metadata().ok().as_ref().and_then(super::mtime_of);
+        let mut target = if from == 0 {
+            self.step(&what, self.sftp.create(remote))?
+        } else {
+            use std::io::Seek;
+            file.seek(std::io::SeekFrom::Start(from))
+                .map_err(io_error(local))?;
+            let mut t = self.step(
+                &what,
+                self.sftp
+                    .open_with_flags(remote, russh_sftp::protocol::OpenFlags::WRITE),
+            )?;
+            let sought = self.runtime.block_on(async {
+                tokio::time::timeout(STEP_TIMEOUT, t.seek(std::io::SeekFrom::Start(from))).await
+            });
+            if !matches!(sought, Ok(Ok(_))) {
+                return Err(fail(format!("{what}: could not go on from byte {from}")));
+            }
+            t
+        };
+        let mut buf = vec![0u8; CHUNK];
+        let mut done = from;
+
+        let copied = loop {
+            let n = match std::io::Read::read(&mut file, &mut buf) {
+                Ok(n) => n,
+                Err(e) => {
+                    break Err(Error::Io {
+                        path: local.to_owned(),
+                        source: e,
+                    })
+                }
+            };
+            if n == 0 {
+                break Ok(());
+            }
+            let wrote = self.runtime.block_on(async {
+                tokio::time::timeout(STEP_TIMEOUT, target.write_all(&buf[..n])).await
+            });
+            match wrote {
+                Ok(Ok(())) => {}
+                Ok(Err(e)) => break Err(fail(format!("{what}: {e}"))),
+                Err(_) => break Err(fail(format!("{what}: the server stopped answering"))),
+            }
+            done += n as u64;
+            if !on_bytes(done) {
+                break Err(fail("stopped"));
+            }
+        };
+        let closed = self
+            .runtime
+            .block_on(async { tokio::time::timeout(STEP_TIMEOUT, target.shutdown()).await });
+        copied?;
+        match closed {
+            Ok(Ok(())) => {}
+            Ok(Err(e)) => return Err(fail(format!("{what}: {e}"))),
+            Err(_) => return Err(fail(format!("{what}: the server stopped answering"))),
+        }
+        if let Some(at) = modified {
+            let times = FileAttributes {
+                atime: Some(at as u32),
+                mtime: Some(at as u32),
+                ..FileAttributes::empty()
+            };
+            // Not every server allows it; the upload itself still counts.
+            let _ = self.step(&what, self.sftp.set_metadata(remote, times));
+        }
+        Ok(())
     }
 }

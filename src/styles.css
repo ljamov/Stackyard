@@ -465,6 +465,31 @@ button.tree-name { cursor: pointer; }
 .queue-row { display: flex; flex-direction: column; gap: 4px; padding: 6px 0; border-bottom: 1px solid color-mix(in srgb, var(--border) 50%, transparent); }
 .queue-status { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 60%; }
 .queue-progress { width: 100%; max-width: none; }
+.pane-cell.draggable { cursor: grab; touch-action: none; user-select: none; }
+[data-side][data-over] { background: color-mix(in srgb, var(--accent) 16%, transparent); outline: 1px dashed var(--accent); outline-offset: -1px; }
+.pane-cell.missing { align-self: stretch; }
+.drag-hint { color: var(--accent-ink); }
+.context-menu { position: fixed; z-index: 50; min-width: 210px; padding: 4px; display: flex; flex-direction: column; background: var(--surface); border: 1px solid var(--border-strong); border-radius: 8px; box-shadow: 0 6px 24px color-mix(in srgb, var(--text) 18%, transparent); }
+.context-menu button { text-align: left; background: none; border: 0; padding: 6px 10px; border-radius: 4px; color: var(--text); font-size: 13px; cursor: pointer; }
+.context-menu button:hover:not(:disabled), .context-menu button:focus-visible { background: var(--surface-2); }
+.context-menu button:disabled { color: var(--muted); cursor: default; }
+.context-menu .danger-text { color: var(--error); }
+.upload-history summary { cursor: pointer; }
+.upload-history[open] { display: flex; flex-direction: column; gap: 6px; }
+.history-row { padding: 4px 0; border-bottom: 1px solid color-mix(in srgb, var(--border) 50%, transparent); }
+.file-diff { padding: 12px; }
+.diff-body { max-height: 420px; overflow: auto; border: 1px solid var(--border); border-radius: 6px; font: 12px/1.5 var(--mono); background: var(--surface); }
+.diff-line { display: grid; grid-template-columns: 44px 44px 16px minmax(0, 1fr); }
+.diff-no { color: var(--muted); text-align: right; padding-right: 8px; user-select: none; }
+.diff-mark { color: var(--muted); user-select: none; }
+.diff-text { white-space: pre-wrap; overflow-wrap: anywhere; padding-right: 8px; }
+.diff-add { background: color-mix(in srgb, var(--ok) 14%, transparent); }
+.diff-remove { background: color-mix(in srgb, var(--error) 14%, transparent); }
+.diff-add .diff-mark, .diff-add-text { color: var(--ok); }
+.diff-remove .diff-mark, .diff-remove-text { color: var(--error); }
+.diff-fold { display: block; width: 100%; text-align: left; padding: 2px 12px; border: 0; border-block: 1px dashed var(--border); background: var(--surface-2); color: var(--accent-ink); font: 12px var(--body, inherit); cursor: pointer; }
+.tree-open { background: none; border: 0; padding: 0; color: var(--text); cursor: pointer; text-decoration: underline dotted; text-underline-offset: 3px; }
+.state-col button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline dotted; text-underline-offset: 3px; }
 .remote-browser .grid-wrap { max-height: 360px; }
 .check.small { min-height: 32px; font-size: 13px; }
 
@@ -908,3 +933,12 @@ button.tree-name { cursor: pointer; }
 /* A web address that opens in the browser: shown whole, wrapping where it must. */
 .external-link { color: var(--accent-ink); text-decoration: underline; text-underline-offset: 2px; overflow-wrap: anywhere; cursor: pointer; }
 .external-link:hover { text-decoration-thickness: 2px; }
+
+.plain-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.secret-warning {
+  border-color: var(--warn);
+}

@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { secretsIn } from "../lib/secrets";
+import { SecretWarning } from "./SecretWarning";
 import {
   api,
   errorText,
@@ -10,8 +12,10 @@ import {
   type TransferOutcome,
 } from "../lib/api";
 import { useBusy } from "../lib/tabLife";
-import { useUploadIgnore } from "./IgnoreList";
+import { ignoreForSite, useUploadIgnore } from "./IgnoreList";
 import { Icon } from "./Icon";
+import { FileDiff } from "./FileDiff";
+import { UndoButton, historyChanged } from "./UploadUndo";
 
 function size(bytes: number) {
   if (bytes < 1024) return `${bytes} B`;
@@ -120,6 +124,26 @@ export function RemoteBrowser({
   const [hideSame, setHideSame] = useState(false);
   const [jobs, setJobs] = useState<Job[]>([]);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [diffOf, setDiffOf] = useState<string | null>(null);
+  // Dragging names from one side to the other, with pointer events.
+  const dragFrom = useRef<{ side: "local" | "server"; names: string[]; x: number; y: number; active: boolean } | null>(null);
+  const [dragOver, setDragOver] = useState<{ side: "local" | "server"; count: number } | null>(null);
+  const [menu, setMenu] = useState<{ x: number; y: number; row: Row } | null>(null);
+  useEffect(() => {
+    if (!menu) return;
+    const close = (e: Event) => {
+      if (e instanceof KeyboardEvent && e.key !== "Escape") return;
+      setMenu(null);
+    };
+    window.addEventListener("pointerdown", close);
+    window.addEventListener("keydown", close);
+    window.addEventListener("scroll", close, true);
+    return () => {
+      window.removeEventListener("pointerdown", close);
+      window.removeEventListener("keydown", close);
+      window.removeEventListener("scroll", close, true);
+    };
+  }, [menu]);
   const nextId = useRef(1);
   const runningRef = useRef(false);
   const running = jobs.some((j) => j.status === "listing" || j.status === "running");
@@ -193,6 +217,7 @@ export function RemoteBrowser({
         }
         update({ status: "running", files });
         const outcome = await api.remoteRun(connection.id, files);
+        historyChanged();
         update({ status: outcome.stopped ? "stopped" : outcome.failed.length ? "failed" : "done", outcome, at: undefined });
       } catch (e) {
         update({ status: errorText(e) === "stopped" ? "stopped" : "failed", error: errorText(e), at: undefined });
@@ -205,8 +230,15 @@ export function RemoteBrowser({
     })();
   }, [jobs, disabled, connection.id, dir, load]);
 
-  function enqueue(direction: Job["direction"], paths: string[], files?: PlannedFile[]) {
+  // Uploads of files that look like secrets wait for a yes.
+  const [secretAsk, setSecretAsk] = useState<{ paths: string[]; files?: PlannedFile[]; risky: string[] } | null>(null);
+  function enqueue(direction: Job["direction"], paths: string[], files?: PlannedFile[], sure = false) {
     if (paths.length === 0) return;
+    const risky = direction === "upload" && !sure ? secretsIn(paths) : [];
+    if (risky.length) {
+      setSecretAsk({ paths, files, risky });
+      return;
+    }
     setJobs((all) => [...all, { id: nextId.current++, direction, paths, files, status: "waiting" }]);
     setPicked(new Set());
     setConfirmDelete(false);
@@ -233,6 +265,39 @@ export function RemoteBrowser({
   }
   function pickChanged() {
     setPicked(new Set(rows.filter((r) => ["here", "newer-here", "differs"].includes(r.state)).map((r) => r.name)));
+  }
+
+  function dragStart(e: React.PointerEvent, side: "local" | "server", row: Row) {
+    if (e.button !== 0 || row.state === "ignored" || running) return;
+    if ((e.target as HTMLElement).closest("button, input")) return;
+    const names = picked.has(row.name) ? rows.filter((r) => picked.has(r.name) && r.state !== "ignored" && (side === "local" ? r.local : r.server)).map((r) => r.name) : [row.name];
+    dragFrom.current = { side, names, x: e.clientX, y: e.clientY, active: false };
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+  }
+  function dragMove(e: React.PointerEvent) {
+    const d = dragFrom.current;
+    if (!d) return;
+    if (!d.active && Math.hypot(e.clientX - d.x, e.clientY - d.y) < 6) return;
+    d.active = true;
+    const over = document.elementFromPoint(e.clientX, e.clientY)?.closest<HTMLElement>("[data-side]");
+    const side = over?.dataset.side as "local" | "server" | undefined;
+    setDragOver(side && side !== d.side ? { side, count: d.names.length } : null);
+  }
+  function dragEnd() {
+    const d = dragFrom.current;
+    const over = dragOver;
+    dragFrom.current = null;
+    setDragOver(null);
+    if (!d?.active || !over || over.side === d.side) return;
+    enqueue(d.side === "local" ? "upload" : "download", d.names.map((n) => joinRel(dir, n)));
+  }
+
+  async function ignoreRow(row: Row) {
+    try {
+      await ignoreForSite(connection.site, [joinRel(dir, row.name)]);
+    } catch (e) {
+      setError(errorText(e));
+    }
   }
 
   const done = jobs.filter((j) => ["done", "failed", "stopped"].includes(j.status));
@@ -287,11 +352,11 @@ export function RemoteBrowser({
                 onChange={(e) => setPicked(e.target.checked ? new Set(pickable.map((r) => r.name)) : new Set())}
               />
             </span>
-            <span role="columnheader" className="pane-title" title={localRoot}>
+            <span role="columnheader" className="pane-title" title={localRoot} data-side="local" data-over={dragOver?.side === "local" || undefined}>
               This computer <span className="muted mono small">{localRoot}</span>
             </span>
             <span role="columnheader" className="state-col" />
-            <span role="columnheader" className="pane-title" title={root ?? ""}>
+            <span role="columnheader" className="pane-title" title={root ?? ""} data-side="server" data-over={dragOver?.side === "server" || undefined}>
               Server <span className="muted mono small">{root}</span>
             </span>
           </div>
@@ -300,7 +365,15 @@ export function RemoteBrowser({
             const off = r.state === "ignored";
             const open = () => r.dir && setDir(joinRel(dir, r.name));
             return (
-              <div key={r.name} role="row" className={`dual-row${off ? " is-ignored" : ""}${picked.has(r.name) ? " is-picked" : ""}`}>
+              <div
+                key={r.name}
+                role="row"
+                className={`dual-row${off ? " is-ignored" : ""}${picked.has(r.name) ? " is-picked" : ""}`}
+                onContextMenu={(e) => {
+                  e.preventDefault();
+                  setMenu({ x: e.clientX, y: e.clientY, row: r });
+                }}
+              >
                 <span role="gridcell">
                   <input
                     type="checkbox"
@@ -310,15 +383,120 @@ export function RemoteBrowser({
                     onChange={(e) => pick(r.name, e.target.checked)}
                   />
                 </span>
-                <Side entry={r.local} dir={r.dir} name={r.name} onOpen={open} />
+                <Side
+                  side="local"
+                  over={dragOver?.side === "local"}
+                  entry={r.local}
+                  dir={r.dir}
+                  name={r.name}
+                  onOpen={open}
+                  onPointerDown={(e) => r.local && dragStart(e, "local", r)}
+                  onPointerMove={dragMove}
+                  onPointerUp={dragEnd}
+                />
                 <span role="gridcell" className={`state-col state-${r.state}`}>
-                  {STATE_TEXT[r.state]}
+                  {!r.dir && ["differs", "newer-here", "newer-server"].includes(r.state) ? (
+                    <button
+                      type="button"
+                      disabled={running}
+                      title="See what changed inside this file"
+                      onClick={() => setDiffOf(joinRel(dir, r.name))}
+                    >
+                      {STATE_TEXT[r.state]}
+                    </button>
+                  ) : (
+                    STATE_TEXT[r.state]
+                  )}
                 </span>
-                <Side entry={r.server} dir={r.dir} name={r.name} onOpen={open} />
+                <Side
+                  side="server"
+                  over={dragOver?.side === "server"}
+                  entry={r.server}
+                  dir={r.dir}
+                  name={r.name}
+                  onOpen={open}
+                  onPointerDown={(e) => r.server && dragStart(e, "server", r)}
+                  onPointerMove={dragMove}
+                  onPointerUp={dragEnd}
+                />
               </div>
             );
           })}
         </div>
+      )}
+      {dragOver && (
+        <p className="small drag-hint" role="status">
+          Let go to {dragOver.side === "server" ? "upload" : "download"} {plural(dragOver.count, "item")}.
+        </p>
+      )}
+      {menu && (
+        <div
+          className="context-menu"
+          role="menu"
+          style={{ left: Math.min(menu.x, window.innerWidth - 220), top: Math.min(menu.y, window.innerHeight - 240) }}
+          onPointerDown={(e) => e.stopPropagation()}
+        >
+          {menu.row.state !== "ignored" && menu.row.local && (
+            <button type="button" role="menuitem" onClick={() => (enqueue("upload", [joinRel(dir, menu.row.name)]), setMenu(null))}>
+              Upload to the server
+            </button>
+          )}
+          {menu.row.state !== "ignored" && menu.row.server && (
+            <button type="button" role="menuitem" onClick={() => (enqueue("download", [joinRel(dir, menu.row.name)]), setMenu(null))}>
+              Download here
+            </button>
+          )}
+          {!menu.row.dir && menu.row.local && menu.row.server && (
+            <button type="button" role="menuitem" disabled={running} onClick={() => (setDiffOf(joinRel(dir, menu.row.name)), setMenu(null))}>
+              See what changed
+            </button>
+          )}
+          {menu.row.dir && (
+            <button type="button" role="menuitem" onClick={() => (setDir(joinRel(dir, menu.row.name)), setMenu(null))}>
+              Open folder
+            </button>
+          )}
+          {menu.row.state !== "ignored" && (
+            <button type="button" role="menuitem" onClick={() => (ignoreRow(menu.row), setMenu(null))}>
+              Ignore (never upload or download)
+            </button>
+          )}
+          {menu.row.state !== "ignored" && menu.row.server && !menu.row.dir && (
+            <button
+              type="button"
+              role="menuitem"
+              className="danger-text"
+              onClick={() => {
+                setPicked(new Set([menu.row.name]));
+                setConfirmDelete(true);
+                setMenu(null);
+              }}
+            >
+              Delete on the server…
+            </button>
+          )}
+        </div>
+      )}
+      {diffOf && <FileDiff connectionId={connection.id} path={diffOf} onClose={() => setDiffOf(null)} />}
+      {secretAsk && (
+        <SecretWarning
+          files={secretAsk.risky}
+          verb="upload"
+          onSend={() => {
+            enqueue("upload", secretAsk.paths, secretAsk.files, true);
+            setSecretAsk(null);
+          }}
+          onUntick={() => {
+            enqueue(
+              "upload",
+              secretAsk.paths.filter((p) => !secretAsk.risky.includes(p)),
+              secretAsk.files?.filter((f) => !secretAsk.risky.includes(f.path)),
+              true,
+            );
+            setSecretAsk(null);
+          }}
+          onCancel={() => setSecretAsk(null)}
+        />
       )}
       <div className="row wrap centered">
         <button type="button" className="btn small primary" disabled={canUpload.length === 0} onClick={() => enqueue("upload", canUpload.map((r) => joinRel(dir, r.name)))}>
@@ -359,6 +537,7 @@ export function RemoteBrowser({
             <QueueRow
               key={j.id}
               job={j}
+              connectionId={connection.id}
               onRetry={(paths, files) => enqueue(j.direction, paths, files)}
               onRemove={() => setJobs((all) => all.filter((x) => x.id !== j.id))}
             />
@@ -369,10 +548,41 @@ export function RemoteBrowser({
   );
 }
 
-function Side({ entry, dir, name, onOpen }: { entry?: RemoteEntry; dir: boolean; name: string; onOpen: () => void }) {
-  if (!entry) return <span role="gridcell" className="pane-cell missing" />;
+function Side({
+  side,
+  over,
+  entry,
+  dir,
+  name,
+  onOpen,
+  onPointerDown,
+  onPointerMove,
+  onPointerUp,
+}: {
+  side: "local" | "server";
+  /** Something is being dragged over this side. */
+  over: boolean;
+  entry?: RemoteEntry;
+  dir: boolean;
+  name: string;
+  onOpen: () => void;
+  onPointerDown: (e: React.PointerEvent) => void;
+  onPointerMove: (e: React.PointerEvent) => void;
+  onPointerUp: () => void;
+}) {
+  const drop = { "data-side": side, "data-over": over || undefined };
+  if (!entry) return <span role="gridcell" className="pane-cell missing" {...drop} />;
   return (
-    <span role="gridcell" className="pane-cell">
+    <span
+      role="gridcell"
+      className="pane-cell draggable"
+      title="Drag to the other side to copy it there; right-click for more"
+      {...drop}
+      onPointerDown={onPointerDown}
+      onPointerMove={onPointerMove}
+      onPointerUp={onPointerUp}
+      onPointerCancel={onPointerUp}
+    >
       {dir ? (
         <button type="button" className="link mono pane-name" onClick={onOpen}>
           <Icon name="folder" /> {name}/
@@ -390,9 +600,11 @@ function Side({ entry, dir, name, onOpen }: { entry?: RemoteEntry; dir: boolean;
 
 function QueueRow({
   job,
+  connectionId,
   onRetry,
   onRemove,
 }: {
+  connectionId: string;
   job: Job;
   /** Queues the job again: these paths, or exactly these files when known. */
   onRetry: (paths: string[], files?: PlannedFile[]) => void;
@@ -456,6 +668,11 @@ function QueueRow({
           <button type="button" className="link small" onClick={onRemove}>
             {job.status === "waiting" ? "Take off the queue" : "Remove"}
           </button>
+        </div>
+      )}
+      {job.status === "done" && job.outcome?.backup && (
+        <div className="row">
+          <UndoButton connectionId={connectionId} backup={job.outcome.backup} label="Undo" />
         </div>
       )}
       {showFailed &&

@@ -11,8 +11,8 @@ use serde::Serialize;
 use stackyard_core::git;
 use stackyard_core::paths;
 use stackyard_core::remote::{
-    self, ignore, secrets, Compare, Connection, ConnectionInput, Direction, Listing, Outcome, Plan,
-    PlannedFile, Progress, RemoteStore, Sessions,
+    self, history, ignore, secrets, sync, Action, Compare, Connection, ConnectionInput, Direction,
+    Listing, Outcome, Plan, PlannedFile, Progress, RemoteStore, Sessions,
 };
 use stackyard_core::services::ServiceManager;
 use stackyard_core::settings::Settings;
@@ -25,6 +25,8 @@ use crate::{err, CmdResult};
 pub struct RemoteState {
     pub(crate) sessions: Sessions,
     busy: Mutex<HashMap<String, Arc<AtomicBool>>>,
+    /// What each watched connection's local folder held at the last look.
+    watched: Mutex<HashMap<String, sync::Snapshot>>,
 }
 
 #[derive(Serialize)]
@@ -305,14 +307,126 @@ pub async fn remote_run(app: AppHandle, id: String, files: Vec<PlannedFile>) -> 
     require("remote")?;
     let connection = connection(&id)?;
     let local = remote::local_root(&connection, &site_folder(&connection.site)?);
+    let home = paths::home();
     blocking(move || {
         let busy = Busy::start(&app, &id)?;
-        app.state::<RemoteState>()
-            .sessions
-            .run(&connection, &local, &files, &mut |p| busy.report(p))
-            .map_err(err)
+        let sessions = &app.state::<RemoteState>().sessions;
+        let changes_server = files
+            .iter()
+            .any(|f| matches!(f.action, Action::Upload | Action::DeleteRemote));
+        if !changes_server {
+            return sessions
+                .run(&connection, &local, &files, &mut |p| busy.report(p))
+                .map_err(err);
+        }
+        // The server's copies of what changes are kept first, for Undo.
+        let (backup, keep_dir) = history::start(&home, &connection.id).map_err(err)?;
+        let ran = sessions.run_keeping(&connection, &local, &files, &keep_dir, &mut |p| {
+            busy.report(p)
+        });
+        let (mut outcome, kept) = match ran {
+            Ok(x) => x,
+            Err(e) => {
+                let _ = history::remove(&home, &connection.id, &backup);
+                return Err(err(e));
+            }
+        };
+        outcome.backup = history::finish(&home, &connection.id, &backup, kept)
+            .map_err(err)?
+            .map(|b| b.id);
+        Ok(outcome)
     })
     .await
+}
+
+#[derive(Serialize)]
+pub struct WatchCheck {
+    /// Files new or saved since the last look, ready to upload.
+    saved: Vec<PlannedFile>,
+    /// Files gone from the folder since the last look; never deleted by watching.
+    gone: Vec<String>,
+    /// True on the first look, which only notes what is there.
+    started: bool,
+}
+
+/// Looks at a connection's local folder for files saved since the last look.
+/// The ignore list applies, so ignored files are never pushed.
+#[tauri::command]
+pub async fn remote_watch_check(app: AppHandle, id: String) -> CmdResult<WatchCheck> {
+    require("remote")?;
+    let mut connection = connection(&id)?;
+    let local = remote::local_root(&connection, &site_folder(&connection.site)?);
+    for pattern in ignore::for_site(&paths::home(), &connection.site) {
+        if !connection.skip.contains(&pattern) {
+            connection.skip.push(pattern);
+        }
+    }
+    blocking(move || {
+        let now = sync::snapshot(&local, &connection.skip).map_err(err)?;
+        let state = app.state::<RemoteState>();
+        let mut watched = state.watched.lock().unwrap_or_else(|e| e.into_inner());
+        let check = match watched.get(&id) {
+            None => WatchCheck {
+                saved: Vec::new(),
+                gone: Vec::new(),
+                started: true,
+            },
+            Some(before) => {
+                let (saved, gone) = sync::saved_since(before, &now);
+                WatchCheck {
+                    saved,
+                    gone,
+                    started: false,
+                }
+            }
+        };
+        watched.insert(id, now);
+        Ok(check)
+    })
+    .await
+}
+
+/// Stops watching a connection's local folder.
+#[tauri::command]
+pub fn remote_watch_stop(app: AppHandle, id: String) {
+    let state = app.state::<RemoteState>();
+    state
+        .watched
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .remove(&id);
+}
+
+/// Uploads that can be undone, newest first.
+#[tauri::command]
+pub fn remote_backups(id: String) -> CmdResult<Vec<history::Backup>> {
+    Ok(history::list(&paths::home(), &id))
+}
+
+/// Puts the server back as it was before an upload.
+#[tauri::command]
+pub async fn remote_undo(app: AppHandle, id: String, backup: String) -> CmdResult<Outcome> {
+    require("remote")?;
+    let connection = connection(&id)?;
+    let home = paths::home();
+    blocking(move || {
+        let busy = Busy::start(&app, &id)?;
+        history::undo(
+            &home,
+            &app.state::<RemoteState>().sessions,
+            &connection,
+            &backup,
+            &mut |p| busy.report(p),
+        )
+        .map_err(err)
+    })
+    .await
+}
+
+#[tauri::command]
+pub fn remote_forget_backup(id: String, backup: String) -> CmdResult<Vec<history::Backup>> {
+    history::remove(&paths::home(), &id, &backup).map_err(err)?;
+    Ok(history::list(&paths::home(), &id))
 }
 
 #[tauri::command]
@@ -468,4 +582,68 @@ pub fn set_site_upload_ignore(site: String, list: Vec<String>) -> CmdResult<Igno
 #[tauri::command]
 pub fn site_gitignore(site: String) -> CmdResult<Vec<String>> {
     Ok(ignore::from_gitignore(&site_folder(&site)?))
+}
+
+/// A file's text here and on the server, for the line-by-line compare.
+#[derive(Serialize)]
+pub struct FileCompare {
+    /// `None` when the file isn't on that side, or is too big or not text.
+    local: Option<String>,
+    server: Option<String>,
+    local_size: Option<u64>,
+    server_size: Option<u64>,
+    /// Either side holds bytes that aren't text (an image, an archive).
+    binary: bool,
+    /// Either side is bigger than this compare reads.
+    too_big: bool,
+}
+
+const COMPARE_MAX: u64 = 2 * 1024 * 1024;
+
+fn as_text(bytes: Option<Vec<u8>>) -> (Option<String>, bool) {
+    match bytes {
+        None => (None, false),
+        Some(b) if b.iter().take(8192).any(|c| *c == 0) => (None, true),
+        Some(b) => match String::from_utf8(b) {
+            Ok(t) => (Some(t), false),
+            Err(e) => (
+                Some(String::from_utf8_lossy(e.as_bytes()).into_owned()),
+                false,
+            ),
+        },
+    }
+}
+
+#[tauri::command]
+pub async fn remote_compare_file(
+    app: AppHandle,
+    id: String,
+    path: String,
+) -> CmdResult<FileCompare> {
+    require("remote")?;
+    let connection = connection(&id)?;
+    let local = remote::local_root(&connection, &site_folder(&connection.site)?);
+    let work = paths::home().join("tmp");
+    blocking(move || {
+        let busy = Busy::start(&app, &id)?;
+        let pair = app
+            .state::<RemoteState>()
+            .sessions
+            .file_pair(&connection, &local, &path, COMPARE_MAX, &work)
+            .map_err(err)?;
+        drop(busy);
+        let too_big = pair.local_size.is_some_and(|s| s > COMPARE_MAX)
+            || pair.server_size.is_some_and(|s| s > COMPARE_MAX);
+        let (local_text, a) = as_text(pair.local);
+        let (server_text, b) = as_text(pair.server);
+        Ok(FileCompare {
+            local: local_text,
+            server: server_text,
+            local_size: pair.local_size,
+            server_size: pair.server_size,
+            binary: a || b,
+            too_big,
+        })
+    })
+    .await
 }

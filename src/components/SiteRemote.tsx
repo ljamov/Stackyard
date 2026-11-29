@@ -1,4 +1,7 @@
 import "./site-views.css";
+import { secretsIn } from "../lib/secrets";
+import { SecretWarning } from "./SecretWarning";
+import { WatchPush } from "./WatchPush";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { Keep, useBusy, useRememberedTab } from "../lib/tabLife";
 import {
@@ -28,6 +31,8 @@ import { ConnectionCheck } from "./ConnectionCheck";
 import { IgnoredNote, SiteIgnoreList, ignoreForSite } from "./IgnoreList";
 import { ChangeTree, rememberUnticked, startTicked, type TreeItem } from "./ChangeTree";
 import { RemoteBrowser } from "./RemoteBrowser";
+import { FileDiff } from "./FileDiff";
+import { UndoButton, UploadHistory, historyChanged } from "./UploadUndo";
 
 type WpLive = NonNullable<WpEnvironment["live"]>;
 
@@ -538,6 +543,8 @@ function ConnectionCard({
   const [browsing, setBrowsing] = useState(false);
   // The side-by-side browser's transfer queue is running.
   const [queueBusy, setQueueBusy] = useState(false);
+  // Push on save is uploading.
+  const [watchBusy, setWatchBusy] = useState(false);
   const [confirmRemove, setConfirmRemove] = useState(false);
   const label = PROTOCOLS.find((p) => p.value === c.protocol)?.label ?? c.protocol;
 
@@ -591,6 +598,7 @@ function ConnectionCard({
     try {
       const outcome = await api.remoteRun(c.id, files);
       setJob({ kind: "done", outcome, direction });
+      historyChanged();
     } catch (e) {
       setJob(null);
       onError(errorText(e));
@@ -624,7 +632,7 @@ function ConnectionCard({
           <button
             type="button"
             className="btn small primary"
-            disabled={busy || queueBusy}
+            disabled={busy || queueBusy || watchBusy}
             title="Compares the site folder with the server and lists what would be uploaded. Nothing is sent until you confirm."
             onClick={() => plan("upload", "changed", false)}
           >
@@ -633,7 +641,7 @@ function ConnectionCard({
           <button
             type="button"
             className="btn small"
-            disabled={busy || queueBusy}
+            disabled={busy || queueBusy || watchBusy}
             title="Compares the server with the site folder and lists what would be downloaded. Nothing changes until you confirm."
             onClick={() => plan("download", "changed", false)}
           >
@@ -645,7 +653,7 @@ function ConnectionCard({
           <button type="button" className="btn small ghost" disabled={test === "testing"} onClick={runTest}>
             {test === "testing" ? "Testing…" : "Test"}
           </button>
-          <button type="button" className="btn small ghost" disabled={busy || queueBusy} onClick={onEdit}>
+          <button type="button" className="btn small ghost" disabled={busy || queueBusy || watchBusy} onClick={onEdit}>
             Edit
           </button>
           {confirmRemove ? (
@@ -653,12 +661,14 @@ function ConnectionCard({
               Remove {c.name}?
             </button>
           ) : (
-            <button type="button" className="btn small ghost" disabled={busy || queueBusy} onClick={() => setConfirmRemove(true)}>
+            <button type="button" className="btn small ghost" disabled={busy || queueBusy || watchBusy} onClick={() => setConfirmRemove(true)}>
               Remove
             </button>
           )}
         </div>
       </div>
+
+      <WatchPush connectionId={c.id} serverName={c.name} disabled={busy || queueBusy} onBusy={setWatchBusy} />
 
       {test && test !== "testing" && (
         <TestResult id={c.id} test={test} onTrust={(fp) => trust(fp)} onForgetKey={() => trust(null)} />
@@ -714,9 +724,12 @@ function ConnectionCard({
         </div>
       )}
 
-      {job?.kind === "done" && <OutcomeView outcome={job.outcome} direction={job.direction} onClose={() => setJob(null)} />}
+      {job?.kind === "done" && (
+        <OutcomeView connectionId={c.id} outcome={job.outcome} direction={job.direction} onClose={() => setJob(null)} />
+      )}
+      <UploadHistory connectionId={c.id} disabled={busy || queueBusy || watchBusy} />
 
-      {browsing && <RemoteBrowser connection={c} disabled={busy} onBusy={setQueueBusy} />}
+      {browsing && <RemoteBrowser connection={c} disabled={busy || watchBusy} onBusy={setQueueBusy} />}
     </section>
   );
 }
@@ -850,7 +863,14 @@ function PlanView({
   };
   const remembered = paths.filter((p) => !picked.has(p)).length;
   const [ignoring, setIgnoring] = useState<string | null>(null);
+  const [diffOf, setDiffOf] = useState<string | null>(null);
+  const [secretAsk, setSecretAsk] = useState<string[] | null>(null);
   const chosen = plan.files.filter((f) => picked.has(f.path));
+  function start() {
+    const risky = upload ? secretsIn(chosen.filter((f) => f.action === "upload").map((f) => f.path)) : [];
+    if (risky.length) setSecretAsk(risky);
+    else onRun(chosen);
+  }
   const copies = chosen.filter((f) => !f.action.startsWith("delete")).length;
   const deletes = chosen.length - copies;
   const chosenBytes = chosen.filter((f) => !f.action.startsWith("delete")).reduce((n, f) => n + f.size, 0);
@@ -914,7 +934,7 @@ function PlanView({
             {plural(plan.files.length, "file")} differ{plan.files.length === 1 ? "s" : ""}.{" "}
             <span className="muted">
               {plural(plan.unchanged, "file")} left as they are. Untick what should stay as it is (remembered for next
-              time); Ignore puts a file or folder on this site's ignore list.
+              time); click a changed file to see what changed in it; Ignore puts a file or folder on this site's ignore list.
               {remembered > 0 && ` ${plural(remembered, "file")} unticked.`}
             </span>
           </p>
@@ -923,21 +943,42 @@ function PlanView({
             picked={picked}
             onChange={setPicked}
             onIgnore={ignoring ? undefined : ignore}
+            onOpen={setDiffOf}
             label={upload ? "Files to upload" : "Files to download"}
           />
+          {diffOf && <FileDiff connectionId={connectionId} path={diffOf} onClose={() => setDiffOf(null)} />}
         </>
       )}
       <label className="check small">
         <input type="checkbox" checked={del} onChange={(e) => onDelete(e.target.checked)} />
         Also delete files {upload ? "on the server that are not in the site folder" : "in the site folder that are not on the server"}
       </label>
+      {secretAsk && (
+        <SecretWarning
+          files={secretAsk}
+          verb="upload"
+          onSend={() => {
+            setSecretAsk(null);
+            onRun(chosen);
+          }}
+          onUntick={() => {
+            const rest = chosen.filter((f) => !secretAsk.includes(f.path));
+            const next = new Set(picked);
+            for (const p of secretAsk) next.delete(p);
+            setPicked(next);
+            setSecretAsk(null);
+            if (rest.length) onRun(rest);
+          }}
+          onCancel={() => setSecretAsk(null)}
+        />
+      )}
       <div className="row">
         {plan.files.length > 0 && (
           <button
             type="button"
             className={deletes > 0 ? "btn danger" : "btn primary"}
-            disabled={chosen.length === 0}
-            onClick={() => onRun(chosen)}
+            disabled={chosen.length === 0 || secretAsk !== null}
+            onClick={start}
           >
             {upload ? "Upload" : "Download"} {plural(copies, "file")}
             {copies > 0 && ` (${size(chosenBytes)})`}
@@ -956,7 +997,9 @@ function OutcomeView({
   outcome,
   direction,
   onClose,
+  connectionId,
 }: {
+  connectionId: string;
   outcome: TransferOutcome;
   direction: TransferDirection;
   onClose: () => void;
@@ -973,7 +1016,8 @@ function OutcomeView({
           <span className="mono">{f.path}</span>: {f.error}
         </p>
       ))}
-      <div>
+      <div className="row wrap centered">
+        {outcome.backup && <UndoButton connectionId={connectionId} backup={outcome.backup} />}
         <button type="button" className="btn small ghost" onClick={onClose}>
           Close
         </button>

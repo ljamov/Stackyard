@@ -618,6 +618,9 @@ export type PlannedFile = {
   size: number;
 };
 
+/** Files saved in the site folder since the last look, from watching it. */
+export type WatchCheck = { saved: PlannedFile[]; gone: string[]; started: boolean };
+
 export type TransferPlan = {
   direction: TransferDirection;
   files: PlannedFile[];
@@ -627,6 +630,16 @@ export type TransferPlan = {
   kept_apart: string[];
   /** Files and folders the ignore list left out, e.g. `.claude` or `node_modules`. */
   ignored: string[];
+};
+
+/** A file's text in the site folder and on the server; a side is null when the file isn't there (or is too big, or not text). */
+export type FileCompare = {
+  local: string | null;
+  server: string | null;
+  local_size: number | null;
+  server_size: number | null;
+  binary: boolean;
+  too_big: boolean;
 };
 
 /** The ignore list: what never goes to a server or comes back from one. */
@@ -642,7 +655,26 @@ export type UploadIgnore = {
   /** What the site leaves out in the end (`all` when no site was asked for). */
   used: string[];
 };
-export type TransferOutcome = { done: number; bytes: number; failed: { path: string; error: string }[]; stopped: boolean };
+export type TransferOutcome = {
+  done: number;
+  bytes: number;
+  failed: { path: string; error: string }[];
+  stopped: boolean;
+  /** The backup that can undo this upload, when it replaced, added or deleted server files. */
+  backup?: string;
+};
+/** An upload that can be undone: the server's old copies are kept on this computer. */
+export type RemoteBackup = {
+  id: string;
+  at: number;
+  connection: string;
+  replaced: string[];
+  added: string[];
+  deleted: string[];
+  /** Replaced or deleted without a copy (over 100 MB). */
+  not_kept: string[];
+  bytes: number;
+};
 
 export type RemoteProgress = { id: string } & (
   | {
@@ -963,6 +995,11 @@ export interface Api {
     paths: string[] | null,
   ): Promise<TransferPlan>;
   remoteRun(id: string, files: PlannedFile[]): Promise<TransferOutcome>;
+  /** Uploads that can be undone, newest first. */
+  remoteBackups(id: string): Promise<RemoteBackup[]>;
+  /** Puts the server back as it was before that upload. */
+  remoteUndo(id: string, backup: string): Promise<TransferOutcome>;
+  remoteForgetBackup(id: string, backup: string): Promise<RemoteBackup[]>;
   /** The ignore list, with a site's own entries when `site` is given. */
   uploadIgnore(site: string | null): Promise<UploadIgnore>;
   /** Changes the list for every site; null puts the defaults back. */
@@ -971,9 +1008,14 @@ export interface Api {
   /** The lines of the site's .gitignore the ignore list can use. */
   siteGitignore(site: string): Promise<string[]>;
   remoteStop(id: string): Promise<void>;
+  /** Files saved in the site folder since the last call; the first call only looks. Ignored files never show. */
+  remoteWatchCheck(id: string): Promise<WatchCheck>;
+  remoteWatchStop(id: string): Promise<void>;
   remoteLocalFolder(id: string): Promise<string>;
   /** One folder of the site's files; `dir` is relative to the connection's local folder. */
   remoteLocalList(id: string, dir: string): Promise<RemoteEntry[]>;
+  /** One file's text on both sides, for a line-by-line compare. */
+  remoteCompareFile(id: string, path: string): Promise<FileCompare>;
   onRemoteProgress(handler: (p: RemoteProgress) => void): Promise<() => void>;
   /** Opens the system's file picker; empty when cancelled. */
   pickFiles(title: string, start?: string, multiple?: boolean): Promise<string[]>;
@@ -1231,6 +1273,9 @@ const tauriApi: Api = {
   remotePlan: (id, direction, compare, del, paths) =>
     invoke("remote_plan", { id, direction, compare, delete: del, paths }),
   remoteRun: (id, files) => invoke("remote_run", { id, files }),
+  remoteBackups: (id) => invoke("remote_backups", { id }),
+  remoteUndo: (id, backup) => invoke("remote_undo", { id, backup }),
+  remoteForgetBackup: (id, backup) => invoke("remote_forget_backup", { id, backup }),
   uploadIgnore: (site) => invoke("upload_ignore", { site }),
   setUploadIgnore: (list, site) => invoke("set_upload_ignore", { list, site }),
   setSiteUploadIgnore: (site, list) => invoke("set_site_upload_ignore", { site, list }),
@@ -1238,6 +1283,9 @@ const tauriApi: Api = {
   remoteStop: (id) => invoke("remote_stop", { id }),
   remoteLocalFolder: (id) => invoke("remote_local_folder", { id }),
   remoteLocalList: (id, dir) => invoke("remote_local_list", { id, dir }),
+  remoteWatchCheck: (id) => invoke("remote_watch_check", { id }),
+  remoteWatchStop: (id) => invoke("remote_watch_stop", { id }),
+  remoteCompareFile: (id, path) => invoke("remote_compare_file", { id, path }),
   onRemoteProgress: (handler) => listen<RemoteProgress>("remote-progress", (e) => handler(e.payload)),
   pickFiles: async (title, start, multiple = true) => {
     const picked = await openDialog({ directory: false, multiple, title, defaultPath: start || undefined });
@@ -1637,6 +1685,7 @@ function browserApi(): Api {
       tool("read_logs", "Read a log", "Returns the last lines of a service's log.", false),
       tool("list_tasks", "List scheduled tasks", "Lists scheduled tasks and how their last run went.", false),
       tool("list_backups", "List backups", "Lists database and site backups.", false),
+      tool("upload_ignore_list", "List files kept off servers", "Lists files and folders never uploaded to a server.", false),
       tool("start_service", "Start a service", "Starts an installed service in the background.", true),
       tool("stop_service", "Stop a service", "Stops a running service.", true),
       tool("restart_service", "Restart a service", "Stops a service and starts it again.", true),
@@ -2402,7 +2451,47 @@ function browserApi(): Api {
           await new Promise((r) => setTimeout(r, 150));
         }
       }
-      return { done: files.length, bytes: files.reduce((n, f) => n + f.size, 0), failed: [], stopped: false };
+      const ups = files.filter((f) => f.action === "upload" || f.action === "delete-remote");
+      let backup: string | undefined;
+      if (ups.length) {
+        backup = String(Date.now());
+        previewBackups[id] = [
+          {
+            id: backup,
+            at: Math.floor(Date.now() / 1000),
+            connection: id,
+            replaced: ups.filter((f) => f.reason !== "new" && f.action === "upload").map((f) => f.path),
+            added: ups.filter((f) => f.reason === "new").map((f) => f.path),
+            deleted: ups.filter((f) => f.action === "delete-remote").map((f) => f.path),
+            not_kept: [],
+            bytes: 4096,
+          },
+          ...(previewBackups[id] ?? []),
+        ].slice(0, 10);
+      }
+      return { done: files.length, bytes: files.reduce((n, f) => n + f.size, 0), failed: [], stopped: false, backup };
+    },
+    remoteBackups: async (id) => previewBackups[id] ?? [],
+    remoteWatchCheck: async (id) => {
+      const n = (previewWatch[id] = (previewWatch[id] ?? -1) + 1);
+      if (n === 0) return { saved: [], gone: [], started: true };
+      // A save every few looks, as if someone were editing the theme.
+      return n % 3 === 1
+        ? { saved: [{ path: "wp-content/themes/shop/style.css", action: "upload", reason: "changed", size: 18_432 }], gone: [], started: false }
+        : { saved: [], gone: [], started: false };
+    },
+    remoteWatchStop: async (id) => {
+      delete previewWatch[id];
+    },
+    remoteUndo: async (id, backup) => {
+      await new Promise((r) => setTimeout(r, 600));
+      const b = (previewBackups[id] ?? []).find((x) => x.id === backup);
+      previewBackups[id] = (previewBackups[id] ?? []).filter((x) => x.id !== backup);
+      return { done: b ? b.replaced.length + b.added.length + b.deleted.length : 0, bytes: 0, failed: [], stopped: false };
+    },
+    remoteForgetBackup: async (id, backup) => {
+      previewBackups[id] = (previewBackups[id] ?? []).filter((x) => x.id !== backup);
+      return previewBackups[id];
     },
     remoteStop: async () => {},
     uploadIgnore: async (site) => previewIgnore(site),
@@ -2416,6 +2505,15 @@ function browserApi(): Api {
       return previewIgnore(site);
     },
     remoteLocalFolder: async () => "C:\\stackyard\\www\\blog",
+    remoteCompareFile: async (_id, path) => {
+      await new Promise((r) => setTimeout(r, 300));
+      const server = Array.from({ length: 40 }, (_, i) => `/* ${path} line ${i + 1} */`);
+      const local = [...server];
+      local.splice(12, 1, "/* changed here */", "body { color: var(--text); }");
+      local.splice(30, 2);
+      local.push("/* added at the end */");
+      return { local: local.join("\n"), server: server.join("\n"), local_size: 900, server_size: 880, binary: false, too_big: false };
+    },
     remoteLocalList: async (_id, dir) => PREVIEW_LOCAL[dir.replace(/^\/+|\/+$/g, "")] ?? [],
     onRemoteProgress: async (handler) => {
       remoteHandlers.add(handler);
@@ -2691,6 +2789,8 @@ let siteBackups: SiteBackup[] = [
 let share: ShareStatus = { cloudflared: null, links: [], web_running: true };
 
 const remoteHandlers = new Set<(p: RemoteProgress) => void>();
+const previewWatch: Record<string, number> = {};
+const previewBackups: Record<string, RemoteBackup[]> = {};
 const AGO = (hours: number) => Math.floor(Date.now() / 1000 - hours * 3600);
 const PREVIEW_SERVER: Record<string, RemoteEntry[]> = {
   "": [

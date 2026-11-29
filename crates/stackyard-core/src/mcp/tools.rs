@@ -103,6 +103,11 @@ pub const TOOLS: &[ToolInfo] = &[
         "List backups",
         "Lists the backups Stackyard has made: database backups (MySQL, MariaDB and PostgreSQL) and site backups (a site's files and database in one zip), with their size and when they were made. Set site or database to see only theirs.",
     ),
+    read(
+        "upload_ignore_list",
+        "List files kept off servers",
+        "Lists the files and folders Stackyard never uploads to a server or pushes to a live site: AI tool folders (.claude, .skills...), version control, packages, editor files and secrets such as .env and keys. Set site to see that site's list with its own additions. Keep notes, prompts and secrets in these places so they stay on this computer.",
+    ),
     action(
         "start_service",
         "Start a service",
@@ -287,6 +292,15 @@ pub fn input_schema(name: &str) -> Value {
                 "database": {
                     "type": "string",
                     "description": "Only this database's backups",
+                },
+            }),
+            &[],
+        ),
+        "upload_ignore_list" => (
+            json!({
+                "site": {
+                    "type": "string",
+                    "description": "The site's domain (shop.stack) or name (shop); left out, the list for every site",
                 },
             }),
             &[],
@@ -561,6 +575,7 @@ pub(super) fn call(ctx: &Ctx, tool: &ToolInfo, args: &Args) -> Outcome {
         "set_site_runtime" => set_site_runtime(ctx, args),
         "list_tasks" => list_tasks(ctx),
         "list_backups" => list_backups(ctx, args),
+        "upload_ignore_list" => upload_ignore_list(ctx, args),
         "install_runtime" => install_runtime(ctx, args),
         "backup_database" => backup_database(ctx, args),
         "backup_site" => backup_site(ctx, args),
@@ -590,6 +605,11 @@ pub(super) fn summarize(tool: &str, args: &Args) -> String {
             .join(" "),
         "backup_database" => text("database").to_string(),
         "backup_site" | "wordpress_overview" | "read_wordpress_log" => text("site").to_string(),
+        "upload_ignore_list" => args
+            .get("site")
+            .and_then(Value::as_str)
+            .unwrap_or("every site")
+            .to_string(),
         "install_runtime" => format!("{} {}", text("runtime"), text("version")),
         "set_wordpress_debug" => {
             let switched: Vec<String> = ["debug", "log", "display", "scripts", "queries"]
@@ -1164,6 +1184,25 @@ fn answer_for_site(ctx: &Ctx, domain: &str) -> Result<Value, String> {
 fn list_tasks(ctx: &Ctx) -> Result<Value, String> {
     let tasks = crate::scheduler::views(ctx.home).map_err(fail)?;
     Ok(json!({ "tasks": tasks }))
+}
+
+fn upload_ignore_list(ctx: &Ctx, args: &Args) -> Result<Value, String> {
+    let lists = Settings::load_from(&ctx.home.join("settings.toml"))
+        .map(|s| s.upload_ignore)
+        .unwrap_or_default();
+    let note = "Never uploaded to a server or pushed to a live site. A name without / matches anywhere (* and ? work); a path with / is a folder or file from the site's top.";
+    match text(args, "site")?.filter(|s| !s.is_empty()) {
+        None => Ok(json!({ "ignored": lists.all(), "note": note })),
+        Some(wanted) => {
+            let domain = find_site(ctx, wanted)?.domain();
+            Ok(json!({
+                "site": domain,
+                "ignored": lists.for_site(&domain),
+                "site_entries": lists.site(&domain),
+                "note": note,
+            }))
+        }
+    }
 }
 
 fn list_backups(ctx: &Ctx, args: &Args) -> Result<Value, String> {
