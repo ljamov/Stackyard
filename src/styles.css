@@ -465,6 +465,9 @@ button.tree-name { cursor: pointer; }
 .queue-row { display: flex; flex-direction: column; gap: 4px; padding: 6px 0; border-bottom: 1px solid color-mix(in srgb, var(--border) 50%, transparent); }
 .queue-status { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 60%; }
 .queue-progress { width: 100%; max-width: none; }
+.upload-history summary { cursor: pointer; }
+.upload-history[open] { display: flex; flex-direction: column; gap: 6px; }
+.history-row { padding: 4px 0; border-bottom: 1px solid color-mix(in srgb, var(--border) 50%, transparent); }
 .file-diff { padding: 12px; }
 .diff-body { max-height: 420px; overflow: auto; border: 1px solid var(--border); border-radius: 6px; font: 12px/1.5 var(--mono); background: var(--surface); }
 .diff-line { display: grid; grid-template-columns: 44px 44px 16px minmax(0, 1fr); }

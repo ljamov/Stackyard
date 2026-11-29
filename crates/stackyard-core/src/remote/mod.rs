@@ -10,6 +10,7 @@
 
 pub mod check;
 mod ftp;
+pub mod history;
 pub mod ignore;
 mod plugin;
 pub mod secrets;
@@ -26,7 +27,7 @@ use crate::settings::{read_toml, write_toml};
 use crate::{paths, Error, Result};
 
 pub(crate) use sync::MAX_FILES;
-pub use sync::{Action, Compare, Direction, Outcome, Plan, PlannedFile, Progress, Side};
+pub use sync::{Action, Compare, Direction, Kept, Outcome, Plan, PlannedFile, Progress, Side};
 
 /// Seconds a command on a server may go without printing anything.
 pub const EXEC_IDLE: u64 = 600;
@@ -445,6 +446,28 @@ pub(crate) trait Remote: Send {
     /// Uploads the file and, where the server allows, keeps its local
     /// modification time, so later comparisons see the two as the same.
     fn upload(&mut self, local: &Path, remote: &str, on_bytes: OnBytes) -> Result<()>;
+    /// Whether [`Remote::append`] and [`Remote::rename`] work, so a big
+    /// upload can go on where it stopped.
+    fn can_resume(&self) -> bool {
+        false
+    }
+    /// Writes the file from byte `from` on, onto the first `from` bytes
+    /// already on the server, then keeps its local modification time.
+    fn append(
+        &mut self,
+        _local: &Path,
+        _remote: &str,
+        _from: u64,
+        _on_bytes: OnBytes,
+    ) -> Result<()> {
+        Err(Error::Remote(
+            "this connection can't go on with an upload".into(),
+        ))
+    }
+    /// Renames a file on the server; may fail when `to` exists.
+    fn rename(&mut self, _from: &str, _to: &str) -> Result<()> {
+        Err(Error::Remote("this connection can't rename files".into()))
+    }
     /// Makes a folder; succeeds when it already exists.
     fn make_dir(&mut self, dir: &str) -> Result<()>;
     fn remove_file(&mut self, path: &str) -> Result<()>;
@@ -855,6 +878,56 @@ impl Sessions {
             Ok(())
         })?;
         Ok(pair)
+    }
+
+    /// Carries out files as given, without leaving out a site's own
+    /// files: for putting back a backup.
+    pub(crate) fn run_raw(
+        &self,
+        connection: &Connection,
+        local_root: &Path,
+        files: &[PlannedFile],
+        progress: &mut dyn FnMut(Progress) -> bool,
+    ) -> Result<Outcome> {
+        self.with(connection, |r| {
+            let root = remote_root(connection, r)?;
+            sync::run(r, local_root, &root, files, progress)
+        })
+    }
+
+    /// Like [`Sessions::run`], keeping the server's copy of every file it
+    /// replaces or deletes under `keep_dir` first.
+    pub fn run_keeping(
+        &self,
+        connection: &Connection,
+        local_root: &Path,
+        files: &[PlannedFile],
+        keep_dir: &Path,
+        progress: &mut dyn FnMut(Progress) -> bool,
+    ) -> Result<(Outcome, Kept)> {
+        let kept_apart = crate::wordpress::KeptApart::of(local_root);
+        let files: Vec<PlannedFile> = files
+            .iter()
+            .filter(|f| {
+                let rel = f.path.trim_matches('/');
+                !kept_apart.as_ref().is_some_and(|k| k.keeps(rel))
+                    && !crate::livepaths::stays_here(local_root, rel)
+            })
+            .cloned()
+            .collect();
+        let mut kept = Kept::default();
+        let outcome = self.with(connection, |r| {
+            let root = remote_root(connection, r)?;
+            sync::run_keeping(
+                r,
+                local_root,
+                &root,
+                &files,
+                Some((keep_dir, &mut kept)),
+                progress,
+            )
+        })?;
+        Ok((outcome, kept))
     }
 
     /// Carries out a plan made by [`Sessions::plan`].

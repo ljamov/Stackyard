@@ -652,7 +652,26 @@ export type UploadIgnore = {
   /** What the site leaves out in the end (`all` when no site was asked for). */
   used: string[];
 };
-export type TransferOutcome = { done: number; bytes: number; failed: { path: string; error: string }[]; stopped: boolean };
+export type TransferOutcome = {
+  done: number;
+  bytes: number;
+  failed: { path: string; error: string }[];
+  stopped: boolean;
+  /** The backup that can undo this upload, when it replaced, added or deleted server files. */
+  backup?: string;
+};
+/** An upload that can be undone: the server's old copies are kept on this computer. */
+export type RemoteBackup = {
+  id: string;
+  at: number;
+  connection: string;
+  replaced: string[];
+  added: string[];
+  deleted: string[];
+  /** Replaced or deleted without a copy (over 100 MB). */
+  not_kept: string[];
+  bytes: number;
+};
 
 export type RemoteProgress = { id: string } & (
   | {
@@ -973,6 +992,11 @@ export interface Api {
     paths: string[] | null,
   ): Promise<TransferPlan>;
   remoteRun(id: string, files: PlannedFile[]): Promise<TransferOutcome>;
+  /** Uploads that can be undone, newest first. */
+  remoteBackups(id: string): Promise<RemoteBackup[]>;
+  /** Puts the server back as it was before that upload. */
+  remoteUndo(id: string, backup: string): Promise<TransferOutcome>;
+  remoteForgetBackup(id: string, backup: string): Promise<RemoteBackup[]>;
   /** The ignore list, with a site's own entries when `site` is given. */
   uploadIgnore(site: string | null): Promise<UploadIgnore>;
   /** Changes the list for every site; null puts the defaults back. */
@@ -1243,6 +1267,9 @@ const tauriApi: Api = {
   remotePlan: (id, direction, compare, del, paths) =>
     invoke("remote_plan", { id, direction, compare, delete: del, paths }),
   remoteRun: (id, files) => invoke("remote_run", { id, files }),
+  remoteBackups: (id) => invoke("remote_backups", { id }),
+  remoteUndo: (id, backup) => invoke("remote_undo", { id, backup }),
+  remoteForgetBackup: (id, backup) => invoke("remote_forget_backup", { id, backup }),
   uploadIgnore: (site) => invoke("upload_ignore", { site }),
   setUploadIgnore: (list, site) => invoke("set_upload_ignore", { list, site }),
   setSiteUploadIgnore: (site, list) => invoke("set_site_upload_ignore", { site, list }),
@@ -2415,7 +2442,36 @@ function browserApi(): Api {
           await new Promise((r) => setTimeout(r, 150));
         }
       }
-      return { done: files.length, bytes: files.reduce((n, f) => n + f.size, 0), failed: [], stopped: false };
+      const ups = files.filter((f) => f.action === "upload" || f.action === "delete-remote");
+      let backup: string | undefined;
+      if (ups.length) {
+        backup = String(Date.now());
+        previewBackups[id] = [
+          {
+            id: backup,
+            at: Math.floor(Date.now() / 1000),
+            connection: id,
+            replaced: ups.filter((f) => f.reason !== "new" && f.action === "upload").map((f) => f.path),
+            added: ups.filter((f) => f.reason === "new").map((f) => f.path),
+            deleted: ups.filter((f) => f.action === "delete-remote").map((f) => f.path),
+            not_kept: [],
+            bytes: 4096,
+          },
+          ...(previewBackups[id] ?? []),
+        ].slice(0, 10);
+      }
+      return { done: files.length, bytes: files.reduce((n, f) => n + f.size, 0), failed: [], stopped: false, backup };
+    },
+    remoteBackups: async (id) => previewBackups[id] ?? [],
+    remoteUndo: async (id, backup) => {
+      await new Promise((r) => setTimeout(r, 600));
+      const b = (previewBackups[id] ?? []).find((x) => x.id === backup);
+      previewBackups[id] = (previewBackups[id] ?? []).filter((x) => x.id !== backup);
+      return { done: b ? b.replaced.length + b.added.length + b.deleted.length : 0, bytes: 0, failed: [], stopped: false };
+    },
+    remoteForgetBackup: async (id, backup) => {
+      previewBackups[id] = (previewBackups[id] ?? []).filter((x) => x.id !== backup);
+      return previewBackups[id];
     },
     remoteStop: async () => {},
     uploadIgnore: async (site) => previewIgnore(site),
@@ -2713,6 +2769,7 @@ let siteBackups: SiteBackup[] = [
 let share: ShareStatus = { cloudflared: null, links: [], web_running: true };
 
 const remoteHandlers = new Set<(p: RemoteProgress) => void>();
+const previewBackups: Record<string, RemoteBackup[]> = {};
 const AGO = (hours: number) => Math.floor(Date.now() / 1000 - hours * 3600);
 const PREVIEW_SERVER: Record<string, RemoteEntry[]> = {
   "": [

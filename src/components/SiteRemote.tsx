@@ -29,6 +29,7 @@ import { IgnoredNote, SiteIgnoreList, ignoreForSite } from "./IgnoreList";
 import { ChangeTree, rememberUnticked, startTicked, type TreeItem } from "./ChangeTree";
 import { RemoteBrowser } from "./RemoteBrowser";
 import { FileDiff } from "./FileDiff";
+import { UndoButton, UploadHistory, historyChanged } from "./UploadUndo";
 
 type WpLive = NonNullable<WpEnvironment["live"]>;
 
@@ -592,6 +593,7 @@ function ConnectionCard({
     try {
       const outcome = await api.remoteRun(c.id, files);
       setJob({ kind: "done", outcome, direction });
+      historyChanged();
     } catch (e) {
       setJob(null);
       onError(errorText(e));
@@ -715,7 +717,10 @@ function ConnectionCard({
         </div>
       )}
 
-      {job?.kind === "done" && <OutcomeView outcome={job.outcome} direction={job.direction} onClose={() => setJob(null)} />}
+      {job?.kind === "done" && (
+        <OutcomeView connectionId={c.id} outcome={job.outcome} direction={job.direction} onClose={() => setJob(null)} />
+      )}
+      <UploadHistory connectionId={c.id} disabled={busy || queueBusy} />
 
       {browsing && <RemoteBrowser connection={c} disabled={busy} onBusy={setQueueBusy} />}
     </section>
@@ -960,7 +965,9 @@ function OutcomeView({
   outcome,
   direction,
   onClose,
+  connectionId,
 }: {
+  connectionId: string;
   outcome: TransferOutcome;
   direction: TransferDirection;
   onClose: () => void;
@@ -977,7 +984,8 @@ function OutcomeView({
           <span className="mono">{f.path}</span>: {f.error}
         </p>
       ))}
-      <div>
+      <div className="row wrap centered">
+        {outcome.backup && <UndoButton connectionId={connectionId} backup={outcome.backup} />}
         <button type="button" className="btn small ghost" onClick={onClose}>
           Close
         </button>

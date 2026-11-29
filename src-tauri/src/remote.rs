@@ -11,8 +11,8 @@ use serde::Serialize;
 use stackyard_core::git;
 use stackyard_core::paths;
 use stackyard_core::remote::{
-    self, ignore, secrets, Compare, Connection, ConnectionInput, Direction, Listing, Outcome, Plan,
-    PlannedFile, Progress, RemoteStore, Sessions,
+    self, history, ignore, secrets, Action, Compare, Connection, ConnectionInput, Direction,
+    Listing, Outcome, Plan, PlannedFile, Progress, RemoteStore, Sessions,
 };
 use stackyard_core::services::ServiceManager;
 use stackyard_core::settings::Settings;
@@ -305,14 +305,68 @@ pub async fn remote_run(app: AppHandle, id: String, files: Vec<PlannedFile>) -> 
     require("remote")?;
     let connection = connection(&id)?;
     let local = remote::local_root(&connection, &site_folder(&connection.site)?);
+    let home = paths::home();
     blocking(move || {
         let busy = Busy::start(&app, &id)?;
-        app.state::<RemoteState>()
-            .sessions
-            .run(&connection, &local, &files, &mut |p| busy.report(p))
-            .map_err(err)
+        let sessions = &app.state::<RemoteState>().sessions;
+        let changes_server = files
+            .iter()
+            .any(|f| matches!(f.action, Action::Upload | Action::DeleteRemote));
+        if !changes_server {
+            return sessions
+                .run(&connection, &local, &files, &mut |p| busy.report(p))
+                .map_err(err);
+        }
+        // The server's copies of what changes are kept first, for Undo.
+        let (backup, keep_dir) = history::start(&home, &connection.id).map_err(err)?;
+        let ran = sessions.run_keeping(&connection, &local, &files, &keep_dir, &mut |p| {
+            busy.report(p)
+        });
+        let (mut outcome, kept) = match ran {
+            Ok(x) => x,
+            Err(e) => {
+                let _ = history::remove(&home, &connection.id, &backup);
+                return Err(err(e));
+            }
+        };
+        outcome.backup = history::finish(&home, &connection.id, &backup, kept)
+            .map_err(err)?
+            .map(|b| b.id);
+        Ok(outcome)
     })
     .await
+}
+
+/// Uploads that can be undone, newest first.
+#[tauri::command]
+pub fn remote_backups(id: String) -> CmdResult<Vec<history::Backup>> {
+    Ok(history::list(&paths::home(), &id))
+}
+
+/// Puts the server back as it was before an upload.
+#[tauri::command]
+pub async fn remote_undo(app: AppHandle, id: String, backup: String) -> CmdResult<Outcome> {
+    require("remote")?;
+    let connection = connection(&id)?;
+    let home = paths::home();
+    blocking(move || {
+        let busy = Busy::start(&app, &id)?;
+        history::undo(
+            &home,
+            &app.state::<RemoteState>().sessions,
+            &connection,
+            &backup,
+            &mut |p| busy.report(p),
+        )
+        .map_err(err)
+    })
+    .await
+}
+
+#[tauri::command]
+pub fn remote_forget_backup(id: String, backup: String) -> CmdResult<Vec<history::Backup>> {
+    history::remove(&paths::home(), &id, &backup).map_err(err)?;
+    Ok(history::list(&paths::home(), &id))
 }
 
 #[tauri::command]

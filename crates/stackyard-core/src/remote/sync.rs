@@ -158,6 +158,9 @@ pub struct Outcome {
     pub failed: Vec<Failure>,
     /// Stopped by hand, or after too many failures in a row.
     pub stopped: bool,
+    /// The backup that can undo this transfer (see [`super::history`]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub backup: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -519,6 +522,9 @@ pub(crate) fn walk_remote(
                 if entry.name == "." || entry.name == ".." || entry.name.contains('/') {
                     continue;
                 }
+                if entry.name.ends_with(PART_SUFFIX) {
+                    continue;
+                }
                 let child = rel_join(&rel, &entry.name);
                 if skipped(&child, skip) {
                     note_ignored(ignored, child);
@@ -546,11 +552,116 @@ pub(crate) fn walk_remote(
     Ok(found)
 }
 
+/// Uploads this big or bigger go to a part file first, so a broken-off
+/// upload goes on where it stopped and the live file is replaced at once.
+pub(crate) const RESUME_FROM: u64 = 8 * 1024 * 1024;
+/// Server files this big or bigger are not kept for Undo.
+pub(crate) const KEEP_MAX: u64 = 100 * 1024 * 1024;
+/// Ends the name of a part file on the server.
+pub(crate) const PART_SUFFIX: &str = ".stackyard-part";
+
+/// Where a transfer keeps the server's copies of the files it replaces
+/// or deletes, and what it did, so it can be undone.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Kept {
+    /// Relative paths whose old server copy is kept under the backup folder.
+    pub replaced: Vec<String>,
+    /// Uploaded where nothing was before: removed again on undo.
+    pub added: Vec<String>,
+    /// Deleted on the server, with their copy kept.
+    pub deleted: Vec<String>,
+    /// Replaced or deleted without a copy (too big, or unreadable).
+    pub not_kept: Vec<String>,
+    /// Bytes kept.
+    pub bytes: u64,
+}
+
 pub(crate) fn run(
     remote: &mut dyn Remote,
     local_root: &Path,
     remote_root: &str,
     files: &[PlannedFile],
+    progress: &mut dyn FnMut(Progress) -> bool,
+) -> Result<Outcome> {
+    run_keeping(remote, local_root, remote_root, files, None, progress)
+}
+
+/// The server's copy of `rel`, saved under `keep_dir` before it is
+/// replaced or deleted. False when there was no file to keep.
+fn keep_copy(
+    remote: &mut dyn Remote,
+    remote_root: &str,
+    rel: &str,
+    keep_dir: &Path,
+    kept: &mut Kept,
+) -> std::result::Result<bool, Error> {
+    let (parent, name) = rel.rsplit_once('/').unwrap_or(("", rel));
+    let listed = remote.list(&join(remote_root, parent)).unwrap_or_default();
+    let Some(entry) = listed.iter().find(|e| e.name == name && !e.dir) else {
+        return Ok(false);
+    };
+    if entry.size >= KEEP_MAX {
+        kept.not_kept.push(rel.to_string());
+        return Ok(true);
+    }
+    let to = keep_dir.join(rel);
+    if let Some(p) = to.parent() {
+        std::fs::create_dir_all(p).map_err(super::io_error(p))?;
+    }
+    remote.download(&join(remote_root, rel), &to, &mut |_| true)?;
+    kept.bytes += entry.size;
+    Ok(true)
+}
+
+/// Uploads one file. A big one goes to a part file named after its size
+/// and date, carrying on from what an earlier try left there, and is
+/// renamed over the live file only once complete.
+pub(crate) fn upload_file(
+    remote: &mut dyn Remote,
+    local: &Path,
+    target: &str,
+    on_bytes: OnBytesFn,
+) -> Result<()> {
+    let meta = std::fs::metadata(local).map_err(super::io_error(local))?;
+    let size = meta.len();
+    if size < RESUME_FROM || !remote.can_resume() {
+        return remote.upload(local, target, on_bytes);
+    }
+    let modified = mtime_of(&meta).unwrap_or(0);
+    let part = format!("{target}.{size}-{modified}{PART_SUFFIX}");
+    let (parent, name) = part.rsplit_once('/').unwrap_or(("", part.as_str()));
+    let have = remote
+        .list(if parent.is_empty() { "/" } else { parent })
+        .ok()
+        .and_then(|l| l.into_iter().find(|e| e.name == name && !e.dir))
+        .map_or(0, |e| e.size);
+    if have > 0 && have < size {
+        if remote.append(local, &part, have, on_bytes).is_err() {
+            remote.upload(local, &part, &mut |_| true)?;
+        }
+    } else if have != size {
+        remote.upload(local, &part, on_bytes)?;
+    }
+    if remote.rename(&part, target).is_ok() {
+        return Ok(());
+    }
+    // Servers that won't rename over a file: take the old one away first.
+    let _ = remote.remove_file(target);
+    remote.rename(&part, target).map_err(|e| {
+        Error::Remote(format!(
+            "{target} was uploaded as {part} but could not be renamed: {e}"
+        ))
+    })
+}
+
+type OnBytesFn<'a> = super::OnBytes<'a>;
+
+pub(crate) fn run_keeping(
+    remote: &mut dyn Remote,
+    local_root: &Path,
+    remote_root: &str,
+    files: &[PlannedFile],
+    mut keep: Option<(&Path, &mut Kept)>,
     progress: &mut dyn FnMut(Progress) -> bool,
 ) -> Result<Outcome> {
     let mut outcome = Outcome::default();
@@ -672,7 +783,26 @@ pub(crate) fn run(
             Action::Upload => {
                 let parent = path.rsplit_once('/').map_or("", |(p, _)| p);
                 make_remote_dirs(remote, remote_root, parent, &mut made);
-                remote.upload(&local, &target, &mut report)
+                let before = match keep.as_mut() {
+                    Some((dir, kept)) => keep_copy(remote, remote_root, path, dir, kept).map(Some),
+                    None => Ok(None),
+                };
+                match before {
+                    Err(e) => Err(Error::Remote(format!(
+                        "not uploaded: the server's copy could not be kept for Undo ({e})"
+                    ))),
+                    Ok(had) => upload_file(remote, &local, &target, &mut report).inspect(|_| {
+                        if let (Some(had), Some((_, kept))) = (had, keep.as_mut()) {
+                            if had {
+                                if !kept.not_kept.iter().any(|p| p == path) {
+                                    kept.replaced.push(path.to_string());
+                                }
+                            } else {
+                                kept.added.push(path.to_string());
+                            }
+                        }
+                    }),
+                }
             }
             Action::Download => {
                 let made_parent = match local.parent() {
@@ -683,7 +813,19 @@ pub(crate) fn run(
                 };
                 made_parent.and_then(|_| remote.download(&target, &local, &mut report))
             }
-            Action::DeleteRemote => remote.remove_file(&target),
+            Action::DeleteRemote => match keep.as_mut() {
+                Some((dir, kept)) => match keep_copy(remote, remote_root, path, dir, kept) {
+                    Err(e) => Err(Error::Remote(format!(
+                        "not deleted: the server's copy could not be kept for Undo ({e})"
+                    ))),
+                    Ok(had) => remote.remove_file(&target).inspect(|_| {
+                        if had && !kept.not_kept.iter().any(|p| p == path) {
+                            kept.deleted.push(path.to_string());
+                        }
+                    }),
+                },
+                None => remote.remove_file(&target),
+            },
             Action::DeleteLocal => std::fs::remove_file(&local).map_err(super::io_error(&local)),
         };
         if stop {
@@ -746,6 +888,10 @@ mod tests {
     struct Memory {
         files: HashMap<String, (Vec<u8>, i64)>,
         dirs: HashSet<String>,
+        /// Offers append and rename, like SFTP and FTP.
+        resumable: bool,
+        /// Where each append started.
+        appended_from: Vec<u64>,
     }
 
     impl Remote for Memory {
@@ -783,7 +929,9 @@ mod tests {
         }
 
         fn download(&mut self, remote: &str, local: &Path, on_bytes: OnBytes) -> Result<()> {
-            let (data, at) = self.files.get(remote).cloned().unwrap();
+            let Some((data, at)) = self.files.get(remote).cloned() else {
+                return Err(Error::Remote(format!("{remote}: no such file")));
+            };
             std::fs::write(local, &data).unwrap();
             super::super::set_mtime(
                 &std::fs::File::options().write(true).open(local).unwrap(),
@@ -802,6 +950,38 @@ mod tests {
             let at = mtime_of(&std::fs::metadata(local).unwrap()).unwrap();
             on_bytes(data.len() as u64);
             self.files.insert(remote.into(), (data, at));
+            Ok(())
+        }
+
+        fn can_resume(&self) -> bool {
+            self.resumable
+        }
+
+        fn append(
+            &mut self,
+            local: &Path,
+            remote: &str,
+            from: u64,
+            on_bytes: OnBytes,
+        ) -> Result<()> {
+            let data = std::fs::read(local).unwrap();
+            let at = mtime_of(&std::fs::metadata(local).unwrap()).unwrap();
+            let (have, _) = self.files.get(remote).cloned().unwrap();
+            assert_eq!(have.len() as u64, from);
+            let mut whole = have;
+            whole.extend_from_slice(&data[from as usize..]);
+            on_bytes(whole.len() as u64);
+            self.appended_from.push(from);
+            self.files.insert(remote.into(), (whole, at));
+            Ok(())
+        }
+
+        fn rename(&mut self, from: &str, to: &str) -> Result<()> {
+            if self.files.contains_key(to) {
+                return Err(Error::Remote(format!("{to} exists")));
+            }
+            let f = self.files.remove(from).unwrap();
+            self.files.insert(to.into(), f);
             Ok(())
         }
 
@@ -1241,5 +1421,124 @@ mod tests {
         check(Compare::Size, [false, true, false, false]);
         check(Compare::Missing, [false, false, false, false]);
         check(Compare::All, [true, true, true, true]);
+    }
+
+    fn upload_of(path: &str, reason: Reason) -> PlannedFile {
+        PlannedFile {
+            path: path.into(),
+            action: Action::Upload,
+            reason,
+            size: 0,
+        }
+    }
+
+    #[test]
+    fn keeps_server_copies_so_an_upload_can_be_undone() {
+        let local = crate::testutil::tempdir();
+        let keep = crate::testutil::tempdir();
+        write(&local, "a.php", "new a");
+        write(&local, "dir/b.php", "new b");
+        let mut server = Memory::default();
+        server
+            .dirs
+            .extend(["/srv".to_string(), "/srv/site".to_string()]);
+        server
+            .files
+            .insert("/srv/site/a.php".into(), (b"old a".to_vec(), 1));
+        server
+            .files
+            .insert("/srv/site/gone.php".into(), (b"gone".to_vec(), 1));
+        let files = vec![
+            upload_of("a.php", Reason::Changed),
+            upload_of("dir/b.php", Reason::New),
+            PlannedFile {
+                path: "gone.php".into(),
+                action: Action::DeleteRemote,
+                reason: Reason::Extra,
+                size: 4,
+            },
+        ];
+        let mut kept = Kept::default();
+        let outcome = run_keeping(
+            &mut server,
+            &local,
+            "/srv/site",
+            &files,
+            Some((&keep, &mut kept)),
+            &mut go,
+        )
+        .unwrap();
+        assert!(outcome.failed.is_empty(), "{:?}", outcome.failed);
+        assert_eq!(kept.replaced, ["a.php"]);
+        assert_eq!(kept.added, ["dir/b.php"]);
+        assert_eq!(kept.deleted, ["gone.php"]);
+        assert_eq!(
+            std::fs::read_to_string(keep.join("a.php")).unwrap(),
+            "old a"
+        );
+        assert_eq!(server.files["/srv/site/a.php"].0, b"new a");
+
+        let backup = crate::remote::history::Backup {
+            id: "1".into(),
+            at: 1,
+            connection: "x".into(),
+            kept,
+        };
+        let undo = crate::remote::history::undo_plan(&backup);
+        let outcome = run(&mut server, &keep, "/srv/site", &undo, &mut go).unwrap();
+        assert!(outcome.failed.is_empty(), "{:?}", outcome.failed);
+        assert_eq!(server.files["/srv/site/a.php"].0, b"old a");
+        assert_eq!(server.files["/srv/site/gone.php"].0, b"gone");
+        assert!(!server.files.contains_key("/srv/site/dir/b.php"));
+    }
+
+    #[test]
+    fn a_big_upload_goes_on_where_it_stopped() {
+        let local = crate::testutil::tempdir();
+        let size = RESUME_FROM as usize + 10;
+        let data: Vec<u8> = (0..size).map(|i| (i % 251) as u8).collect();
+        let file = local.join("big.zip");
+        std::fs::write(&file, &data).unwrap();
+        let mtime = mtime_of(&std::fs::metadata(&file).unwrap()).unwrap();
+        let mut server = Memory {
+            resumable: true,
+            ..Memory::default()
+        };
+        server
+            .dirs
+            .extend(["/srv".to_string(), "/srv/site".to_string()]);
+        server
+            .files
+            .insert("/srv/site/big.zip".into(), (b"old".to_vec(), 1));
+        // An earlier try got 1000 bytes up.
+        let part = format!("/srv/site/big.zip.{size}-{mtime}{PART_SUFFIX}");
+        server
+            .files
+            .insert(part.clone(), (data[..1000].to_vec(), 1));
+        let outcome = run(
+            &mut server,
+            &local,
+            "/srv/site",
+            &[upload_of("big.zip", Reason::Changed)],
+            &mut go,
+        )
+        .unwrap();
+        assert!(outcome.failed.is_empty(), "{:?}", outcome.failed);
+        assert_eq!(server.appended_from, [1000]);
+        assert_eq!(server.files["/srv/site/big.zip"].0, data);
+        assert!(!server.files.contains_key(&part));
+        // Part files never show up in a compare.
+        server.files.insert(part, (vec![1], 1));
+        let listed = walk_remote(
+            &mut server,
+            "/srv/site",
+            "",
+            &[],
+            None,
+            &mut Vec::new(),
+            &mut go,
+        )
+        .unwrap();
+        assert_eq!(listed.keys().collect::<Vec<_>>(), ["big.zip"]);
     }
 }

@@ -13,6 +13,7 @@ import { useBusy } from "../lib/tabLife";
 import { useUploadIgnore } from "./IgnoreList";
 import { Icon } from "./Icon";
 import { FileDiff } from "./FileDiff";
+import { UndoButton, historyChanged } from "./UploadUndo";
 
 function size(bytes: number) {
   if (bytes < 1024) return `${bytes} B`;
@@ -195,6 +196,7 @@ export function RemoteBrowser({
         }
         update({ status: "running", files });
         const outcome = await api.remoteRun(connection.id, files);
+        historyChanged();
         update({ status: outcome.stopped ? "stopped" : outcome.failed.length ? "failed" : "done", outcome, at: undefined });
       } catch (e) {
         update({ status: errorText(e) === "stopped" ? "stopped" : "failed", error: errorText(e), at: undefined });
@@ -373,6 +375,7 @@ export function RemoteBrowser({
             <QueueRow
               key={j.id}
               job={j}
+              connectionId={connection.id}
               onRetry={(paths, files) => enqueue(j.direction, paths, files)}
               onRemove={() => setJobs((all) => all.filter((x) => x.id !== j.id))}
             />
@@ -404,9 +407,11 @@ function Side({ entry, dir, name, onOpen }: { entry?: RemoteEntry; dir: boolean;
 
 function QueueRow({
   job,
+  connectionId,
   onRetry,
   onRemove,
 }: {
+  connectionId: string;
   job: Job;
   /** Queues the job again: these paths, or exactly these files when known. */
   onRetry: (paths: string[], files?: PlannedFile[]) => void;
@@ -470,6 +475,11 @@ function QueueRow({
           <button type="button" className="link small" onClick={onRemove}>
             {job.status === "waiting" ? "Take off the queue" : "Remove"}
           </button>
+        </div>
+      )}
+      {job.status === "done" && job.outcome?.backup && (
+        <div className="row">
+          <UndoButton connectionId={connectionId} backup={job.outcome.backup} label="Undo" />
         </div>
       )}
       {showFailed &&
