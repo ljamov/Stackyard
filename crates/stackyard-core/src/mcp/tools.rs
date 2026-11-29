@@ -69,6 +69,26 @@ const fn private_read(
 
 pub const TOOLS: &[ToolInfo] = &[
     read(
+        "site_health",
+        "Check for problems",
+        "Checks what usually goes wrong: the web server, services that stopped, local names and HTTPS, PHP versions sites need, site databases, missing site folders, free disk space and huge WordPress debug logs. Returns each check with a fix the user can apply in Stackyard.",
+    ),
+    read(
+        "list_project_files",
+        "List a site's files",
+        "Lists the files and folders in a site's project folder, or in a folder inside it, with sizes.",
+    ),
+    read(
+        "read_project_file",
+        "Read a site's file",
+        "Returns a text file from a site's project folder (up to 256 KB). Passwords, keys, tokens and salts (in .env, wp-config.php, JSON or YAML) are shown as ********.",
+    ),
+    action(
+        "run_tests",
+        "Run a site's tests",
+        "Runs the project's tests in its folder with its own PHP and Node.js versions: php artisan test, composer test, phpunit, pest, npm test, pytest, go test or manage.py test, whichever the project has. Returns whether they passed and the end of the output. Stops after 10 minutes.",
+    ),
+    read(
         "list_sites",
         "List sites",
         "Lists the local sites Stackyard serves: domain and URL, project folder, web root, runtime (PHP or Node.js version), detected framework, and any problem that stops the site from working.",
@@ -517,6 +537,26 @@ pub fn input_schema(name: &str) -> Value {
             }),
             &["staging"],
         ),
+        "list_project_files" => (
+            json!({
+                "site": { "type": "string", "description": "The site's domain (shop.stack) or name (shop)" },
+                "folder": { "type": "string", "description": "A folder inside the project, e.g. src; leave out for the top" },
+            }),
+            &["site"],
+        ),
+        "read_project_file" => (
+            json!({
+                "site": { "type": "string", "description": "The site's domain (shop.stack) or name (shop)" },
+                "path": { "type": "string", "description": "The file, relative to the project folder, e.g. composer.json" },
+            }),
+            &["site", "path"],
+        ),
+        "run_tests" => (
+            json!({
+                "site": { "type": "string", "description": "The site's domain (shop.stack) or name (shop)" },
+            }),
+            &["site"],
+        ),
         _ => (json!({}), &[]),
     };
     json!({
@@ -562,6 +602,21 @@ pub(super) fn call(ctx: &Ctx, tool: &ToolInfo, args: &Args) -> Outcome {
     let summary = summarize(tool.name, args);
     let result = match tool.name {
         "list_sites" => list_sites(ctx),
+        "site_health" => {
+            let (states, _) = running(ctx);
+            Ok(super::project::site_health(ctx, &|id| {
+                states.get(id).cloned().unwrap_or(ProcessState::Stopped)
+            }))
+        }
+        "list_project_files" => required(args, "site")
+            .and_then(|s| find_site(ctx, s))
+            .and_then(|site| super::project::list_files(&site, args)),
+        "read_project_file" => required(args, "site")
+            .and_then(|s| find_site(ctx, s))
+            .and_then(|site| super::project::read_file(&site, args)),
+        "run_tests" => required(args, "site")
+            .and_then(|s| find_site(ctx, s))
+            .and_then(|site| super::project::run_tests(ctx, &site)),
         "list_services" => list_services(ctx),
         "list_runtimes" => list_runtimes(ctx),
         "read_logs" => read_logs(ctx, args),
@@ -604,7 +659,15 @@ pub(super) fn summarize(tool: &str, args: &Args) -> String {
             .collect::<Vec<_>>()
             .join(" "),
         "backup_database" => text("database").to_string(),
-        "backup_site" | "wordpress_overview" | "read_wordpress_log" => text("site").to_string(),
+        "backup_site" | "wordpress_overview" | "read_wordpress_log" | "run_tests" => {
+            text("site").to_string()
+        }
+        "list_project_files" => format!(
+            "{} {}",
+            text("site"),
+            args.get("folder").and_then(Value::as_str).unwrap_or("")
+        ),
+        "read_project_file" => format!("{} {}", text("site"), text("path")),
         "upload_ignore_list" => args
             .get("site")
             .and_then(Value::as_str)

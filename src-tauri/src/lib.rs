@@ -36,9 +36,13 @@ use stackyard_core::{
 use tauri::{AppHandle, Emitter, Manager, RunEvent, State};
 
 mod ai;
+mod aiapps;
 mod applog;
+mod approvals;
 mod console;
+mod doctor;
 mod perf;
+mod phpsettings;
 mod remote;
 mod sitepics;
 mod sitetools;
@@ -1280,6 +1284,8 @@ struct McpView {
     tools: Vec<McpToolView>,
     /// What AI tools did, newest first.
     activity: Vec<mcp::activity::Entry>,
+    /// Risky actions wait for approval in the window.
+    ask_first: bool,
 }
 
 fn mcp_view() -> CmdResult<McpView> {
@@ -1299,7 +1305,16 @@ fn mcp_view() -> CmdResult<McpView> {
         setup: cli_program().map(|cli| mcp::client_setup(&home, &cli)),
         tools,
         activity: mcp::activity::recent(&home, 100),
+        ask_first: mcp::approval::asks_first(&settings),
     })
+}
+
+#[tauri::command]
+fn set_mcp_ask_first(on: bool) -> CmdResult<McpView> {
+    let mut settings = Settings::load().map_err(err)?;
+    settings.mcp.ask_first = (!on).then_some(false);
+    settings.save().map_err(err)?;
+    mcp_view()
 }
 
 #[tauri::command]
@@ -2624,6 +2639,17 @@ pub fn run() {
             system_status,
             run_system_setup,
             defender_status,
+            set_mcp_ask_first,
+            approvals::waiting_approvals,
+            approvals::answer_approval,
+            aiapps::ai_apps,
+            aiapps::add_to_ai_app,
+            aiapps::remove_from_ai_app,
+            phpsettings::php_settings,
+            phpsettings::set_php_setting,
+            phpsettings::add_xdebug,
+            doctor::doctor_check,
+            doctor::doctor_fix,
             sleep::sleep_settings,
             sleep::set_sleep_settings,
             add_defender_exclusions,
@@ -2809,6 +2835,12 @@ fn answer_cli(app: &AppHandle, request: Request) -> Response {
         Request::HandOver => Response::Failed {
             message: "the Stackyard app is running services; quit it first".into(),
         },
+        Request::Approve {
+            tool,
+            title,
+            summary,
+            client,
+        } => approvals::ask(app, tool, title, summary, client),
         Request::SitesChanged => {
             let response = app.state::<Arc<Engine>>().handle(Request::SitesChanged);
             // A terminal or an AI tool changed the sites: show them.
@@ -2818,6 +2850,12 @@ fn answer_cli(app: &AppHandle, request: Request) -> Response {
         }
         other => app.state::<Arc<Engine>>().handle(other),
     }
+}
+
+/// Shows the window from any thread.
+pub(crate) fn show_main_window(app: &AppHandle) {
+    let handle = app.clone();
+    let _ = app.run_on_main_thread(move || show_window(&handle));
 }
 
 /// Shows the window, creating it again if it was closed.

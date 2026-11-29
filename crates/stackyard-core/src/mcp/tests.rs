@@ -12,8 +12,29 @@ fn home() -> PathBuf {
     let home = crate::testutil::tempdir();
     let mut settings = Settings::default();
     settings.set_module("mcp", true).unwrap();
+    // Most tests check what a tool does; approval has its own test.
+    settings.mcp.ask_first = Some(false);
     settings.save_to(&home.join("settings.toml")).unwrap();
     home
+}
+
+#[test]
+fn risky_tools_wait_for_approval_in_the_app() {
+    let home = home();
+    change_settings(&home, |s| {
+        set_allowed(s, "all", true).unwrap();
+        s.mcp.ask_first = None;
+    });
+    let mut server = server(&home);
+    let message = failed(
+        &mut server,
+        "change_database",
+        json!({ "database": "shop", "sql": "DELETE FROM users" }),
+    );
+    assert!(message.contains("approval"), "{message}");
+    // Reading needs no approval.
+    let listed = ok(&mut server, "list_sites", json!({}));
+    assert!(listed.is_object() || listed.is_array());
 }
 
 fn change_settings(home: &Path, change: impl FnOnce(&mut Settings)) {
@@ -154,6 +175,9 @@ fn action_tools_stay_off_until_allowed() {
     let home = home();
     let mut server = server(&home);
     let reads = [
+        "site_health",
+        "list_project_files",
+        "read_project_file",
         "list_sites",
         "list_services",
         "list_runtimes",

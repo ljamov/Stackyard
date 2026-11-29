@@ -94,6 +94,10 @@ pub struct McpSettings {
     /// Action tools the user turned on, e.g. `start_service`; every other
     /// action tool is off. Tools that only read are always on.
     pub allow: BTreeSet<String>,
+    /// Risky actions wait for approval in the app; on when unset. See
+    /// [`crate::mcp::approval`].
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ask_first: Option<bool>,
 }
 
 impl Default for Settings {
