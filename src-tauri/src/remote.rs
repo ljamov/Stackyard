@@ -322,6 +322,16 @@ pub fn remote_stop(id: String, state: State<'_, RemoteState>) {
     }
 }
 
+/// One folder of the site's files, for the two-pane browser; `dir` is
+/// relative to the connection's local folder.
+#[tauri::command]
+pub fn remote_local_list(id: String, dir: String) -> CmdResult<Vec<remote::Entry>> {
+    require("remote")?;
+    let connection = connection(&id)?;
+    let folder = remote::local_root(&connection, &site_folder(&connection.site)?);
+    remote::list_local(&folder, &dir).map_err(err)
+}
+
 /// The local folder a connection transfers, to start file pickers in.
 #[tauri::command]
 pub fn remote_local_folder(id: String) -> CmdResult<String> {
@@ -452,4 +462,10 @@ pub fn set_site_upload_ignore(site: String, list: Vec<String>) -> CmdResult<Igno
     settings.upload_ignore.set_site(&site, list);
     settings.save().map_err(err)?;
     Ok(ignore_view(&settings, Some(&site)))
+}
+
+/// The usable lines of a site's `.gitignore`, to add to its ignore list.
+#[tauri::command]
+pub fn site_gitignore(site: String) -> CmdResult<Vec<String>> {
+    Ok(ignore::from_gitignore(&site_folder(&site)?))
 }
