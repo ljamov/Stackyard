@@ -37,6 +37,12 @@ impl Engine {
         engine
     }
 
+    /// An engine without the DNS server or the scheduler, for tests.
+    #[cfg(test)]
+    pub(crate) fn for_tests(home: &Path) -> Self {
+        Self::without_dns(home)
+    }
+
     fn without_dns(home: &Path) -> Self {
         Self {
             supervisor: Supervisor::new(home.join("logs")),
@@ -317,6 +323,25 @@ impl Engine {
     }
 
     /// Restarts a running web server, e.g. after system setup freed ports 80 and 443.
+    /// After a PHP version's `php.ini` changed: its processes (and those of
+    /// sites with settings of their own on it) start again with it, when
+    /// the web server runs.
+    pub fn restart_php(&self, version: &str) -> Result<()> {
+        let own = format!("php-{version}-");
+        let main = crate::web::php_process_id(version);
+        let mut stopped = false;
+        for (id, state) in self.supervisor.states() {
+            if (id == main || id.starts_with(&own)) && state != ProcessState::Stopped {
+                self.supervisor.stop(&id)?;
+                stopped = true;
+            }
+        }
+        if stopped && self.state("caddy").is_up() {
+            self.restart_web()?;
+        }
+        Ok(())
+    }
+
     pub fn restart_web(&self) -> Result<()> {
         if self.is_running("caddy") {
             self.manager.start_web(&self.supervisor)?;
@@ -327,28 +352,34 @@ impl Engine {
     /// Answers a request from another process. `Show` and `HandOver` need
     /// the owner's own handling; here they only report.
     pub fn handle(&self, request: Request) -> Response {
-        let result = match request {
-            Request::Status | Request::Show => Ok(()),
-            Request::Start { ids } => ids.iter().try_for_each(|id| self.start(id)),
-            Request::StartAll => {
-                let (_, problems) = self.start_all();
-                match problems.is_empty() {
-                    true => Ok(()),
-                    false => Err(Error::Control(problems.join("; "))),
+        let result =
+            match request {
+                Request::Status | Request::Show => Ok(()),
+                Request::Start { ids } => ids.iter().try_for_each(|id| self.start(id)),
+                Request::StartAll => {
+                    let (_, problems) = self.start_all();
+                    match problems.is_empty() {
+                        true => Ok(()),
+                        false => Err(Error::Control(problems.join("; "))),
+                    }
                 }
-            }
-            Request::Stop { ids } => ids.iter().try_for_each(|id| self.stop(id)),
-            Request::StopAll => {
-                self.stop_all();
-                Ok(())
-            }
-            Request::SitesChanged => self.sites_changed(),
-            Request::HandOver => {
-                let running = self.running();
-                self.stop_all();
-                return Response::HandedOver { running };
-            }
-        };
+                Request::Stop { ids } => ids.iter().try_for_each(|id| self.stop(id)),
+                Request::StopAll => {
+                    self.stop_all();
+                    Ok(())
+                }
+                Request::SitesChanged => self.sites_changed(),
+                Request::HandOver => {
+                    let running = self.running();
+                    self.stop_all();
+                    return Response::HandedOver { running };
+                }
+                Request::Approve { .. } => return Response::Failed {
+                    message:
+                        "this needs your approval in the Stackyard app; open the app and try again"
+                            .into(),
+                },
+            };
         match result {
             Ok(()) => Response::Services {
                 services: self.status(),

@@ -57,6 +57,18 @@ pub enum Request {
     /// Stop everything and quit, saying what was running, so another
     /// process (the app) can take over.
     HandOver,
+    /// An AI tool (or a script) wants to do something risky: the app asks
+    /// the user and answers `Done` when allowed. Only the app answers it.
+    Approve {
+        /// The tool or command, e.g. `change_database`.
+        tool: String,
+        /// What it is, e.g. `Change a database`.
+        title: String,
+        /// What exactly, e.g. `shop: DELETE FROM wp_posts …`.
+        summary: String,
+        /// Who asks, e.g. `Claude Code`.
+        client: String,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

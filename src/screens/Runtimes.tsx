@@ -11,6 +11,7 @@ import { useLoad } from "../lib/useLoad";
 import { useModules } from "../lib/modules";
 import { useT } from "../lib/i18n";
 import { downloadState } from "../components/Progress";
+import { PhpSettings } from "../components/PhpSettings";
 import { useBusy } from "../lib/tabLife";
 
 const key = (kind: string, version: string) => `${kind}/${version}`;
@@ -127,6 +128,7 @@ export function Runtimes() {
               onInstall={() => void install(v.version)}
               onRemove={() => run(v.version, () => api.uninstallRuntime(family.kind, v.version))}
               onDefault={() => run(v.version, () => api.setDefaultRuntime(family.kind, v.version))}
+              settings={family.kind === "php" && !!v.installed && !v.installing}
             />
           ))}
         </section>
@@ -223,12 +225,16 @@ type RowProps = {
   onInstall(): void;
   onRemove(): void;
   onDefault(): void;
+  /** Offer this version's PHP settings. */
+  settings?: boolean;
 };
 
-function VersionRow({ name, available, v, progress, error, onInstall, onRemove, onDefault }: RowProps) {
+function VersionRow({ name, available, v, progress, error, onInstall, onRemove, onDefault, settings }: RowProps) {
   const label = `${name} ${v.version}`;
+  const [open, setOpen] = useState(false);
   return (
-    <div className="version-row">
+    <>
+      <div className="version-row">
       <div className="stack tight">
         <div className="row">
           <span className="mono strong">{v.version}</span>
@@ -256,6 +262,11 @@ function VersionRow({ name, available, v, progress, error, onInstall, onRemove, 
             Set default
           </button>
         )}
+        {settings && (
+          <button type="button" className="btn ghost small" aria-expanded={open} onClick={() => setOpen(!open)} aria-label={`Settings for ${label}`}>
+            Settings
+          </button>
+        )}
         {v.installed && !v.installing && (
           <button type="button" className="btn small" onClick={onRemove} aria-label={`Remove ${label}`}>
             Remove
@@ -273,7 +284,9 @@ function VersionRow({ name, available, v, progress, error, onInstall, onRemove, 
           </button>
         )}
       </div>
-    </div>
+      </div>
+      {open && settings && <PhpSettings version={v.version} />}
+    </>
   );
 }
 

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { ModulesProvider } from "./lib/modules";
 import { TitleBar } from "./components/TitleBar";
 import { Workbench } from "./components/Workbench";
+import { ApprovalCards } from "./components/ApprovalCards";
 import { Setup } from "./screens/Setup";
 import { api, type SetupStatus } from "./lib/api";
 
@@ -26,6 +27,7 @@ export function App() {
         ) : (
           <Workbench />
         )}
+        <ApprovalCards />
       </div>
     </ModulesProvider>
   );

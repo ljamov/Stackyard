@@ -79,6 +79,8 @@ enum Command {
     },
     /// Show what is running
     Status,
+    /// Check for common problems (web server, local names, PHP, databases, disk) and say how to fix them
+    Doctor,
     /// Show the end of a service's log, e.g. `logs caddy`; list the logs when none is named
     Logs {
         /// `caddy`, `mysql`, `php-8.4`…
@@ -833,6 +835,7 @@ fn run(cli: Cli) -> stackyard_core::Result<()> {
             ),
             Some(client) => print_status(&client, client.send(Request::Status)?),
         },
+        Command::Doctor => doctor(),
         Command::Logs {
             id: None,
             ..
@@ -1121,6 +1124,7 @@ fn db(postgres: bool, action: Option<DbAction>) -> stackyard_core::Result<()> {
                     "this deletes {name} and all its data; run it again with --yes (or back it up first with `stackyard db backup {name}`)"
                 )));
             }
+            approve_script("db drop", "Delete a database", &name)?;
             client.drop(&name)?;
             println!("Dropped {name}.");
         }
@@ -1164,6 +1168,11 @@ fn db(postgres: bool, action: Option<DbAction>) -> stackyard_core::Result<()> {
             );
         }
         Some(DbAction::Restore { name, file, into }) => {
+            approve_script(
+                "db restore",
+                "Restore a database over what is in it",
+                into.as_deref().unwrap_or(&name),
+            )?;
             let file = match file {
                 Some(f) => f,
                 None => databases::backups(&home)
@@ -1639,6 +1648,65 @@ fn notify(request: Request) {
             eprintln!("warning: the running Stackyard did not pick up the change: {e}");
         }
     }
+}
+
+/// Prints every check; problems first, each with what fixes it.
+fn doctor() {
+    use stackyard_core::doctor::{self, Level};
+    let home = paths::home();
+    let states: std::collections::HashMap<String, ProcessState> = control::find(&home)
+        .and_then(|client| client.send(Request::Status).ok())
+        .map(|response| match response {
+            Response::Services { services } => {
+                services.into_iter().map(|s| (s.id, s.state)).collect()
+            }
+            _ => Default::default(),
+        })
+        .unwrap_or_default();
+    let mut checks = doctor::check(&home, &|id| {
+        states.get(id).cloned().unwrap_or(ProcessState::Stopped)
+    });
+    checks.sort_by_key(|c| match c.level {
+        Level::Fail => 0,
+        Level::Warn => 1,
+        Level::Ok => 2,
+    });
+    let problems = checks.iter().filter(|c| c.level != Level::Ok).count();
+    for c in &checks {
+        let mark = match c.level {
+            Level::Ok => "ok  ",
+            Level::Warn => "warn",
+            Level::Fail => "FAIL",
+        };
+        println!("[{mark}] {}", c.title);
+        if !c.detail.is_empty() {
+            println!("       {}", c.detail);
+        }
+        if let Some(fix) = &c.fix {
+            println!("       Fix: {} (Home › Fix problems in the app)", fix.label);
+        }
+    }
+    if problems == 0 {
+        println!("\nNo problems found.");
+    } else {
+        println!("\n{problems} problem(s) found.");
+    }
+}
+
+/// A script or program running this command without a terminal (an AI
+/// agent's shell, say) needs the same approval in the app as an AI tool,
+/// while asking first is on. A person at a terminal has already decided.
+fn approve_script(command: &str, title: &str, what: &str) -> Result<(), Error> {
+    if std::io::stdin().is_terminal() {
+        return Ok(());
+    }
+    let home = paths::home();
+    let settings = Settings::load_from(&home.join("settings.toml")).unwrap_or_default();
+    if !mcp::approval::asks_first(&settings) {
+        return Ok(());
+    }
+    mcp::approval::ask(&home, command, title, what, "a script (stackyard command)")
+        .map_err(Error::Control)
 }
 
 fn owner_name(owner: Owner) -> &'static str {

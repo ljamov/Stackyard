@@ -3,6 +3,7 @@ import { useLoad } from "../lib/useLoad";
 import { useServices } from "../lib/useServices";
 import { ServiceCard } from "../components/ServiceCard";
 import { StartAllButtons } from "../components/StartAllButtons";
+import { FixProblems } from "../components/FixProblems";
 import { BrandIcon } from "../components/BrandIcon";
 import { Icon } from "../components/Icon";
 import { Logo } from "../components/Logo";
@@ -32,7 +33,7 @@ export function Dashboard({ onNavigate }: { onNavigate: (s: Screen) => void }) {
   const { isOn } = useModules();
   const shownServices = services.services.filter((s) => isOn(s.id));
   const installed = shownServices.filter((s) => s.installed);
-  const isRunning = (s: (typeof installed)[number]) => s.state === "running" || s.state === "restarting";
+  const isRunning = (s: (typeof installed)[number]) => s.state === "running" || s.state === "restarting" || s.state === "sleeping";
   const running = installed.filter(isRunning).length;
   const commandKey = keysFor("workbench.commands")[0];
 
@@ -69,6 +70,8 @@ export function Dashboard({ onNavigate }: { onNavigate: (s: Screen) => void }) {
           ))}
         </div>
       </section>
+
+      <FixProblems />
 
       <section aria-labelledby="sites-h" className="stack">
         <div className="row between centered">

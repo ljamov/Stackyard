@@ -370,6 +370,47 @@ export type SleepSettings = {
   keep_php: boolean;
 };
 
+/** One result of Fix problems on Home. */
+export type DoctorCheck = {
+  area: string;
+  level: "ok" | "warn" | "fail";
+  title: string;
+  detail: string;
+  /** `system-setup` and `cleanup` are done by the window; the rest by doctorFix. */
+  fix: { id: string; label: string } | null;
+};
+
+/** One PHP version's settings from its php.ini (Runtimes screen). */
+export type PhpSettings = {
+  version: string;
+  ini: string;
+  limits: { key: string; value: string }[];
+  opcache: boolean;
+  extensions: { name: string; on: boolean }[];
+  xdebug: { installed: boolean; on: boolean; mode: string; port: number };
+};
+
+export type PhpChange =
+  | { kind: "limit"; key: string; value: string }
+  | { kind: "extension"; name: string; on: boolean }
+  | { kind: "opcache"; on: boolean }
+  | { kind: "xdebug"; on: boolean; mode?: string };
+
+/** An AI app Stackyard can add its MCP server to (MCP server screen). */
+export type AiApp = {
+  id: string;
+  name: string;
+  file: string;
+  /** Its settings folder exists, so it seems installed. */
+  found: boolean;
+  added: boolean;
+  /** Added, but pointing at another copy of Stackyard. */
+  outdated: boolean;
+};
+
+/** A risky action from an AI tool or a script, waiting for the user's yes. */
+export type Approval = { id: string; tool: string; title: string; summary: string; client: string };
+
 export type DefenderStatus = {
   supported: boolean;
   wanted: DefenderExclusions;
@@ -477,6 +518,8 @@ export type McpStatus = {
   tools: McpTool[];
   /** Newest first. */
   activity: McpActivity[];
+  /** Risky actions wait for the user's approval in the window. */
+  ask_first: boolean;
 };
 
 export type Module = {
@@ -907,12 +950,28 @@ export interface Api {
   /** Shows Windows' administrator prompt, then adds the missing Defender exclusions. */
   addDefenderExclusions(): Promise<DefenderStatus>;
   sleepSettings(): Promise<SleepSettings>;
+  doctorCheck(): Promise<DoctorCheck[]>;
+  aiApps(): Promise<AiApp[]>;
+  addToAiApp(id: string): Promise<AiApp>;
+  removeFromAiApp(id: string): Promise<AiApp>;
+  phpSettings(version: string): Promise<PhpSettings>;
+  /** Saves one change to the version's php.ini and restarts that PHP. */
+  setPhpSetting(version: string, change: PhpChange): Promise<PhpSettings>;
+  /** Copies an Xdebug DLL the user downloaded into the version's ext folder. */
+  addXdebug(version: string, file: string): Promise<PhpSettings>;
+  /** Runs a fix from a check; returns what was done. */
+  doctorFix(id: string): Promise<string>;
   setSleepSettings(minutes: number, keepDatabases: boolean, keepPhp: boolean): Promise<SleepSettings>;
   terminalStatus(): Promise<TerminalStatus>;
   /** Creates or removes the terminal commands and their PATH entry. */
   setTerminal(on: boolean): Promise<TerminalStatus>;
   /** Fires when a terminal or an AI tool changed the sites. */
   onSitesChanged(handler: () => void): Promise<() => void>;
+  waitingApprovals(): Promise<Approval[]>;
+  setMcpAskFirst(on: boolean): Promise<McpStatus>;
+  /** minutes > 0 also allows the same tool for that long. */
+  answerApproval(id: string, allow: boolean, minutes?: number): Promise<void>;
+  onApprovals(asked: (a: Approval) => void, closed: (id: string) => void): Promise<() => void>;
   /** What the tray menu asked the window to show (`new-site`, `screen:Sites`), once. */
   takeTrayAction(): Promise<string | null>;
   /** Fires when the tray menu has something for the window to show. */
@@ -1219,10 +1278,29 @@ const tauriApi: Api = {
   defenderStatus: () => invoke("defender_status"),
   addDefenderExclusions: () => invoke("add_defender_exclusions"),
   sleepSettings: () => invoke("sleep_settings"),
+  doctorCheck: () => invoke("doctor_check"),
+  aiApps: () => invoke("ai_apps"),
+  addToAiApp: (id) => invoke("add_to_ai_app", { id }),
+  removeFromAiApp: (id) => invoke("remove_from_ai_app", { id }),
+  phpSettings: (version) => invoke("php_settings", { version }),
+  setPhpSetting: (version, change) => invoke("set_php_setting", { version, change }),
+  addXdebug: (version, file) => invoke("add_xdebug", { version, file }),
+  doctorFix: (id) => invoke("doctor_fix", { id }),
   setSleepSettings: (minutes, keepDatabases, keepPhp) => invoke("set_sleep_settings", { minutes, keepDatabases, keepPhp }),
   terminalStatus: () => invoke("terminal_status"),
   setTerminal: (on) => invoke("set_terminal", { on }),
   onSitesChanged: (handler) => listen("sites-changed", () => handler()),
+  waitingApprovals: () => invoke("waiting_approvals"),
+  setMcpAskFirst: (on) => invoke("set_mcp_ask_first", { on }),
+  answerApproval: (id, allow, minutes) => invoke("answer_approval", { id, allow, minutes }),
+  onApprovals: async (asked, closed) => {
+    const a = await listen<Approval>("approval-asked", (e) => asked(e.payload));
+    const c = await listen<string>("approval-closed", (e) => closed(e.payload));
+    return () => {
+      a();
+      c();
+    };
+  },
   takeTrayAction: () => invoke("take_tray_action"),
   onTrayAction: (handler) => listen("tray-action", () => handler()),
   consoleOpen: (folder, label, shell, cols, rows) => invoke("console_open", { folder, label, shell, cols, rows }),
@@ -1662,6 +1740,36 @@ function browserApi(): Api {
     processes: ["php-cgi.exe", "mariadbd.exe", "mysqld.exe", "caddy.exe"],
   };
   let defender: DefenderStatus = { supported: true, wanted: preview, missing: preview, read_from_defender: false };
+  let doctor: DoctorCheck[] = [
+    { area: "web", level: "ok", title: "The web server is running", detail: "", fix: null },
+    { area: "services", level: "ok", title: "No service stopped by a problem", detail: "", fix: null },
+    { area: "setup", level: "ok", title: "Local names and HTTPS are set up", detail: "", fix: null },
+    { area: "php", level: "fail", title: "PHP 8.2 is not installed", detail: "Used by legacy-api.stack", fix: { id: "install-php:8.2", label: "Install it" } },
+    { area: "logs", level: "warn", title: "shop.stack's debug log is 367 MB", detail: "WordPress adds to it on every page, which slows the site down.", fix: { id: "clear-log:shop.stack", label: "Empty the log" } },
+    { area: "disk", level: "ok", title: "41.2 GB free on the disk", detail: "", fix: null },
+  ];
+  const phpPreview: Record<string, PhpSettings> = {};
+  const previewPhp = (version: string): PhpSettings =>
+    (phpPreview[version] ??= {
+      version,
+      ini: `C:/Users/you/AppData/Roaming/Stackyard/config/php/${version}/php.ini`,
+      limits: [
+        ["memory_limit", "512M"], ["upload_max_filesize", "128M"], ["post_max_size", "128M"], ["max_execution_time", "300"],
+        ["max_input_time", "300"], ["max_input_vars", "5000"], ["display_errors", "On"],
+      ].map(([key, value]) => ({ key, value })),
+      opcache: true,
+      extensions: ["bz2", "curl", "exif", "fileinfo", "gd", "gmp", "intl", "ldap", "mbstring", "mysqli", "openssl", "pdo_mysql", "pdo_pgsql", "pdo_sqlite", "soap", "sodium", "sqlite3", "xsl", "zip"].map(
+        (name) => ({ name, on: !["ldap", "soap", "xsl"].includes(name) }),
+      ),
+      xdebug: { installed: false, on: false, mode: "debug", port: 9003 },
+    });
+  let aiApps: AiApp[] = [
+    { id: "claude-desktop", name: "Claude Desktop", file: "C:/Users/you/AppData/Roaming/Claude/claude_desktop_config.json", found: true, added: true, outdated: false },
+    { id: "claude-code", name: "Claude Code", file: "C:/Users/you/.claude.json", found: true, added: false, outdated: false },
+    { id: "cursor", name: "Cursor", file: "C:/Users/you/.cursor/mcp.json", found: true, added: false, outdated: false },
+    { id: "windsurf", name: "Windsurf", file: "C:/Users/you/.codeium/windsurf/mcp_config.json", found: false, added: false, outdated: false },
+    { id: "vscode", name: "VS Code", file: "C:/Users/you/AppData/Roaming/Code/User/mcp.json", found: true, added: false, outdated: false },
+  ];
   let sleep: SleepSettings = { on: true, minutes: 20, keep_databases: false, keep_php: false };
   let system: SystemStatus = {
     needed: ["Send .stack names to Stackyard", "Trust Stackyard's local HTTPS certificate"],
@@ -1684,6 +1792,7 @@ function browserApi(): Api {
     allowed: !action,
   });
   let mcp: McpStatus = {
+    ask_first: true,
     setup: {
       program: "~/Library/Application Support/Stackyard/bin/stackyard",
       claude_code: 'claude mcp add --scope user stackyard -- "~/Library/Application Support/Stackyard/bin/stackyard" mcp',
@@ -2122,6 +2231,38 @@ function browserApi(): Api {
     },
     defenderStatus: async () => defender,
     sleepSettings: async () => sleep,
+    phpSettings: async (version) => previewPhp(version),
+    setPhpSetting: async (version, c) => {
+      const s = previewPhp(version);
+      if (c.kind === "limit") s.limits = s.limits.map((l) => (l.key === c.key ? { ...l, value: c.value } : l));
+      if (c.kind === "opcache") s.opcache = c.on;
+      if (c.kind === "extension") s.extensions = s.extensions.map((x) => (x.name === c.name ? { ...x, on: c.on } : x));
+      if (c.kind === "xdebug") s.xdebug = { ...s.xdebug, on: c.on, mode: c.mode ?? s.xdebug.mode };
+      phpPreview[version] = s;
+      return s;
+    },
+    addXdebug: async (version) => {
+      const s = previewPhp(version);
+      s.xdebug = { ...s.xdebug, installed: true };
+      return s;
+    },
+    aiApps: async () => aiApps,
+    addToAiApp: async (id) => {
+      aiApps = aiApps.map((a) => (a.id === id ? { ...a, added: true, outdated: false } : a));
+      return aiApps.find((a) => a.id === id)!;
+    },
+    removeFromAiApp: async (id) => {
+      aiApps = aiApps.map((a) => (a.id === id ? { ...a, added: false } : a));
+      return aiApps.find((a) => a.id === id)!;
+    },
+    doctorCheck: async () => {
+      await new Promise((r) => setTimeout(r, 300));
+      return doctor;
+    },
+    doctorFix: async (id) => {
+      doctor = doctor.map((c) => (c.fix?.id === id ? { ...c, level: "ok", fix: null, detail: "" } : c));
+      return "Done";
+    },
     setSleepSettings: async (minutes, keep_databases, keep_php) => {
       sleep = { ...sleep, minutes, keep_databases, keep_php };
       return sleep;
@@ -2138,6 +2279,13 @@ function browserApi(): Api {
     },
     takeTrayAction: async () => null,
     onTrayAction: async () => () => {},
+    // One sample card, shown when the preview is opened with #approval.
+    waitingApprovals: async () =>
+      location.hash === "#approval"
+        ? [{ id: "a1", tool: "change_database", title: "Change a database", summary: "shop: DELETE FROM wp_posts WHERE post_status = 'trash'", client: "Claude Code" }]
+        : [],
+    answerApproval: async () => {},
+    onApprovals: async () => () => {},
     onSitesChanged: async (handler) => {
       // Its own entry each time, as with the app's events, even for the same function.
       const entry = () => handler();
@@ -2331,6 +2479,7 @@ function browserApi(): Api {
       return { freed: done.reduce((n, i) => n + i.size, 0), cleaned: done.map((i) => i.title), problems: [] };
     },
     mcpStatus: async () => mcp,
+    setMcpAskFirst: async (on) => (mcp = { ...mcp, ask_first: on }),
     setMcpTool: async (name, allowed) => {
       mcp = { ...mcp, tools: mcp.tools.map((t) => (t.name === name && t.action ? { ...t, allowed } : t)) };
       return mcp;

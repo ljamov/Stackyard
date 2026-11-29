@@ -111,6 +111,8 @@ pub enum Error {
     WordPress(String),
     #[error("{0}")]
     SiteOrder(String),
+    #[error("{0}")]
+    Php(String),
 }
 
 pub type Result<T> = std::result::Result<T, Error>;

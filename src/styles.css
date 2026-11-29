@@ -935,6 +935,22 @@ button.tree-name { cursor: pointer; }
 /* A web address that opens in the browser: shown whole, wrapping where it must. */
 .external-link { color: var(--accent-ink); text-decoration: underline; text-underline-offset: 2px; overflow-wrap: anywhere; cursor: pointer; }
 .external-link:hover { text-decoration-thickness: 2px; }
+.doctor { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.doctor li { gap: 10px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 6px; }
+.doctor .grow { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.php-settings { padding: 12px 0 4px; border-top: 1px solid var(--border); margin-top: 8px; }
+.php-limits { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px 16px; }
+.php-extensions { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 4px 12px; }
+.ai-apps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.ai-apps li { gap: 10px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 6px; }
+.ai-apps .grow { min-width: 0; overflow-wrap: anywhere; }
+.ai-apps .badge { margin-left: 8px; }
+.approvals { position: fixed; right: 16px; bottom: 40px; z-index: 50; display: flex; flex-direction: column; gap: 8px; width: min(440px, calc(100vw - 32px)); }
+.approval { box-shadow: var(--shadow); border: 1px solid var(--border-strong); background: var(--surface); }
+.approval-what { margin: 0; max-height: 120px; overflow: auto; white-space: pre-wrap; word-break: break-word; }
+.btn.hold { position: relative; overflow: hidden; }
+.btn.hold.holding::after { content: ""; position: absolute; inset: auto 0 0 0; height: 3px; background: currentColor; animation: hold-fill 0.8s linear forwards; transform-origin: left; }
+@keyframes hold-fill { from { transform: scaleX(0); } to { transform: scaleX(1); } }
 
 .plain-list {
   list-style: none;

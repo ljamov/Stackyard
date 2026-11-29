@@ -7,6 +7,9 @@
 //! MySQL and MariaDB databases, and work on local WordPress sites.
 
 pub mod activity;
+pub mod approval;
+pub mod clients;
+mod project;
 mod sql;
 mod tools;
 mod wordpress;
@@ -193,7 +196,16 @@ impl Server {
             Some(Value::Object(args)) => args.clone(),
             Some(_) => return Err((INVALID_PARAMS, "arguments must be an object".into())),
         };
-        let outcome = match blocked(&self.home, tool) {
+        let refused = blocked(&self.home, tool).or_else(|| {
+            let ask =
+                approval::needs_approval(tool) && approval::asks_first(&load_settings(&self.home));
+            if !ask {
+                return None;
+            }
+            let summary = tools::summarize(tool.name, &args);
+            approval::ask(&self.home, tool.name, tool.title, &summary, &self.client).err()
+        });
+        let outcome = match refused {
             Some(reason) => tools::Outcome {
                 summary: tools::summarize(tool.name, &args),
                 result: Err(reason),
