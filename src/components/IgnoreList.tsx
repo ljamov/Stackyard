@@ -87,6 +87,26 @@ export function SiteIgnoreList({ site, open, onOpen }: { site: string; open: boo
   const [off, setOff] = useState<Set<string>>(new Set());
   const [extra, setExtra] = useState("");
   const [saving, setSaving] = useState(false);
+  const [gitNote, setGitNote] = useState<string | null>(null);
+
+  async function fromGitignore() {
+    if (!data) return;
+    try {
+      const found = await api.siteGitignore(site);
+      const have = new Set([...data.all.filter((p) => !off.has(p)), ...lines(extra)]);
+      const added = found.filter((p) => !have.has(p));
+      if (added.length) setExtra([...lines(extra), ...added].join("\n"));
+      setGitNote(
+        found.length === 0
+          ? "No .gitignore in the site's folder, or nothing in it the list can use."
+          : added.length === 0
+            ? "Everything usable in .gitignore is on the list already."
+            : `Added ${added.length} from .gitignore. Save to keep them.`,
+      );
+    } catch (e) {
+      setError(errorText(e));
+    }
+  }
 
   useEffect(() => {
     if (!data || !open) return;
@@ -174,6 +194,12 @@ export function SiteIgnoreList({ site, open, onOpen }: { site: string; open: boo
               A name (like <code>notes</code> or <code>*.zip</code>) matches anywhere; a path with / (like{" "}
               <code>wp-content/uploads/videos</code>) matches from the top of the site's folder.
             </span>
+            <div className="row wrap centered">
+              <button type="button" className="btn small ghost" onClick={fromGitignore}>
+                Add from .gitignore
+              </button>
+              {gitNote && <span className="muted small">{gitNote}</span>}
+            </div>
           </div>
           {error && (
             <p className="error small" role="alert">

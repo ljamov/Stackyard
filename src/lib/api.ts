@@ -968,6 +968,8 @@ export interface Api {
   /** Changes the list for every site; null puts the defaults back. */
   setUploadIgnore(list: string[] | null, site: string | null): Promise<UploadIgnore>;
   setSiteUploadIgnore(site: string, list: string[]): Promise<UploadIgnore>;
+  /** The lines of the site's .gitignore the ignore list can use. */
+  siteGitignore(site: string): Promise<string[]>;
   remoteStop(id: string): Promise<void>;
   remoteLocalFolder(id: string): Promise<string>;
   /** One folder of the site's files; `dir` is relative to the connection's local folder. */
@@ -1232,6 +1234,7 @@ const tauriApi: Api = {
   uploadIgnore: (site) => invoke("upload_ignore", { site }),
   setUploadIgnore: (list, site) => invoke("set_upload_ignore", { list, site }),
   setSiteUploadIgnore: (site, list) => invoke("set_site_upload_ignore", { site, list }),
+  siteGitignore: (site) => invoke("site_gitignore", { site }),
   remoteStop: (id) => invoke("remote_stop", { id }),
   remoteLocalFolder: (id) => invoke("remote_local_folder", { id }),
   remoteLocalList: (id, dir) => invoke("remote_local_list", { id, dir }),
@@ -2407,6 +2410,7 @@ function browserApi(): Api {
       ignoreAll = list;
       return previewIgnore(site);
     },
+    siteGitignore: async () => ["vendor", "storage/logs", "*.cache", "node_modules"],
     setSiteUploadIgnore: async (site, list) => {
       ignoreSites[site] = list;
       return previewIgnore(site);

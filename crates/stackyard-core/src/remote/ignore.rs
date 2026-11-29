@@ -229,6 +229,46 @@ pub fn collapse<'a>(
     out.into_iter().collect()
 }
 
+/// The lines of a project's `.gitignore` that the ignore list can use:
+/// `/name` and `name/` become `name`, `**/name` becomes `name`; negations
+/// (`!name`) and paths with wildcards in folders are left out, as the
+/// list matches names and whole paths only.
+pub fn from_gitignore(folder: &Path) -> Vec<String> {
+    let Ok(text) = std::fs::read_to_string(folder.join(".gitignore")) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for line in text.lines() {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('#') || line.starts_with('!') {
+            continue;
+        }
+        let mut p = line.trim_end_matches('/');
+        while let Some(rest) = p.strip_prefix("**/") {
+            p = rest;
+        }
+        let p = p.trim_start_matches('/');
+        if p.is_empty() || p.contains("**") || p == "*" {
+            continue;
+        }
+        if let Some((dirs, _)) = p.rsplit_once('/') {
+            if dirs.contains(['*', '?', '[']) {
+                continue;
+            }
+            if p.rsplit('/')
+                .next()
+                .is_some_and(|n| n.contains(['*', '?', '[']))
+            {
+                continue;
+            }
+        } else if p.contains('[') {
+            continue;
+        }
+        out.push(p.to_string());
+    }
+    clean(&out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -236,6 +276,28 @@ mod tests {
 
     fn s(list: &[&str]) -> Vec<String> {
         list.iter().map(|x| x.to_string()).collect()
+    }
+
+    #[test]
+    fn reads_what_a_gitignore_can_give() {
+        let dir = crate::testutil::tempdir();
+        std::fs::write(
+            dir.join(".gitignore"),
+            "# deps\n/vendor/\nnode_modules\n**/cache\n*.log\n!keep.log\nstorage/logs/\nsrc/*/gen.php\n**/*.tmp\n*.[oa]\n\n",
+        )
+        .unwrap();
+        assert_eq!(
+            from_gitignore(&dir),
+            s(&[
+                "vendor",
+                "node_modules",
+                "cache",
+                "*.log",
+                "storage/logs",
+                "*.tmp"
+            ])
+        );
+        assert!(from_gitignore(&crate::testutil::tempdir()).is_empty());
     }
 
     #[test]

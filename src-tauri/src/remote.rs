@@ -463,3 +463,9 @@ pub fn set_site_upload_ignore(site: String, list: Vec<String>) -> CmdResult<Igno
     settings.save().map_err(err)?;
     Ok(ignore_view(&settings, Some(&site)))
 }
+
+/// The usable lines of a site's `.gitignore`, to add to its ignore list.
+#[tauri::command]
+pub fn site_gitignore(site: String) -> CmdResult<Vec<String>> {
+    Ok(ignore::from_gitignore(&site_folder(&site)?))
+}
