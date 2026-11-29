@@ -877,6 +877,8 @@ mod tests {
         // The Databases screen against it: queries, backup and restore.
         let mut settings = Settings::default();
         settings.set_module("postgres", true).unwrap();
+        // No app to approve risky MCP calls in a test.
+        settings.mcp.ask_first = Some(false);
         settings.save_to(&home.join("settings.toml")).unwrap();
         // Accepting connections a moment after the port opens.
         std::thread::sleep(std::time::Duration::from_secs(2));
@@ -959,6 +961,8 @@ mod tests {
         // The Databases screen against it: queries, backup and restore.
         let mut settings = Settings::default();
         settings.set_module("mariadb", true).unwrap();
+        // No app to approve risky MCP calls in a test.
+        settings.mcp.ask_first = Some(false);
         settings.save_to(&home.join("settings.toml")).unwrap();
         crate::databases::tests::exercise(&home);
         live_stop("mariadb", supervisor, home);
