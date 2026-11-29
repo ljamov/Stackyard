@@ -26,7 +26,8 @@ import { LiveSiteTab, type LiveAsk } from "./wordpress/Live";
 import { InstallOnHost } from "./wordpress/InstallOnHost";
 import { Tip, TipMark } from "./Tip";
 import { ConnectionCheck } from "./ConnectionCheck";
-import { IgnoredNote, SiteIgnoreList } from "./IgnoreList";
+import { IgnoredNote, SiteIgnoreList, ignoreForSite } from "./IgnoreList";
+import { ChangeTree, type TreeItem } from "./ChangeTree";
 
 type WpLive = NonNullable<WpEnvironment["live"]>;
 
@@ -677,7 +678,7 @@ function ConnectionCard({
           del={job.del}
           onCompare={(compare) => plan(job.plan.direction, compare, job.del)}
           onDelete={(del) => plan(job.plan.direction, job.compare, del)}
-          onRun={() => run(job.plan.files, job.plan.direction)}
+          onRun={(files) => run(files, job.plan.direction)}
           onCancel={() => setJob(null)}
           site={c.site}
           onEditIgnore={onEditIgnore}
@@ -829,16 +830,34 @@ function PlanView({
   del: boolean;
   onCompare: (compare: TransferCompare) => void;
   onDelete: (del: boolean) => void;
-  onRun: () => void;
+  onRun: (files: PlannedFile[]) => void;
   onCancel: () => void;
 }) {
   const upload = plan.direction === "upload";
-  const copies = plan.files.filter((f) => !f.action.startsWith("delete")).length;
-  const deletes = plan.files.length - copies;
-  const [showAll, setShowAll] = useState(false);
-  const shown = showAll ? plan.files : plan.files.slice(0, 12);
+  const [picked, setPicked] = useState<Set<string>>(() => new Set(plan.files.map((f) => f.path)));
+  useEffect(() => setPicked(new Set(plan.files.map((f) => f.path))), [plan]);
+  const [ignoring, setIgnoring] = useState<string | null>(null);
+  const chosen = plan.files.filter((f) => picked.has(f.path));
+  const copies = chosen.filter((f) => !f.action.startsWith("delete")).length;
+  const deletes = chosen.length - copies;
+  const chosenBytes = chosen.filter((f) => !f.action.startsWith("delete")).reduce((n, f) => n + f.size, 0);
+  const items: TreeItem[] = plan.files.map((f) => ({
+    path: f.path,
+    kind: f.action.startsWith("delete") ? "delete" : f.reason === "new" ? "new" : f.reason === "picked" ? "picked" : "changed",
+    label: f.action.startsWith("delete") ? ACTION_LABEL[f.action] : REASON_LABEL[f.reason],
+    bytes: f.action.startsWith("delete") ? 0 : f.size,
+  }));
+  async function ignore(path: string) {
+    setIgnoring(path);
+    try {
+      await ignoreForSite(site, [path]);
+      onCompare(compare);
+    } finally {
+      setIgnoring(null);
+    }
+  }
   const choices = compareChoices(upload ? "on the server" : "in the site folder");
-  const chosen = choices.find((c) => c.value === compare);
+  const chosenCompare = choices.find((c) => c.value === compare);
   return (
     <div className="stack">
       <div className="field has-tip compare-field">
@@ -858,7 +877,7 @@ function PlanView({
             </option>
           ))}
         </select>
-        <span className="muted small">{chosen?.tip}</span>
+        <span className="muted small">{chosenCompare?.tip}</span>
         <Tip id={`compare-tip-${plan.direction}`}>
           Files that are only on the {upload ? "site folder" : "server"} side are always {upload ? "uploaded" : "downloaded"}.
           The list below updates when you change this. Files in the ignore list and in this server's Never transfer are
@@ -879,29 +898,19 @@ function PlanView({
       ) : (
         <>
           <p className="small">
-            {upload ? "Upload" : "Download"} {plural(copies, "file")} ({size(plan.bytes)})
-            {deletes > 0 && `, delete ${plural(deletes, "file")} ${upload ? "on the server" : "in the site folder"}`}.{" "}
-            <span className="muted">{plural(plan.unchanged, "file")} left as they are.</span>
+            {plural(plan.files.length, "file")} differ{plan.files.length === 1 ? "s" : ""}.{" "}
+            <span className="muted">
+              {plural(plan.unchanged, "file")} left as they are. Untick what should stay as it is; Ignore puts a file or
+              folder on this site's ignore list.
+            </span>
           </p>
-          <div className="grid-wrap remote-files">
-            <table className="result-grid">
-              <tbody>
-                {shown.map((f) => (
-                  <tr key={f.path}>
-                    <td className={f.action.startsWith("delete") ? "error" : undefined}>{ACTION_LABEL[f.action]}</td>
-                    <td>{f.path}</td>
-                    <td className="muted">{REASON_LABEL[f.reason]}</td>
-                    <td className="num">{f.action.startsWith("delete") ? "" : size(f.size)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          {plan.files.length > shown.length && (
-            <button type="button" className="link small" onClick={() => setShowAll(true)}>
-              Show all {plan.files.length}
-            </button>
-          )}
+          <ChangeTree
+            items={items}
+            picked={picked}
+            onChange={setPicked}
+            onIgnore={ignoring ? undefined : ignore}
+            label={upload ? "Files to upload" : "Files to download"}
+          />
         </>
       )}
       <label className="check small">
@@ -910,8 +919,15 @@ function PlanView({
       </label>
       <div className="row">
         {plan.files.length > 0 && (
-          <button type="button" className={deletes > 0 ? "btn danger" : "btn primary"} onClick={onRun}>
-            {upload ? "Upload" : "Download"} now
+          <button
+            type="button"
+            className={deletes > 0 ? "btn danger" : "btn primary"}
+            disabled={chosen.length === 0}
+            onClick={() => onRun(chosen)}
+          >
+            {upload ? "Upload" : "Download"} {plural(copies, "file")}
+            {copies > 0 && ` (${size(chosenBytes)})`}
+            {deletes > 0 && `, delete ${plural(deletes, "file")}`}
           </button>
         )}
         <button type="button" className="btn ghost" onClick={onCancel}>

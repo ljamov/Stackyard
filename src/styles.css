@@ -415,6 +415,27 @@ button.ignore-chip { cursor: pointer; }
 button.ignore-chip:hover { border-color: var(--accent); }
 .ignore-chip.off { background: transparent; color: var(--muted); text-decoration: line-through; border-style: dashed; }
 .ignore-note { gap: 6px; }
+.change-filter { width: 200px; height: 28px; }
+.change-tree-body { max-height: 380px; overflow: auto; border: 1px solid var(--border); border-radius: 6px; padding: 4px 0; background: var(--surface); }
+.tree-row { display: flex; align-items: center; gap: 8px; min-height: 26px; padding-right: 8px; font-size: 13px; }
+.tree-row:hover { background: var(--surface-2); }
+.tree-row input[type="checkbox"] { margin: 0; flex: none; }
+.tree-caret { width: 18px; height: 18px; flex: none; display: inline-flex; align-items: center; justify-content: center; background: none; border: 0; padding: 0; color: var(--muted); cursor: pointer; }
+.tree-caret .caret { display: inline-flex; width: 14px; height: 14px; transition: transform 0.12s; }
+.tree-caret .caret.open { transform: rotate(90deg); }
+.tree-caret svg { width: 14px; height: 14px; }
+.tree-name { background: none; border: 0; padding: 0; color: var(--text); text-align: left; cursor: default; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; }
+button.tree-name { cursor: pointer; }
+.tree-meta { margin-left: auto; white-space: nowrap; }
+.tree-kind { font-size: 11px; font-weight: 600; padding: 1px 6px; border-radius: 4px; white-space: nowrap; border: 1px solid currentColor; }
+.kind-new { color: var(--ok); }
+.kind-changed { color: var(--accent-ink); }
+.kind-delete, .kind-conflict { color: var(--error); }
+.kind-conflict { color: var(--warn); }
+.kind-picked { color: var(--text-2); }
+.tree-ignore { visibility: hidden; padding: 0 4px; }
+.tree-row:hover .tree-ignore, .tree-ignore:focus-visible { visibility: visible; }
+@media (prefers-reduced-motion: reduce) { .tree-caret .caret { transition: none; } }
 .remote-browser .grid-wrap { max-height: 360px; }
 .check.small { min-height: 32px; font-size: 13px; }
 
