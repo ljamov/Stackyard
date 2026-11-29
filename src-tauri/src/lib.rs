@@ -2686,6 +2686,7 @@ pub fn run() {
             remote::remote_plan,
             remote::remote_run,
             remote::upload_ignore,
+            remote::remote_local_list,
             remote::set_upload_ignore,
             remote::set_site_upload_ignore,
             remote::remote_stop,

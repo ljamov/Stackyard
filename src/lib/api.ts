@@ -970,6 +970,8 @@ export interface Api {
   setSiteUploadIgnore(site: string, list: string[]): Promise<UploadIgnore>;
   remoteStop(id: string): Promise<void>;
   remoteLocalFolder(id: string): Promise<string>;
+  /** One folder of the site's files; `dir` is relative to the connection's local folder. */
+  remoteLocalList(id: string, dir: string): Promise<RemoteEntry[]>;
   onRemoteProgress(handler: (p: RemoteProgress) => void): Promise<() => void>;
   /** Opens the system's file picker; empty when cancelled. */
   pickFiles(title: string, start?: string, multiple?: boolean): Promise<string[]>;
@@ -1232,6 +1234,7 @@ const tauriApi: Api = {
   setSiteUploadIgnore: (site, list) => invoke("set_site_upload_ignore", { site, list }),
   remoteStop: (id) => invoke("remote_stop", { id }),
   remoteLocalFolder: (id) => invoke("remote_local_folder", { id }),
+  remoteLocalList: (id, dir) => invoke("remote_local_list", { id, dir }),
   onRemoteProgress: (handler) => listen<RemoteProgress>("remote-progress", (e) => handler(e.payload)),
   pickFiles: async (title, start, multiple = true) => {
     const picked = await openDialog({ directory: false, multiple, title, defaultPath: start || undefined });
@@ -2358,15 +2361,8 @@ function browserApi(): Api {
       const c = remotes.find((x) => x.id === id);
       const root = c?.remote_dir || "/home/master/applications/app/public_html";
       const at = dir ?? root;
-      const entries: RemoteEntry[] =
-        at === root
-          ? [
-              { name: "wp-content", dir: true, size: 0, modified: null },
-              { name: "wp-includes", dir: true, size: 0, modified: null },
-              { name: "index.php", dir: false, size: 405, modified: Date.now() / 1000 - 86_400 },
-              { name: "wp-config.php", dir: false, size: 3_120, modified: Date.now() / 1000 - 3 * 86_400 },
-            ]
-          : [{ name: "readme.txt", dir: false, size: 1_024, modified: Date.now() / 1000 - 7200 }];
+      const rel = at === root ? "" : at.startsWith(`${root}/`) ? at.slice(root.length + 1) : null;
+      const entries: RemoteEntry[] = rel === null ? [] : (PREVIEW_SERVER[rel] ?? []);
       return { dir: at, root, entries };
     },
     remotePlan: async (id, direction, compare, del, paths) => {
@@ -2416,6 +2412,7 @@ function browserApi(): Api {
       return previewIgnore(site);
     },
     remoteLocalFolder: async () => "C:\\stackyard\\www\\blog",
+    remoteLocalList: async (_id, dir) => PREVIEW_LOCAL[dir.replace(/^\/+|\/+$/g, "")] ?? [],
     onRemoteProgress: async (handler) => {
       remoteHandlers.add(handler);
       return () => remoteHandlers.delete(handler);
@@ -2690,6 +2687,56 @@ let siteBackups: SiteBackup[] = [
 let share: ShareStatus = { cloudflared: null, links: [], web_running: true };
 
 const remoteHandlers = new Set<(p: RemoteProgress) => void>();
+const AGO = (hours: number) => Math.floor(Date.now() / 1000 - hours * 3600);
+const PREVIEW_SERVER: Record<string, RemoteEntry[]> = {
+  "": [
+    { name: "wp-admin", dir: true, size: 0, modified: AGO(900) },
+    { name: "wp-content", dir: true, size: 0, modified: AGO(30) },
+    { name: "wp-includes", dir: true, size: 0, modified: AGO(900) },
+    { name: ".htaccess", dir: false, size: 812, modified: AGO(900) },
+    { name: "index.php", dir: false, size: 405, modified: AGO(900) },
+    { name: "old-page.html", dir: false, size: 900, modified: AGO(2000) },
+    { name: "wp-config.php", dir: false, size: 3_120, modified: AGO(72) },
+  ],
+  "wp-content": [
+    { name: "plugins", dir: true, size: 0, modified: AGO(30) },
+    { name: "themes", dir: true, size: 0, modified: AGO(30) },
+    { name: "uploads", dir: true, size: 0, modified: AGO(5) },
+  ],
+  "wp-content/themes": [{ name: "site", dir: true, size: 0, modified: AGO(30) }],
+  "wp-content/themes/site": [
+    { name: "functions.php", dir: false, size: 6_210, modified: AGO(30) },
+    { name: "header.php", dir: false, size: 2_480, modified: AGO(4) },
+    { name: "style.css", dir: false, size: 17_900, modified: AGO(30) },
+  ],
+};
+const PREVIEW_LOCAL: Record<string, RemoteEntry[]> = {
+  "": [
+    { name: ".claude", dir: true, size: 0, modified: AGO(1) },
+    { name: ".git", dir: true, size: 0, modified: AGO(1) },
+    { name: "wp-admin", dir: true, size: 0, modified: AGO(900) },
+    { name: "wp-content", dir: true, size: 0, modified: AGO(1) },
+    { name: "wp-includes", dir: true, size: 0, modified: AGO(900) },
+    { name: ".htaccess", dir: false, size: 812, modified: AGO(900) },
+    { name: "CLAUDE.md", dir: false, size: 1_420, modified: AGO(2) },
+    { name: "index.php", dir: false, size: 412, modified: AGO(3) },
+    { name: "wp-config.php", dir: false, size: 3_480, modified: AGO(72) },
+  ],
+  "wp-content": [
+    { name: "plugins", dir: true, size: 0, modified: AGO(30) },
+    { name: "themes", dir: true, size: 0, modified: AGO(1) },
+    { name: "uploads", dir: true, size: 0, modified: AGO(5) },
+    { name: "debug.log", dir: false, size: 48_200, modified: AGO(1) },
+  ],
+  "wp-content/themes": [{ name: "site", dir: true, size: 0, modified: AGO(1) }],
+  "wp-content/themes/site": [
+    { name: "node_modules", dir: true, size: 0, modified: AGO(1) },
+    { name: "checkout.php", dir: false, size: 9_200, modified: AGO(1) },
+    { name: "functions.php", dir: false, size: 6_210, modified: AGO(30) },
+    { name: "header.php", dir: false, size: 2_480, modified: AGO(20) },
+    { name: "style.css", dir: false, size: 18_400, modified: AGO(1) },
+  ],
+};
 const IGNORE_DEFAULTS = [".git", ".gitignore", ".github", "node_modules", ".cache", ".claude", ".skills", ".impeccable", ".cursor", ".codex", "CLAUDE.md", "AGENTS.md", ".vscode", ".idea", ".env", ".env.*", "*.pem", "*.log", ".DS_Store", "Thumbs.db"];
 let ignoreAll: string[] | null = null;
 const ignoreSites: Record<string, string[]> = {};

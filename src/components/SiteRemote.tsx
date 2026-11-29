@@ -9,7 +9,6 @@ import {
   type RemoteConnection,
   type RemoteConnections,
   type RemoteInput,
-  type RemoteListing,
   type RemoteProgress,
   type RemoteProtocol,
   type RemoteTest,
@@ -28,6 +27,7 @@ import { Tip, TipMark } from "./Tip";
 import { ConnectionCheck } from "./ConnectionCheck";
 import { IgnoredNote, SiteIgnoreList, ignoreForSite } from "./IgnoreList";
 import { ChangeTree, type TreeItem } from "./ChangeTree";
+import { RemoteBrowser } from "./RemoteBrowser";
 
 type WpLive = NonNullable<WpEnvironment["live"]>;
 
@@ -536,6 +536,8 @@ function ConnectionCard({
   useBusy(job !== null || test === "testing");
   const [progress, setProgress] = useState<RemoteProgress | null>(null);
   const [browsing, setBrowsing] = useState(false);
+  // The side-by-side browser's transfer queue is running.
+  const [queueBusy, setQueueBusy] = useState(false);
   const [confirmRemove, setConfirmRemove] = useState(false);
   const label = PROTOCOLS.find((p) => p.value === c.protocol)?.label ?? c.protocol;
 
@@ -622,7 +624,7 @@ function ConnectionCard({
           <button
             type="button"
             className="btn small primary"
-            disabled={busy}
+            disabled={busy || queueBusy}
             title="Compares the site folder with the server and lists what would be uploaded. Nothing is sent until you confirm."
             onClick={() => plan("upload", "changed", false)}
           >
@@ -631,19 +633,19 @@ function ConnectionCard({
           <button
             type="button"
             className="btn small"
-            disabled={busy}
+            disabled={busy || queueBusy}
             title="Compares the server with the site folder and lists what would be downloaded. Nothing changes until you confirm."
             onClick={() => plan("download", "changed", false)}
           >
             Download changes
           </button>
-          <button type="button" className="btn small" aria-pressed={browsing} onClick={() => setBrowsing(!browsing)}>
-            {browsing ? "Hide files" : "Browse files"}
+          <button type="button" className="btn small" aria-pressed={browsing} disabled={queueBusy} onClick={() => setBrowsing(!browsing)}>
+            {browsing ? "Hide files" : "Browse and compare"}
           </button>
           <button type="button" className="btn small ghost" disabled={test === "testing"} onClick={runTest}>
             {test === "testing" ? "Testing…" : "Test"}
           </button>
-          <button type="button" className="btn small ghost" disabled={busy} onClick={onEdit}>
+          <button type="button" className="btn small ghost" disabled={busy || queueBusy} onClick={onEdit}>
             Edit
           </button>
           {confirmRemove ? (
@@ -651,7 +653,7 @@ function ConnectionCard({
               Remove {c.name}?
             </button>
           ) : (
-            <button type="button" className="btn small ghost" disabled={busy} onClick={() => setConfirmRemove(true)}>
+            <button type="button" className="btn small ghost" disabled={busy || queueBusy} onClick={() => setConfirmRemove(true)}>
               Remove
             </button>
           )}
@@ -713,7 +715,7 @@ function ConnectionCard({
 
       {job?.kind === "done" && <OutcomeView outcome={job.outcome} direction={job.direction} onClose={() => setJob(null)} />}
 
-      {browsing && <Browser connection={c} disabled={busy} onRun={run} />}
+      {browsing && <RemoteBrowser connection={c} disabled={busy} onBusy={setQueueBusy} />}
     </section>
   );
 }
@@ -963,161 +965,6 @@ function OutcomeView({
         <button type="button" className="btn small ghost" onClick={onClose}>
           Close
         </button>
-      </div>
-    </div>
-  );
-}
-
-/** `/a/b/c` inside `/a` → `b/c`; null when outside. */
-function relativeTo(root: string, path: string): string | null {
-  const base = root.replace(/\/+$/, "");
-  if (path === base || (base === "" && path === "/")) return "";
-  if (base === "" ? path.startsWith("/") : path.startsWith(`${base}/`)) return path.slice(base.length + 1);
-  return null;
-}
-
-function joinPath(dir: string, name: string) {
-  return dir.endsWith("/") ? `${dir}${name}` : `${dir}/${name}`;
-}
-
-function Browser({
-  connection,
-  disabled,
-  onRun,
-}: {
-  connection: RemoteConnection;
-  disabled: boolean;
-  onRun: (files: PlannedFile[], direction: TransferDirection) => Promise<void>;
-}) {
-  const [listing, setListing] = useState<RemoteListing | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
-
-  const open = useCallback(
-    async (dir: string | null) => {
-      setLoading(true);
-      try {
-        setListing(await api.remoteBrowse(connection.id, dir));
-        setError(null);
-      } catch (e) {
-        setError(errorText(e));
-      } finally {
-        setLoading(false);
-      }
-    },
-    [connection.id],
-  );
-  useEffect(() => {
-    open(null);
-  }, [open]);
-
-  async function transfer(direction: TransferDirection, paths: string[]) {
-    try {
-      const plan = await api.remotePlan(connection.id, direction, "all", false, paths);
-      await onRun(plan.files, direction);
-      if (direction === "upload" && listing) await open(listing.dir);
-    } catch (e) {
-      setError(errorText(e));
-    }
-  }
-
-  async function uploadHere() {
-    if (!listing) return;
-    const inside = relativeTo(listing.root, listing.dir);
-    if (inside === null) return;
-    const localRoot = await api.remoteLocalFolder(connection.id);
-    const sep = localRoot.includes("\\") ? "\\" : "/";
-    const start = inside ? `${localRoot}${sep}${inside.split("/").join(sep)}` : localRoot;
-    const picked = await api.pickFiles("Pick files to upload", start);
-    if (picked.length === 0) return;
-    const norm = (p: string) => p.replace(/\\/g, "/").replace(/\/+$/, "");
-    const base = norm(localRoot);
-    const rel = picked.map((p) => {
-      const n = norm(p);
-      const same = sep === "\\" ? n.toLowerCase().startsWith(`${base.toLowerCase()}/`) : n.startsWith(`${base}/`);
-      return same ? n.slice(base.length + 1) : null;
-    });
-    if (rel.some((r) => r === null)) {
-      setError(`Pick files inside the site folder (${localRoot}); they go to the same place on the server.`);
-      return;
-    }
-    await transfer("upload", rel as string[]);
-  }
-
-  if (!listing) {
-    return error ? <p className="error small">{error}</p> : <p className="muted small">Opening the server…</p>;
-  }
-  const inside = relativeTo(listing.root, listing.dir);
-  const parent = listing.dir === "/" ? null : listing.dir.replace(/\/[^/]+\/?$/, "") || "/";
-  return (
-    <div className="stack tight remote-browser">
-      <div className="row between wrap centered">
-        <div className="row wrap centered">
-          <button type="button" className="btn small" disabled={!parent || loading} onClick={() => parent && open(parent)}>
-            Up
-          </button>
-          <span className="mono small">{listing.dir}</span>
-          {listing.dir !== listing.root && (
-            <button type="button" className="link small" onClick={() => open(listing.root)}>
-              Back to the site's folder
-            </button>
-          )}
-        </div>
-        {inside !== null && (
-          <button type="button" className="btn small" disabled={disabled} onClick={uploadHere}>
-            Upload files here…
-          </button>
-        )}
-      </div>
-      {error && (
-        <p className="error small" role="alert">
-          {error}
-        </p>
-      )}
-      {inside === null && (
-        <p className="muted small">This folder is outside the site's folder on the server, so files here can only be viewed.</p>
-      )}
-      <div className="grid-wrap">
-        <table className="result-grid">
-          <tbody>
-            {listing.entries.length === 0 && (
-              <tr>
-                <td className="muted">This folder is empty.</td>
-              </tr>
-            )}
-            {listing.entries.map((entry) => {
-              const path = joinPath(listing.dir, entry.name);
-              const rel = relativeTo(listing.root, path);
-              return (
-                <tr key={entry.name}>
-                  <td>
-                    {entry.dir ? (
-                      <button type="button" className="link mono" onClick={() => open(path)}>
-                        {entry.name}/
-                      </button>
-                    ) : (
-                      entry.name
-                    )}
-                  </td>
-                  <td className="num muted">{entry.dir ? "" : size(entry.size)}</td>
-                  <td className="muted">{entry.modified ? new Date(entry.modified * 1000).toLocaleString() : ""}</td>
-                  <td className="right">
-                    {rel !== null && (
-                      <button
-                        type="button"
-                        className="link small"
-                        disabled={disabled}
-                        onClick={() => transfer("download", [rel])}
-                      >
-                        Download
-                      </button>
-                    )}
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
       </div>
     </div>
   );

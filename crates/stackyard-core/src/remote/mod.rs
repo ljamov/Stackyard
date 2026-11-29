@@ -878,6 +878,49 @@ pub(crate) fn join(base: &str, rel: &str) -> String {
 
 /// The local folder a connection transfers: the site's folder, or the part
 /// of it set in the connection.
+/// The files and folders in `rel` (relative, `/`-separated) under a
+/// connection's local folder, folders first, for the two-pane browser.
+pub fn list_local(root: &Path, rel: &str) -> Result<Vec<Entry>> {
+    let rel = rel.trim_matches('/');
+    if !rel.is_empty() && !is_relative_inside(rel) {
+        return Err(Error::Remote(format!(
+            "{rel:?} is outside the site's folder"
+        )));
+    }
+    let dir = if rel.is_empty() {
+        root.to_path_buf()
+    } else {
+        root.join(rel)
+    };
+    let mut out = Vec::new();
+    let read = match std::fs::read_dir(&dir) {
+        Ok(read) => read,
+        // Not made here yet: an empty folder, as on a server.
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(out),
+        Err(source) => return Err(Error::Io { path: dir, source }),
+    };
+    for entry in read.flatten() {
+        let Ok(name) = entry.file_name().into_string() else {
+            continue;
+        };
+        let Ok(meta) = std::fs::metadata(entry.path()) else {
+            continue;
+        };
+        out.push(Entry {
+            name,
+            dir: meta.is_dir(),
+            size: if meta.is_dir() { 0 } else { meta.len() },
+            modified: mtime_of(&meta),
+        });
+    }
+    out.sort_by(|a, b| {
+        b.dir
+            .cmp(&a.dir)
+            .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+    });
+    Ok(out)
+}
+
 pub fn local_root(connection: &Connection, site_folder: &Path) -> PathBuf {
     if connection.local_dir.is_empty() {
         site_folder.to_owned()
@@ -953,6 +996,22 @@ pub(crate) fn io_error(path: &Path) -> impl FnOnce(std::io::Error) -> Error + '_
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn lists_a_local_folder_folders_first() {
+        let root = crate::testutil::tempdir();
+        std::fs::create_dir_all(root.join("b/inner")).unwrap();
+        std::fs::write(root.join("a.txt"), "hi").unwrap();
+        std::fs::write(root.join("b/c.php"), "x").unwrap();
+        let top = list_local(&root, "").unwrap();
+        let names: Vec<(&str, bool)> = top.iter().map(|e| (e.name.as_str(), e.dir)).collect();
+        assert_eq!(names, vec![("b", true), ("a.txt", false)]);
+        assert_eq!(top[1].size, 2);
+        let inner = list_local(&root, "b/").unwrap();
+        assert_eq!(inner.len(), 2);
+        assert!(list_local(&root, "missing").unwrap().is_empty());
+        assert!(list_local(&root, "../x").is_err());
+    }
 
     #[test]
     fn a_typed_in_password_is_never_written_out() {
