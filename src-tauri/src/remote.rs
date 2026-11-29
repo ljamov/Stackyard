@@ -11,7 +11,7 @@ use serde::Serialize;
 use stackyard_core::git;
 use stackyard_core::paths;
 use stackyard_core::remote::{
-    self, history, ignore, secrets, Action, Compare, Connection, ConnectionInput, Direction,
+    self, history, ignore, secrets, sync, Action, Compare, Connection, ConnectionInput, Direction,
     Listing, Outcome, Plan, PlannedFile, Progress, RemoteStore, Sessions,
 };
 use stackyard_core::services::ServiceManager;
@@ -25,6 +25,8 @@ use crate::{err, CmdResult};
 pub struct RemoteState {
     pub(crate) sessions: Sessions,
     busy: Mutex<HashMap<String, Arc<AtomicBool>>>,
+    /// What each watched connection's local folder held at the last look.
+    watched: Mutex<HashMap<String, sync::Snapshot>>,
 }
 
 #[derive(Serialize)]
@@ -335,6 +337,64 @@ pub async fn remote_run(app: AppHandle, id: String, files: Vec<PlannedFile>) -> 
         Ok(outcome)
     })
     .await
+}
+
+#[derive(Serialize)]
+pub struct WatchCheck {
+    /// Files new or saved since the last look, ready to upload.
+    saved: Vec<PlannedFile>,
+    /// Files gone from the folder since the last look; never deleted by watching.
+    gone: Vec<String>,
+    /// True on the first look, which only notes what is there.
+    started: bool,
+}
+
+/// Looks at a connection's local folder for files saved since the last look.
+/// The ignore list applies, so ignored files are never pushed.
+#[tauri::command]
+pub async fn remote_watch_check(app: AppHandle, id: String) -> CmdResult<WatchCheck> {
+    require("remote")?;
+    let mut connection = connection(&id)?;
+    let local = remote::local_root(&connection, &site_folder(&connection.site)?);
+    for pattern in ignore::for_site(&paths::home(), &connection.site) {
+        if !connection.skip.contains(&pattern) {
+            connection.skip.push(pattern);
+        }
+    }
+    blocking(move || {
+        let now = sync::snapshot(&local, &connection.skip).map_err(err)?;
+        let state = app.state::<RemoteState>();
+        let mut watched = state.watched.lock().unwrap_or_else(|e| e.into_inner());
+        let check = match watched.get(&id) {
+            None => WatchCheck {
+                saved: Vec::new(),
+                gone: Vec::new(),
+                started: true,
+            },
+            Some(before) => {
+                let (saved, gone) = sync::saved_since(before, &now);
+                WatchCheck {
+                    saved,
+                    gone,
+                    started: false,
+                }
+            }
+        };
+        watched.insert(id, now);
+        Ok(check)
+    })
+    .await
+}
+
+/// Stops watching a connection's local folder.
+#[tauri::command]
+pub fn remote_watch_stop(app: AppHandle, id: String) {
+    let state = app.state::<RemoteState>();
+    state
+        .watched
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .remove(&id);
 }
 
 /// Uploads that can be undone, newest first.

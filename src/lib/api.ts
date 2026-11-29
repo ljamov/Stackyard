@@ -618,6 +618,9 @@ export type PlannedFile = {
   size: number;
 };
 
+/** Files saved in the site folder since the last look, from watching it. */
+export type WatchCheck = { saved: PlannedFile[]; gone: string[]; started: boolean };
+
 export type TransferPlan = {
   direction: TransferDirection;
   files: PlannedFile[];
@@ -1005,6 +1008,9 @@ export interface Api {
   /** The lines of the site's .gitignore the ignore list can use. */
   siteGitignore(site: string): Promise<string[]>;
   remoteStop(id: string): Promise<void>;
+  /** Files saved in the site folder since the last call; the first call only looks. Ignored files never show. */
+  remoteWatchCheck(id: string): Promise<WatchCheck>;
+  remoteWatchStop(id: string): Promise<void>;
   remoteLocalFolder(id: string): Promise<string>;
   /** One folder of the site's files; `dir` is relative to the connection's local folder. */
   remoteLocalList(id: string, dir: string): Promise<RemoteEntry[]>;
@@ -1277,6 +1283,8 @@ const tauriApi: Api = {
   remoteStop: (id) => invoke("remote_stop", { id }),
   remoteLocalFolder: (id) => invoke("remote_local_folder", { id }),
   remoteLocalList: (id, dir) => invoke("remote_local_list", { id, dir }),
+  remoteWatchCheck: (id) => invoke("remote_watch_check", { id }),
+  remoteWatchStop: (id) => invoke("remote_watch_stop", { id }),
   remoteCompareFile: (id, path) => invoke("remote_compare_file", { id, path }),
   onRemoteProgress: (handler) => listen<RemoteProgress>("remote-progress", (e) => handler(e.payload)),
   pickFiles: async (title, start, multiple = true) => {
@@ -1677,6 +1685,7 @@ function browserApi(): Api {
       tool("read_logs", "Read a log", "Returns the last lines of a service's log.", false),
       tool("list_tasks", "List scheduled tasks", "Lists scheduled tasks and how their last run went.", false),
       tool("list_backups", "List backups", "Lists database and site backups.", false),
+      tool("upload_ignore_list", "List files kept off servers", "Lists files and folders never uploaded to a server.", false),
       tool("start_service", "Start a service", "Starts an installed service in the background.", true),
       tool("stop_service", "Stop a service", "Stops a running service.", true),
       tool("restart_service", "Restart a service", "Stops a service and starts it again.", true),
@@ -2463,6 +2472,17 @@ function browserApi(): Api {
       return { done: files.length, bytes: files.reduce((n, f) => n + f.size, 0), failed: [], stopped: false, backup };
     },
     remoteBackups: async (id) => previewBackups[id] ?? [],
+    remoteWatchCheck: async (id) => {
+      const n = (previewWatch[id] = (previewWatch[id] ?? -1) + 1);
+      if (n === 0) return { saved: [], gone: [], started: true };
+      // A save every few looks, as if someone were editing the theme.
+      return n % 3 === 1
+        ? { saved: [{ path: "wp-content/themes/shop/style.css", action: "upload", reason: "changed", size: 18_432 }], gone: [], started: false }
+        : { saved: [], gone: [], started: false };
+    },
+    remoteWatchStop: async (id) => {
+      delete previewWatch[id];
+    },
     remoteUndo: async (id, backup) => {
       await new Promise((r) => setTimeout(r, 600));
       const b = (previewBackups[id] ?? []).find((x) => x.id === backup);
@@ -2769,6 +2789,7 @@ let siteBackups: SiteBackup[] = [
 let share: ShareStatus = { cloudflared: null, links: [], web_running: true };
 
 const remoteHandlers = new Set<(p: RemoteProgress) => void>();
+const previewWatch: Record<string, number> = {};
 const previewBackups: Record<string, RemoteBackup[]> = {};
 const AGO = (hours: number) => Math.floor(Date.now() / 1000 - hours * 3600);
 const PREVIEW_SERVER: Record<string, RemoteEntry[]> = {

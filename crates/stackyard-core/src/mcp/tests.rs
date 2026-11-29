@@ -160,6 +160,7 @@ fn action_tools_stay_off_until_allowed() {
         "list_databases",
         "read_logs",
         "list_backups",
+        "upload_ignore_list",
         "list_wordpress_environments",
         "wordpress_overview",
         "read_wordpress_log",
@@ -837,5 +838,25 @@ fn checks_runtime_installs_and_backups_before_starting() {
     );
     assert!(message.contains("mysql or postgres"), "{message}");
     let message = failed(&mut server, "backup_site", json!({ "site": "nowhere" }));
+    assert!(!message.is_empty());
+}
+
+#[test]
+fn the_ignore_list_tells_ai_tools_what_stays_local() {
+    let home = home();
+    let mut server = server(&home);
+    let listed = ok(&mut server, "upload_ignore_list", json!({}));
+    let all: Vec<&str> = listed["ignored"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    assert!(all.contains(&".claude") && all.contains(&".env"), "{all:?}");
+    let message = failed(
+        &mut server,
+        "upload_ignore_list",
+        json!({ "site": "nowhere" }),
+    );
     assert!(!message.is_empty());
 }

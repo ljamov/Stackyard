@@ -933,3 +933,12 @@ button.tree-name { cursor: pointer; }
 /* A web address that opens in the browser: shown whole, wrapping where it must. */
 .external-link { color: var(--accent-ink); text-decoration: underline; text-underline-offset: 2px; overflow-wrap: anywhere; cursor: pointer; }
 .external-link:hover { text-decoration-thickness: 2px; }
+
+.plain-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.secret-warning {
+  border-color: var(--warn);
+}

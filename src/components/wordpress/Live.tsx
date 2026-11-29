@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { IgnoredNote, ignoreForSite } from "../IgnoreList";
+import { secretsIn } from "../../lib/secrets";
+import { SecretWarning } from "../SecretWarning";
 import { ChangeTree, rememberUnticked, startTicked, type TreeItem } from "../ChangeTree";
 import { ExternalLink } from "../ExternalLink";
 import { api, errorText } from "../../lib/api";
@@ -247,9 +249,17 @@ function SyncChanges({
       settings: level === "settings" ? [...settings] : [],
     };
   }
-  async function run() {
+  // Pushing files that look like secrets waits for a yes.
+  const [secretAsk, setSecretAsk] = useState<string[] | null>(null);
+  async function run(sure = false) {
     if (!list) return;
     const picked = choice();
+    const risky = push && !sure ? secretsIn(picked.files) : [];
+    if (risky.length) {
+      setSecretAsk(risky);
+      return;
+    }
+    setSecretAsk(null);
     setRunning(syncPlan(list, picked));
     setTook(null);
     const began = Date.now();
@@ -390,13 +400,27 @@ function SyncChanges({
           )}
 
           {!busy && !(nothing === true && level !== "everything") && <SyncPreview plan={syncPlan(list, choice())} site={domain} />}
-          {!busy && (
+          {!busy && secretAsk && (
+            <SecretWarning
+              files={secretAsk}
+              verb="push"
+              onSend={() => void run(true)}
+              onUntick={() => {
+                const next = new Set(files);
+                for (const p of secretAsk) next.delete(p);
+                setFiles(next);
+                setSecretAsk(null);
+              }}
+              onCancel={() => setSecretAsk(null)}
+            />
+          )}
+          {!busy && !secretAsk && (
             <div className="row">
               <button
                 type="button"
                 className="btn primary"
                 disabled={(level === "everything" && push && (contentBlocks || typed.trim() !== name)) || (nothing === true && level !== "everything")}
-                onClick={run}
+                onClick={() => void run()}
               >
                 {push ? t("Push to live") : t("Pull into {site}", { site: domain })}
               </button>

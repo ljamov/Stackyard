@@ -876,6 +876,46 @@ fn make_remote_dirs(remote: &mut dyn Remote, root: &str, rel: &str, made: &mut H
     }
 }
 
+/// What the local folder holds, for noticing saved files without asking
+/// the server. Ignored files are left out.
+pub type Snapshot = BTreeMap<String, (u64, Option<i64>)>;
+
+/// Reads the local folder for watching.
+pub fn snapshot(root: &Path, skip: &[String]) -> Result<Snapshot> {
+    let mut ignored = Vec::new();
+    Ok(
+        walk_local(root, "", skip, None, &mut ignored, &mut |_| true)?
+            .into_iter()
+            .map(|(path, info)| (path, (info.size, info.modified)))
+            .collect(),
+    )
+}
+
+/// Files new or saved since `before`, as uploads. Files that went away are
+/// listed apart: watching never deletes on the server by itself.
+pub fn saved_since(before: &Snapshot, now: &Snapshot) -> (Vec<PlannedFile>, Vec<String>) {
+    let saved = now
+        .iter()
+        .filter(|(path, info)| before.get(*path) != Some(info))
+        .map(|(path, (size, _))| PlannedFile {
+            path: path.clone(),
+            action: Action::Upload,
+            reason: if before.contains_key(path) {
+                Reason::Changed
+            } else {
+                Reason::New
+            },
+            size: *size,
+        })
+        .collect();
+    let gone = before
+        .keys()
+        .filter(|p| !now.contains_key(*p))
+        .cloned()
+        .collect();
+    (saved, gone)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1540,5 +1580,30 @@ mod tests {
         )
         .unwrap();
         assert_eq!(listed.keys().collect::<Vec<_>>(), ["big.zip"]);
+    }
+
+    #[test]
+    fn watching_notices_saved_files_and_leaves_ignored_ones() {
+        let root = crate::testutil::tempdir();
+        std::fs::create_dir_all(root.join(".claude")).unwrap();
+        std::fs::write(root.join(".claude/notes.md"), "x").unwrap();
+        std::fs::write(root.join("a.php"), "one").unwrap();
+        std::fs::write(root.join("b.php"), "two").unwrap();
+        let skip = vec![".claude".to_string()];
+        let before = snapshot(&root, &skip).unwrap();
+        assert_eq!(before.len(), 2);
+        std::fs::write(root.join("a.php"), "one more").unwrap();
+        std::fs::write(root.join("c.php"), "three").unwrap();
+        std::fs::remove_file(root.join("b.php")).unwrap();
+        std::fs::write(root.join(".claude/notes.md"), "changed").unwrap();
+        let now = snapshot(&root, &skip).unwrap();
+        let (saved, gone) = saved_since(&before, &now);
+        let names: Vec<_> = saved.iter().map(|f| (f.path.as_str(), f.reason)).collect();
+        assert_eq!(
+            names,
+            vec![("a.php", Reason::Changed), ("c.php", Reason::New)]
+        );
+        assert!(saved.iter().all(|f| f.action == Action::Upload));
+        assert_eq!(gone, vec!["b.php".to_string()]);
     }
 }

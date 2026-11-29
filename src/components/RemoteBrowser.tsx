@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { secretsIn } from "../lib/secrets";
+import { SecretWarning } from "./SecretWarning";
 import {
   api,
   errorText,
@@ -228,8 +230,15 @@ export function RemoteBrowser({
     })();
   }, [jobs, disabled, connection.id, dir, load]);
 
-  function enqueue(direction: Job["direction"], paths: string[], files?: PlannedFile[]) {
+  // Uploads of files that look like secrets wait for a yes.
+  const [secretAsk, setSecretAsk] = useState<{ paths: string[]; files?: PlannedFile[]; risky: string[] } | null>(null);
+  function enqueue(direction: Job["direction"], paths: string[], files?: PlannedFile[], sure = false) {
     if (paths.length === 0) return;
+    const risky = direction === "upload" && !sure ? secretsIn(paths) : [];
+    if (risky.length) {
+      setSecretAsk({ paths, files, risky });
+      return;
+    }
     setJobs((all) => [...all, { id: nextId.current++, direction, paths, files, status: "waiting" }]);
     setPicked(new Set());
     setConfirmDelete(false);
@@ -469,6 +478,26 @@ export function RemoteBrowser({
         </div>
       )}
       {diffOf && <FileDiff connectionId={connection.id} path={diffOf} onClose={() => setDiffOf(null)} />}
+      {secretAsk && (
+        <SecretWarning
+          files={secretAsk.risky}
+          verb="upload"
+          onSend={() => {
+            enqueue("upload", secretAsk.paths, secretAsk.files, true);
+            setSecretAsk(null);
+          }}
+          onUntick={() => {
+            enqueue(
+              "upload",
+              secretAsk.paths.filter((p) => !secretAsk.risky.includes(p)),
+              secretAsk.files?.filter((f) => !secretAsk.risky.includes(f.path)),
+              true,
+            );
+            setSecretAsk(null);
+          }}
+          onCancel={() => setSecretAsk(null)}
+        />
+      )}
       <div className="row wrap centered">
         <button type="button" className="btn small primary" disabled={canUpload.length === 0} onClick={() => enqueue("upload", canUpload.map((r) => joinRel(dir, r.name)))}>
           Upload {canUpload.length > 0 ? plural(canUpload.length, "item") : ""} →

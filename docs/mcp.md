@@ -26,6 +26,7 @@ These are always allowed, because they only look:
 | `read_logs` | The last lines of a service's, a PHP version's or a scheduled task's log |
 | `list_tasks` | Scheduled tasks with their schedule, next run and how the last run went (needs the *Task scheduler* module) |
 | `list_backups` | Database backups and site backups, with size and date |
+| `upload_ignore_list` | Files and folders never uploaded or pushed to a live site (AI tool folders, secrets…), for every site or one |
 | `list_wordpress_environments` | WordPress sites with their stagings and the live site each was cloned from |
 | `wordpress_overview` | A WordPress site's versions, database, theme, plugins and themes, debug settings (the live site's too, for a copy), snapshots and live backups |
 | `read_wordpress_log` | The last lines of a WordPress site's `debug.log` |
