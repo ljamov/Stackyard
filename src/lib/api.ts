@@ -579,6 +579,10 @@ export type UpdateStatus = {
   whats_new: string | null;
   /** Stackyard has just restarted into this version after an update. */
   just_updated: boolean;
+  /** Updates come from the beta channel. */
+  beta: boolean;
+  /** The version that ran before the last update, for Roll back. */
+  previous: string | null;
 };
 
 export type UpdateProgress = { done: number; total: number | null };
@@ -846,6 +850,20 @@ export type GitChange = {
   kind: "added" | "modified" | "deleted" | "renamed" | "new" | "conflict";
 };
 
+export type GitCommit = {
+  hash: string;
+  /** First parent first; two or more for a merge. */
+  parents: string[];
+  subject: string;
+  author: string;
+  /** Seconds since 1970. */
+  time: number;
+  /** e.g. "HEAD -> main", "origin/main", "tag: v1.0". */
+  refs: string[];
+};
+export type GitBranch = { name: string; current: boolean; remote: boolean; upstream: string | null };
+export type GitHistory = { commits: GitCommit[]; more: boolean; branches: GitBranch[] };
+
 export type GitStatus = {
   installed: boolean;
   repo: boolean;
@@ -1112,6 +1130,8 @@ export interface Api {
   addXdebug(version: string, file: string): Promise<PhpSettings>;
   /** Runs a fix from a check; returns what was done. */
   doctorFix(id: string): Promise<string>;
+  /** Makes a zip for a bug report in Downloads and returns its path. */
+  debugBundle(): Promise<string>;
   setSleepSettings(minutes: number, keepDatabases: boolean, keepPhp: boolean): Promise<SleepSettings>;
   terminalStatus(): Promise<TerminalStatus>;
   /** Creates or removes the terminal commands and their PATH entry. */
@@ -1160,6 +1180,9 @@ export interface Api {
   installUpdate(): Promise<void>;
   /** The person has seen what this version brought. */
   seenWhatsNew(): Promise<UpdateStatus>;
+  setBetaUpdates(on: boolean): Promise<UpdateStatus>;
+  /** Installs the version that ran before the last update, then restarts. */
+  rollBackUpdate(): Promise<void>;
   onUpdateAvailable(handler: (s: UpdateStatus) => void): Promise<() => void>;
   onUpdateProgress(handler: (p: UpdateProgress) => void): Promise<() => void>;
   listLogs(): Promise<LogFile[]>;
@@ -1312,6 +1335,9 @@ export interface Api {
   shareStop(domain: string): Promise<ShareStatus>;
   openShareLink(domain: string): Promise<void>;
   gitStatus(site: string): Promise<GitStatus>;
+  gitHistory(site: string, limit: number): Promise<GitHistory>;
+  gitSwitch(site: string, branch: string): Promise<GitStatus>;
+  gitCreateBranch(site: string, branch: string): Promise<GitStatus>;
   /** Downloads Git for Windows into Stackyard's own tools folder. */
   installGit(): Promise<string>;
   gitLink(site: string, url: string): Promise<GitStatus>;
@@ -1496,6 +1522,7 @@ const tauriApi: Api = {
   setPhpSetting: (version, change) => invoke("set_php_setting", { version, change }),
   addXdebug: (version, file) => invoke("add_xdebug", { version, file }),
   doctorFix: (id) => invoke("doctor_fix", { id }),
+  debugBundle: () => invoke("debug_bundle"),
   setSleepSettings: (minutes, keepDatabases, keepPhp) => invoke("set_sleep_settings", { minutes, keepDatabases, keepPhp }),
   terminalStatus: () => invoke("terminal_status"),
   setTerminal: (on) => invoke("set_terminal", { on }),
@@ -1533,6 +1560,8 @@ const tauriApi: Api = {
   checkForUpdate: () => invoke("check_for_update"),
   installUpdate: () => invoke("install_update"),
   seenWhatsNew: () => invoke("seen_whats_new"),
+  setBetaUpdates: (on) => invoke("set_beta_updates", { on }),
+  rollBackUpdate: () => invoke("roll_back_update"),
   onUpdateAvailable: (handler) => listen<UpdateStatus>("update-available", (e) => handler(e.payload)),
   onUpdateProgress: (handler) => listen<UpdateProgress>("update-progress", (e) => handler(e.payload)),
   listLogs: () => invoke("list_logs"),
@@ -1643,6 +1672,9 @@ const tauriApi: Api = {
   shareStop: (domain) => invoke("share_stop", { domain }),
   openShareLink: (domain) => invoke("open_share_link", { domain }),
   gitStatus: (site) => invoke("git_status", { site }),
+  gitHistory: (site, limit) => invoke("git_history", { site, limit }),
+  gitSwitch: (site, branch) => invoke("git_switch", { site, branch }),
+  gitCreateBranch: (site, branch) => invoke("git_create_branch", { site, branch }),
   installGit: () => invoke("install_git"),
   gitLink: (site, url) => invoke("git_link", { site, url }),
   gitFetch: (site) => invoke("git_fetch", { site }),
@@ -2790,6 +2822,10 @@ const savedFiles = new Set<string>(["blog.stack"]);
       await new Promise((r) => setTimeout(r, 300));
       return doctor;
     },
+    debugBundle: async () => {
+      await new Promise((r) => setTimeout(r, 600));
+      return "C:\\Users\\you\\Downloads\\stackyard-debug-1764460800.zip";
+    },
     doctorFix: async (id) => {
       doctor = doctor.map((c) => (c.fix?.id === id ? { ...c, level: "ok", fix: null, detail: "" } : c));
       return "Done";
@@ -2893,6 +2929,13 @@ const savedFiles = new Set<string>(["blog.stack"]);
       update = { ...update, just_updated: false };
       return update;
     },
+    setBetaUpdates: async (on) => {
+      update = { ...update, beta: on, checked_at: Date.now() };
+      return update;
+    },
+    rollBackUpdate: async () => {
+      update = { ...update, installing: true };
+    },
     onUpdateAvailable: async () => () => {},
     onUpdateProgress: async () => () => {},
     listLogs: async () => [
@@ -2911,8 +2954,11 @@ const savedFiles = new Set<string>(["blog.stack"]);
             `${at()} [warn] certificate for blog.stack expires in 6 days`,
             `${at()} [error] upstream php-8.4 refused the connection`,
             `${at()} [info] GET https://blog.stack/ 200 12ms`,
+            `${at()} [info] GET https://blog.stack/wp-json/wp/v2/posts?page=2 200 31ms`,
+            `${at()} [info] GET https://blog.stack/wp-json/wp/v2/posts?page=3 200 28ms`,
+            `${at()} [info] GET https://blog.stack/wp-json/wp/v2/posts?page=4 200 35ms`,
           ],
-          offset: 5,
+          offset: 8,
           reset: false,
         };
       }
@@ -3464,6 +3510,46 @@ const savedFiles = new Set<string>(["blog.stack"]);
     },
     openShareLink: async () => {},
     gitStatus: async (site) => git[site] ?? { ...noGit },
+    gitHistory: async (site) => {
+      const current = git[site]?.branch ?? "main";
+      const now = Math.floor(Date.now() / 1000);
+      const c = (hash: string, parents: string[], subject: string, hoursAgo: number, refs: string[] = []): GitCommit => ({
+        hash: hash.padEnd(40, "0"),
+        parents: parents.map((p) => p.padEnd(40, "0")),
+        subject,
+        author: "You",
+        time: now - hoursAgo * 3600,
+        refs,
+      });
+      const head = (b: string) => (b === current ? `HEAD -> ${b}` : b);
+      return {
+        commits: [
+          c("a7", ["a6"], "Sticky header on small screens", 2, [head("feature/menu")]),
+          c("a6", ["a5", "b2"], "Merge branch 'fix/footer'", 5, [head("main"), "origin/main"]),
+          c("b2", ["b1"], "Footer links open in the same tab", 7, ["fix/footer"]),
+          c("a5", ["a4"], "New contact page", 9),
+          c("b1", ["a4"], "Footer spacing", 26),
+          c("a4", ["a3"], "Update WooCommerce to 9.4", 30, ["tag: v1.2"]),
+          c("a3", [], "First version of the shop", 80),
+        ],
+        more: false,
+        branches: [
+          { name: "main", current: current === "main", remote: false, upstream: "origin/main" },
+          { name: "feature/menu", current: current === "feature/menu", remote: false, upstream: null },
+          { name: "fix/footer", current: current === "fix/footer", remote: false, upstream: null },
+          { name: "origin/main", current: false, remote: true, upstream: null },
+        ],
+      };
+    },
+    gitSwitch: async (site, branch) => {
+      git[site] = { ...(git[site] ?? noGit), branch: branch.replace(/^origin\//, "") };
+      return git[site];
+    },
+    gitCreateBranch: async (site, branch) => {
+      if (!branch.trim() || /\s/.test(branch)) throw `"${branch}" can't be a branch name`;
+      git[site] = { ...(git[site] ?? noGit), branch: branch.trim(), upstream: null };
+      return git[site];
+    },
     installGit: async () => {
       await new Promise((r) => setTimeout(r, 800));
       return "tools/git/cmd/git.exe";
@@ -3635,6 +3721,8 @@ let update: UpdateStatus = {
   problem: null,
   whats_new: "- First release.",
   just_updated: false,
+  beta: false,
+  previous: "0.24.0",
 };
 
 let cleanup: CleanupItem[] = [

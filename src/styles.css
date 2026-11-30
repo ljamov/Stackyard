@@ -960,3 +960,5 @@ button.tree-name { cursor: pointer; }
 .secret-warning {
   border-color: var(--warn);
 }
+.log-fold { margin-left: 8px; padding: 0 6px; border: 1px solid var(--border); border-radius: 999px; background: transparent; color: var(--muted); font: inherit; font-size: 0.85em; cursor: pointer; }
+.log-fold:hover { color: var(--text); }

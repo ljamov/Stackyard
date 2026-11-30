@@ -1,4 +1,5 @@
-import { checkForUpdate, installUpdate, progressText, useUpdate } from "../lib/updates";
+import { useState } from "react";
+import { checkForUpdate, installUpdate, progressText, rollBackUpdate, setBetaUpdates, useUpdate } from "../lib/updates";
 import { useModules } from "../lib/modules";
 import { ReleaseNotes } from "./ReleaseNotes";
 import { useT } from "../lib/i18n";
@@ -8,6 +9,7 @@ export function Updates() {
   const t = useT();
   const { status, progress, error } = useUpdate();
   const { isOn } = useModules();
+  const [confirmBack, setConfirmBack] = useState(false);
   if (!status) return null;
 
   const { available } = status;
@@ -55,6 +57,62 @@ export function Updates() {
                 : t("Running services stop for a moment and start again in the new version.")}
             </span>
           </div>
+        </div>
+      )}
+
+      {status.configured && (
+        <div className="stack tight">
+          <label className="row small">
+            <input
+              type="checkbox"
+              checked={status.beta}
+              disabled={status.checking || status.installing}
+              onChange={(e) => void setBetaUpdates(e.target.checked)}
+            />
+            {t("Get beta versions")}
+          </label>
+          <p className="muted small">
+            {status.beta
+              ? t("You get new versions before they are marked stable, and every stable one too. Untick to wait for stable versions; nothing is taken away.")
+              : t("Beta versions come out first, so they may have more bugs.")}
+          </p>
+          {status.previous && (
+            <div className="row wrap centered">
+              {confirmBack ? (
+                <>
+                  <span className="small">
+                    {t("Go back to {version}? Running services stop for a moment, and Stackyard restarts.", {
+                      version: status.previous,
+                    })}
+                  </span>
+                  <button type="button" className="btn small" onClick={() => setConfirmBack(false)}>
+                    {t("Cancel")}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn small danger"
+                    disabled={status.installing}
+                    onClick={() => {
+                      setConfirmBack(false);
+                      void rollBackUpdate();
+                    }}
+                  >
+                    {t("Roll back to {version}", { version: status.previous })}
+                  </button>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  className="btn small ghost"
+                  disabled={status.installing}
+                  title={t("Installs the version that ran before the last update, signed with the same key")}
+                  onClick={() => setConfirmBack(true)}
+                >
+                  {t("Roll back to {version}", { version: status.previous })}
+                </button>
+              )}
+            </div>
+          )}
         </div>
       )}
 

@@ -1029,6 +1029,16 @@ fn seen_whats_new(app: AppHandle) -> updates::UpdateView {
     updates::seen_whats_new(&app)
 }
 
+#[tauri::command]
+async fn set_beta_updates(app: AppHandle, on: bool) -> CmdResult<updates::UpdateView> {
+    updates::set_beta(&app, on).await
+}
+
+#[tauri::command]
+async fn roll_back_update(app: AppHandle) -> CmdResult<()> {
+    updates::roll_back(&app).await
+}
+
 /// Translation files the user put in the languages folder.
 #[tauri::command]
 fn language_files() -> languages::LanguageFiles {
@@ -2717,6 +2727,7 @@ pub fn run() {
             phpsettings::add_xdebug,
             doctor::doctor_check,
             doctor::doctor_fix,
+            doctor::debug_bundle,
             sleep::sleep_settings,
             workers::site_workers,
             sitetools::htaccess_report,
@@ -2811,6 +2822,8 @@ pub fn run() {
             check_for_update,
             install_update,
             seen_whats_new,
+            set_beta_updates,
+            roll_back_update,
             ai::ai_tools,
             ai::ai_tools_check,
             ai::ai_tool_install,
@@ -2840,6 +2853,9 @@ pub fn run() {
             remote::remote_stop,
             remote::remote_local_folder,
             remote::git_status,
+            remote::git_history,
+            remote::git_switch,
+            remote::git_create_branch,
             remote::install_git,
             remote::git_link,
             remote::git_fetch,

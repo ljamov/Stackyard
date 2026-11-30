@@ -21,6 +21,7 @@ import {
   type TransferOutcome,
   type TransferPlan,
 } from "../lib/api";
+import { GitGraph } from "./GitGraph";
 import { useModules } from "../lib/modules";
 import { useT } from "../lib/i18n";
 import type { WpEnvironment } from "../lib/wordpress";
@@ -1230,6 +1231,7 @@ function Git({ site }: { site: Site }) {
           </div>
         </form>
       )}
+      <GitGraph site={site.domain} status={status} onStatus={setStatus} />
     </div>
   );
 }

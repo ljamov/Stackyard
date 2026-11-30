@@ -44,6 +44,27 @@ export async function installUpdate() {
   }
 }
 
+export async function setBetaUpdates(on: boolean) {
+  if (!store.status) return;
+  set({ error: null, status: { ...store.status, beta: on, checking: true } });
+  try {
+    set({ status: await api.setBetaUpdates(on) });
+  } catch (e) {
+    set({ error: errorText(e), status: await api.updateStatus() });
+  }
+}
+
+export async function rollBackUpdate() {
+  if (!store.status) return;
+  set({ error: null, status: { ...store.status, installing: true } });
+  try {
+    // Stackyard restarts into the earlier version when this succeeds.
+    await api.rollBackUpdate();
+  } catch (e) {
+    set({ error: errorText(e), progress: null, status: await api.updateStatus() });
+  }
+}
+
 export async function seenWhatsNew() {
   set({ status: await api.seenWhatsNew() });
 }

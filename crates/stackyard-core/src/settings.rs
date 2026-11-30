@@ -52,6 +52,10 @@ pub struct Settings {
     /// Windows, for example).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub start_all_on_open: bool,
+    /// `true`: updates come from the beta channel, which gets new versions
+    /// before they are marked stable (and every stable one too).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub beta_updates: bool,
 }
 
 /// Which processes sleep when nobody uses them, and after how long.
@@ -120,6 +124,7 @@ impl Default for Settings {
             upload_ignore: UploadIgnore::default(),
             sleep: SleepSettings::default(),
             start_all_on_open: false,
+            beta_updates: false,
         }
     }
 }
