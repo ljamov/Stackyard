@@ -3,7 +3,8 @@
 :root {
   /* The computer's own interface font, like the rest of the desktop. */
   --body: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, "SF Pro Text", Ubuntu, Cantarell, "Noto Sans", sans-serif;
-  --display: var(--body);
+  /* Screen titles and the Stackyard name: Outfit, bundled with the app (SIL OFL). */
+  --display: "Outfit", var(--body);
   --mono: "JetBrains Mono", ui-monospace, monospace;
 }
 
@@ -95,7 +96,7 @@ button, input, select { font: inherit; color: inherit; }
 .home-hello { display: flex; flex-direction: column; gap: 18px; padding-top: 12px; }
 .home-hello h1 {
   display: flex; align-items: center; justify-content: center; gap: 12px; text-align: center;
-  font-size: 28px; font-weight: 650; letter-spacing: -0.02em; color: var(--text-strong);
+  font-size: 30px; font-weight: 600; letter-spacing: -0.02em; color: var(--text-strong);
 }
 .ask {
   display: flex; align-items: center; gap: 10px; width: 100%; padding: 14px 16px; text-align: left; cursor: pointer;
@@ -577,7 +578,7 @@ button.tree-name { cursor: pointer; }
   display: flex; align-items: center; gap: 9px; padding: 2px 4px 14px 8px;
   font-size: 16px; font-weight: 650; letter-spacing: -0.01em; color: var(--text-strong);
 }
-.side-name { flex: 1; min-width: 0; }
+.side-name { flex: 1; min-width: 0; font: 700 18px var(--display); letter-spacing: -0.02em; }
 .side-new, .side-item, .side-site {
   display: flex; align-items: center; gap: 10px; width: 100%; min-height: 34px; padding: 6px 8px;
   border: 0; border-radius: 8px; background: none; color: inherit; text-align: left; cursor: pointer;

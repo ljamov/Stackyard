@@ -28,8 +28,8 @@ export const TOKENS = {
   "titleBar.closeHover.background": { css: "--close-hover", description: "The window's close button under the pointer" },
   "titleBar.closeHover.foreground": { css: "--on-close-hover", description: "Its × under the pointer" },
   "widget.shadow": { css: "--shadow", description: "Shadow under pop-up help" },
-  "logo.primary": { css: "--logo-1", description: "The logo's outer bars" },
-  "logo.secondary": { css: "--logo-2", description: "The logo's middle bar" },
+  "logo.primary": { css: "--logo-1", description: "The far end of the logo's lines" },
+  "logo.secondary": { css: "--logo-2", description: "The logo's prompt and the start of its lines" },
   "tab.inactiveBackground": { css: "--tab-inactive", description: "The tab strip and the tabs not shown" },
   "statusBar.background": { css: "--statusbar", description: "The status bar along the bottom" },
   "statusBar.foreground": { css: "--statusbar-fg", description: "Words in the status bar" },
@@ -77,7 +77,7 @@ export const isAccent = (value: unknown): value is Accent => isPresetAccent(valu
 
 type BaseColors = Omit<ThemeColors, "accent" | "accent.soft" | "accent.foreground" | "textLink.foreground" | "focusBorder">;
 
-const LOGO = { "logo.primary": "#f2b035", "logo.secondary": "#f7cd72" };
+const LOGO = { "logo.primary": "#f2862b", "logo.secondary": "#ffc94d" };
 const CLOSE = { "titleBar.closeHover.background": "#c42b1c", "titleBar.closeHover.foreground": "#ffffff" };
 
 const BASE: Record<ThemeId, BaseColors> = {
