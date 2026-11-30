@@ -10,7 +10,7 @@ pub mod activity;
 pub mod approval;
 pub mod clients;
 mod project;
-mod sql;
+pub mod sql;
 mod tools;
 mod wordpress;
 

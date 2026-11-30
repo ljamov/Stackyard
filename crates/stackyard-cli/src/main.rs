@@ -199,7 +199,12 @@ enum DbAction {
     /// Run SQL and print what it returns, e.g. `db query shop "SELECT * FROM orders LIMIT 5"`
     Query { name: String, sql: String },
     /// Save a database to a gzipped SQL file in Stackyard's backups folder
-    Backup { name: String },
+    Backup {
+        name: String,
+        /// Then remove all but this many newest backups of it
+        #[arg(long)]
+        keep: Option<usize>,
+    },
     /// List backups, of every database or one
     Backups { name: Option<String> },
     /// Load a backup (the newest when no file is given) into its database, or another
@@ -1156,8 +1161,18 @@ fn db(postgres: bool, action: Option<DbAction>) -> stackyard_core::Result<()> {
                 }
             }
         }
-        Some(DbAction::Backup { name }) => {
+        Some(DbAction::Backup { name, keep }) => {
             let backup = client.backup(&name)?;
+            if let Some(keep) = keep {
+                let mut old: Vec<databases::Backup> = databases::backups(&home)
+                    .into_iter()
+                    .filter(|b| b.database == name && b.server == backup.server)
+                    .collect();
+                old.sort_by_key(|b| std::cmp::Reverse(b.created));
+                for extra in old.iter().skip(keep.max(1)) {
+                    databases::remove_backup(&home, &extra.database, &extra.file)?;
+                }
+            }
             println!(
                 "Saved {} ({}) in {}",
                 backup.file,

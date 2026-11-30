@@ -9,10 +9,15 @@
 //!   wordpress.org, each file checked against the SHA-256 list wordpress.org
 //!   publishes for that version, and a must-use plugin that switches it on
 //!   once WordPress's install page is done.
-//! - Laravel is made by Composer (`composer create-project`), with SQLite
-//!   as Laravel's default database.
-//! - Astro, React, Vue, Svelte and Next.js are made by their own `create-*`
-//!   tools, and Stackyard runs their dev server while the web server runs.
+//! - Laravel, Symfony and Drupal are made by Composer (`composer
+//!   create-project`); Laravel uses SQLite, Drupal gets a MySQL database
+//!   and its own install page asks for the rest.
+//! - Joomla comes from its GitHub release, checked against the SHA-256
+//!   GitHub records for the file, with a database made for its installer.
+//! - Django is installed with pip into the project's own `.venv`, then
+//!   `django-admin startproject` makes the project.
+//! - Astro, React, Vue, Svelte, Next.js and Nuxt are made by their own
+//!   `create-*` tools, and Stackyard runs their dev server while the web server runs.
 //! - A static site, a Node.js server and Python scripts are a few files
 //!   Stackyard writes itself.
 
@@ -36,6 +41,7 @@ const WORDPRESS_VERSIONS: &str = "https://api.wordpress.org/core/version-check/1
 const WORDPRESS_FILES: &str = "https://wordpress.org";
 const WOOCOMMERCE_INFO: &str = "https://api.wordpress.org/plugins/info/1.2/?action=plugin_information&request[slug]=woocommerce&request[fields][sections]=0";
 const PLUGIN_CHECKSUMS: &str = "https://downloads.wordpress.org/plugin-checksums";
+const JOOMLA_REPO: &str = "joomla/joomla-cms";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -43,11 +49,16 @@ pub enum Starter {
     WordPress,
     WooCommerce,
     Laravel,
+    Symfony,
+    Drupal,
+    Joomla,
+    Django,
     Astro,
     React,
     Vue,
     Svelte,
     NextJs,
+    Nuxt,
     Static,
     NodeServer,
     PythonScripts,
@@ -63,15 +74,20 @@ pub struct StarterInfo {
 }
 
 impl Starter {
-    pub const ALL: [Starter; 11] = [
+    pub const ALL: [Starter; 16] = [
         Starter::WordPress,
         Starter::WooCommerce,
         Starter::Laravel,
+        Starter::Symfony,
+        Starter::Drupal,
+        Starter::Joomla,
+        Starter::Django,
         Starter::Astro,
         Starter::React,
         Starter::Vue,
         Starter::Svelte,
         Starter::NextJs,
+        Starter::Nuxt,
         Starter::Static,
         Starter::NodeServer,
         Starter::PythonScripts,
@@ -82,6 +98,11 @@ impl Starter {
             Starter::WordPress => "wordpress",
             Starter::WooCommerce => "woocommerce",
             Starter::Laravel => "laravel",
+            Starter::Symfony => "symfony",
+            Starter::Drupal => "drupal",
+            Starter::Joomla => "joomla",
+            Starter::Django => "django",
+            Starter::Nuxt => "nuxt",
             Starter::Astro => "astro",
             Starter::React => "react",
             Starter::Vue => "vue",
@@ -98,6 +119,11 @@ impl Starter {
             Starter::WordPress => "WordPress",
             Starter::WooCommerce => "WordPress + WooCommerce",
             Starter::Laravel => "Laravel",
+            Starter::Symfony => "Symfony",
+            Starter::Drupal => "Drupal",
+            Starter::Joomla => "Joomla",
+            Starter::Django => "Django",
+            Starter::Nuxt => "Nuxt",
             Starter::Astro => "Astro",
             Starter::React => "React",
             Starter::Vue => "Vue",
@@ -116,12 +142,19 @@ impl Starter {
     /// The runtime the project runs on; `None` for plain files.
     pub fn runtime(self) -> Option<RuntimeKind> {
         match self {
-            Starter::WordPress | Starter::WooCommerce | Starter::Laravel => Some(RuntimeKind::Php),
+            Starter::WordPress
+            | Starter::WooCommerce
+            | Starter::Laravel
+            | Starter::Symfony
+            | Starter::Drupal
+            | Starter::Joomla => Some(RuntimeKind::Php),
+            Starter::Django => Some(RuntimeKind::Python),
             Starter::Astro
             | Starter::React
             | Starter::Vue
             | Starter::Svelte
             | Starter::NextJs
+            | Starter::Nuxt
             | Starter::NodeServer => Some(RuntimeKind::Node),
             Starter::Static | Starter::PythonScripts => None,
         }
@@ -148,6 +181,17 @@ impl Starter {
                     "The latest WordPress with the WooCommerce shop plugin, switched on after WordPress's install page"
                 }
                 Starter::Laravel => "A new Laravel app, made with Composer",
+                Starter::Symfony => "A new Symfony app (the skeleton), made with Composer",
+                Starter::Drupal => {
+                    "The recommended Drupal project, made with Composer, with its database made in MySQL or MariaDB"
+                }
+                Starter::Joomla => {
+                    "The latest Joomla, with its database made in MySQL or MariaDB; Joomla's installer asks the rest"
+                }
+                Starter::Django => {
+                    "A new Django project in its own .venv; Stackyard runs its server"
+                }
+                Starter::Nuxt => "A new Nuxt app; Stackyard runs its dev server",
                 Starter::Astro => "A new Astro site; Stackyard runs its dev server",
                 Starter::React => "A React app with Vite and TypeScript; Stackyard runs its dev server",
                 Starter::Vue => "A Vue app with Vite and TypeScript; Stackyard runs its dev server",
@@ -164,14 +208,18 @@ impl Starter {
 
     /// Whether the project needs MySQL or MariaDB running while it is made.
     pub fn needs_database(self) -> bool {
-        matches!(self, Starter::WordPress | Starter::WooCommerce)
+        matches!(
+            self,
+            Starter::WordPress | Starter::WooCommerce | Starter::Drupal | Starter::Joomla
+        )
     }
 
     /// The port its dev server usually takes, for the Node starters.
     fn dev_port(self) -> u16 {
         match self {
             Starter::Astro => 4321,
-            Starter::NextJs | Starter::NodeServer => 3000,
+            Starter::NextJs | Starter::Nuxt | Starter::NodeServer => 3000,
+            Starter::Django => 8000,
             _ => 5173,
         }
     }
@@ -239,13 +287,53 @@ pub fn create(
                 database: Some(database),
             }
         }
-        Starter::Laravel => {
-            laravel(home, folder, progress)?;
+        Starter::Laravel | Starter::Symfony => {
+            if starter == Starter::Laravel {
+                laravel(home, folder, progress)?;
+            } else {
+                composer_project(home, starter, "symfony/skeleton", folder, progress)?;
+            }
             Made {
                 runtime: SiteRuntime::Php { version },
                 dev_server: false,
                 database: None,
             }
+        }
+        Starter::Drupal | Starter::Joomla => {
+            let database = database_name(name);
+            if starter == Starter::Drupal {
+                composer_project(
+                    home,
+                    starter,
+                    "drupal/recommended-project",
+                    folder,
+                    progress,
+                )?;
+            } else {
+                joomla(home, folder, progress)?;
+            }
+            progress(format!("Making the database {database}…"));
+            make_database(home, &database)?;
+            Made {
+                runtime: SiteRuntime::Php { version },
+                dev_server: false,
+                database: Some(database),
+            }
+        }
+        Starter::Django => {
+            django(home, name, folder, progress)?;
+            Made {
+                runtime: SiteRuntime::Python {
+                    version,
+                    port: free_dev_port(home, starter.dev_port()),
+                },
+                dev_server: false,
+                database: None,
+            }
+        }
+        Starter::Nuxt => {
+            nuxt(home, folder, progress)?;
+            node(version)
         }
         Starter::Astro => {
             astro(home, folder, progress)?;
@@ -386,6 +474,17 @@ fn wordpress(
     let _ = std::fs::remove_dir_all(&temp);
 
     progress(format!("Making the database {database}…"));
+    let port = make_database(home, database)?;
+    let config = folder.join("wp-config.php");
+    std::fs::write(&config, wp_config(database, port, &salts()?)).map_err(|source| Error::Io {
+        path: config,
+        source,
+    })
+}
+
+/// Makes `database` in MySQL or MariaDB (kept if it is there already),
+/// waiting for a server that just started. Returns the server's port.
+fn make_database(home: &Path, database: &str) -> Result<u16> {
     let client = crate::databases::Client::open(home)?;
     // A server that just started takes a few seconds to take connections.
     let mut tries = 0;
@@ -404,13 +503,7 @@ fn wordpress(
         client.create(database)?;
     }
     let server = client.server().id;
-    let port =
-        crate::catalog::service(&server).map_or(3306, |def| crate::services::port(home, def));
-    let config = folder.join("wp-config.php");
-    std::fs::write(&config, wp_config(database, port, &salts()?)).map_err(|source| Error::Io {
-        path: config,
-        source,
-    })
+    Ok(crate::catalog::service(&server).map_or(3306, |def| crate::services::port(home, def)))
 }
 
 /// Moves what is inside `from` into `to`.
@@ -514,6 +607,186 @@ fn laravel(home: &Path, folder: &Path, progress: &mut dyn FnMut(String)) -> Resu
             "--no-progress",
         ],
         &[("COMPOSER_NO_INTERACTION", "1")],
+    )
+}
+
+/// `composer create-project <package>` into `folder`, installing
+/// Composer first when it is not there.
+fn composer_project(
+    home: &Path,
+    starter: Starter,
+    package: &str,
+    folder: &Path,
+    progress: &mut dyn FnMut(String),
+) -> Result<()> {
+    if !shell::composer_phar(home).is_file() {
+        shell::install_composer(home, &mut |step| progress(step_text("Composer", &step)))?;
+    }
+    progress(format!(
+        "Making the {} project with Composer (this can take a few minutes)…",
+        starter.name()
+    ));
+    let (parent, dir_name) = split(folder)?;
+    run(
+        home,
+        starter,
+        Tool::Composer,
+        &parent,
+        [
+            "create-project",
+            package,
+            &dir_name,
+            "--no-interaction",
+            "--prefer-dist",
+            "--no-progress",
+        ],
+        &[("COMPOSER_NO_INTERACTION", "1")],
+    )
+}
+
+/// The newest stable Joomla full package from its GitHub releases, with
+/// the SHA-256 GitHub recorded when it was uploaded.
+fn joomla_release(http: &Http) -> Result<(String, String, String)> {
+    let latest = crate::services::github::latest(http, JOOMLA_REPO)?;
+    let version = latest.version().to_string();
+    let asset = latest
+        .assets
+        .iter()
+        .find(|a| a.name.ends_with("-Stable-Full_Package.zip"))
+        .ok_or_else(|| Error::Download {
+            url: format!("https://github.com/{JOOMLA_REPO}/releases/latest"),
+            message: format!("Joomla {version} has no full package"),
+        })?;
+    let sha = asset.sha256().ok_or_else(|| Error::Download {
+        url: asset.browser_download_url.clone(),
+        message: "GitHub has no checksum for it, so it can't be checked".into(),
+    })?;
+    Ok((version, asset.browser_download_url.clone(), sha))
+}
+
+fn joomla(home: &Path, folder: &Path, progress: &mut dyn FnMut(String)) -> Result<()> {
+    let http = Http::new();
+    progress("Finding the latest Joomla…".into());
+    let (version, url, sha) = joomla_release(&http)?;
+    let downloads = home.join("downloads");
+    let zip = downloads.join(format!("joomla-{version}.zip"));
+    let what = format!("Joomla {version}");
+    http.download(&url, &zip, &sha, &mut |done, total| {
+        progress(step_text(&what, &Step::Downloading { done, total }))
+    })?;
+    progress(format!("Unpacking {what}…"));
+    std::fs::create_dir_all(folder).map_err(|source| Error::Io {
+        path: folder.to_owned(),
+        source,
+    })?;
+    let temp = downloads.join(format!("joomla-{version}-unpacked"));
+    let _ = std::fs::remove_dir_all(&temp);
+    let root = archive::extract(&zip, &temp)?;
+    move_contents(&root, folder)?;
+    let _ = std::fs::remove_dir_all(&temp);
+    Ok(())
+}
+
+/// A `.venv` with Django in it, then `django-admin startproject` in the
+/// project folder itself (so `manage.py` is at the top).
+fn django(home: &Path, name: &str, folder: &Path, progress: &mut dyn FnMut(String)) -> Result<()> {
+    let fail = |message: String| Error::Starter {
+        name: Starter::Django.name().into(),
+        message,
+    };
+    std::fs::create_dir_all(folder).map_err(|source| Error::Io {
+        path: folder.to_owned(),
+        source,
+    })?;
+    progress("Making the project's .venv…".into());
+    run(
+        home,
+        Starter::Django,
+        Tool::Python,
+        folder,
+        ["-m", "venv", ".venv"],
+        &[],
+    )?;
+    let venv_python = if cfg!(windows) {
+        folder.join(".venv").join("Scripts").join("python.exe")
+    } else {
+        folder.join(".venv").join("bin").join("python")
+    };
+    if !venv_python.is_file() {
+        return Err(fail("the .venv has no Python in it".into()));
+    }
+    progress("Installing Django into the .venv (this can take a minute)…".into());
+    run_program(
+        home,
+        Starter::Django,
+        &venv_python,
+        folder,
+        &[
+            "-m",
+            "pip",
+            "install",
+            "--disable-pip-version-check",
+            "django",
+        ],
+    )?;
+    progress("Making the Django project…".into());
+    // Django wants a Python identifier as the project's package name.
+    let mut package: String = name
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() {
+                c.to_ascii_lowercase()
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    if !package.starts_with(|c: char| c.is_ascii_alphabetic()) {
+        package.insert_str(0, "site_");
+    }
+    if ["django", "test", "site"].contains(&package.as_str()) {
+        package.push_str("_project");
+    }
+    run_program(
+        home,
+        Starter::Django,
+        &venv_python,
+        folder,
+        &["-m", "django", "startproject", &package, "."],
+    )?;
+    write_files(
+        folder,
+        &[(
+            ".gitignore".into(),
+            ".venv/\n__pycache__/\n*.pyc\ndb.sqlite3\n".into(),
+        )],
+    )
+}
+
+fn nuxt(home: &Path, folder: &Path, progress: &mut dyn FnMut(String)) -> Result<()> {
+    progress(
+        "Making the Nuxt app and installing its packages (this can take a few minutes)…".into(),
+    );
+    let (parent, dir_name) = split(folder)?;
+    run(
+        home,
+        Starter::Nuxt,
+        Tool::Npx,
+        &parent,
+        [
+            "--yes",
+            "nuxi@latest",
+            "init",
+            &dir_name,
+            "--template",
+            "minimal",
+            "--packageManager",
+            "npm",
+            "--gitInit=false",
+            "--modules=",
+            "--force",
+        ],
+        &[("NUXT_TELEMETRY_DISABLED", "1")],
     )
 }
 
@@ -835,10 +1108,6 @@ fn run<const N: usize>(
     args: [&str; N],
     env: &[(&str, &str)],
 ) -> Result<()> {
-    let fail = |message: String| Error::Starter {
-        name: starter.name().into(),
-        message,
-    };
     let context = Context::load(home)?;
     let launch = context.launch(tool, dir, args.iter().map(OsString::from).collect())?;
     let mut command = Command::new(&launch.program);
@@ -849,10 +1118,20 @@ fn run<const N: usize>(
         .envs(launch.env.iter().map(|(k, v)| (k, v)))
         .envs(env.iter().copied())
         .stdin(Stdio::null());
+    finish(home, starter, tool.name(), command)
+}
+
+/// Runs `command`, keeping its output in `logs/starter.log`; a failure
+/// ends with its last lines.
+fn finish(home: &Path, starter: Starter, what: &str, mut command: Command) -> Result<()> {
+    let fail = |message: String| Error::Starter {
+        name: starter.name().into(),
+        message,
+    };
     crate::platform::hide_console(&mut command);
     let output = command
         .output()
-        .map_err(|e| fail(format!("could not run {}: {e}", tool.name())))?;
+        .map_err(|e| fail(format!("could not run {what}: {e}")))?;
     let mut text = String::from_utf8_lossy(&output.stdout).into_owned();
     text.push_str(&String::from_utf8_lossy(&output.stderr));
     let log = home.join("logs").join("starter.log");
@@ -870,11 +1149,25 @@ fn run<const N: usize>(
     let last: Vec<&str> = last.into_iter().rev().collect();
     Err(fail(format!(
         "{} failed ({}): {}. The full output is in {}",
-        tool.name(),
+        what,
         output.status,
         last.join(" / "),
         log.display()
     )))
+}
+
+/// Runs a program by its path (a project's `.venv` Python), keeping its
+/// output in `logs/starter.log` like [`run`].
+fn run_program(
+    home: &Path,
+    starter: Starter,
+    program: &Path,
+    dir: &Path,
+    args: &[&str],
+) -> Result<()> {
+    let mut command = Command::new(program);
+    command.args(args).current_dir(dir).stdin(Stdio::null());
+    finish(home, starter, &program.display().to_string(), command)
 }
 
 /// A port for a new dev server: `usual` unless another site or program
@@ -903,7 +1196,9 @@ mod tests {
         for starter in Starter::ALL {
             assert_eq!(Starter::from_id(starter.id()), Some(starter));
         }
-        assert_eq!(Starter::from_id("drupal"), None);
+        assert_eq!(Starter::from_id("typo3"), None);
+        assert!(Starter::Drupal.needs_database() && Starter::Joomla.needs_database());
+        assert_eq!(Starter::Django.runtime(), Some(RuntimeKind::Python));
         assert_eq!(list().len(), Starter::ALL.len());
         assert_eq!(Starter::PythonScripts.category(), Category::App);
         assert_eq!(Starter::NodeServer.category(), Category::App);
@@ -1015,5 +1310,15 @@ mod tests {
             .unwrap();
         let sum = sums.split_whitespace().next().unwrap();
         assert_eq!(sum.len(), 40, "{sums}");
+    }
+
+    /// Needs the network: Joomla's newest full package and its checksum.
+    #[test]
+    #[ignore]
+    fn live_joomla_release_has_a_checksum() {
+        let (version, url, sha) = joomla_release(&Http::new()).unwrap();
+        println!("Joomla {version}: {url}");
+        assert!(url.ends_with("-Stable-Full_Package.zip"), "{url}");
+        assert_eq!(sha.len(), 64);
     }
 }

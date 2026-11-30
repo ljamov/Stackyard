@@ -18,13 +18,13 @@ export type Template = { id: string; name: string; description: string; brand: s
 );
 
 /** Starters' logos, where the starter's own id is not a logo's. */
-const STARTER_BRAND: Record<string, string> = { react: "createreactapp", vue: "vite", svelte: "sveltekit", "node-server": "node", "python-scripts": "python", static: "" };
+const STARTER_BRAND: Record<string, string> = { react: "createreactapp", vue: "vite", svelte: "sveltekit", "node-server": "node", "python-scripts": "python", static: "", joomla: "" };
 
 /** Each kind's own icon, for one with no logo (an empty app or site). */
 export const CATEGORY_ICON = { app: "apps", site: "sites" } as const;
 
 /** The order sites' starters are offered in; ones not named go after. */
-const SITE_ORDER = ["wordpress", "woocommerce", "laravel", "astro", "nextjs", "react", "vue", "svelte", "static"];
+const SITE_ORDER = ["wordpress", "woocommerce", "laravel", "astro", "nextjs", "react", "vue", "svelte", "nuxt", "symfony", "drupal", "joomla", "django", "static"];
 
 export function templatesFor(
   category: Category,

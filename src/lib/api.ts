@@ -163,6 +163,11 @@ export type ServiceState =
   /** Stopped after a while without use; the next connection starts it. */
   | { state: "sleeping" };
 
+/** A command kept running beside a site, e.g. `php artisan queue:work`. */
+export type Worker = { name: string; command: string; auto_start: boolean };
+export type WorkerView = Worker & { id: string; state: ServiceState };
+export type SiteWorkers = { workers: WorkerView[]; suggestions: Worker[]; parked: boolean };
+
 export type Service = {
   id: string;
   name: string;
@@ -410,6 +415,9 @@ export type AiApp = {
 
 /** A risky action from an AI tool or a script, waiting for the user's yes. */
 export type Approval = { id: string; tool: string; title: string; summary: string; client: string };
+
+/** A new database's own login (Databases screen). */
+export type DbLogin = { database: string; user: string; password: string; host: string; port: number; kind: "mysql" | "postgres" };
 
 export type DefenderStatus = {
   supported: boolean;
@@ -950,6 +958,10 @@ export interface Api {
   /** Shows Windows' administrator prompt, then adds the missing Defender exclusions. */
   addDefenderExclusions(): Promise<DefenderStatus>;
   sleepSettings(): Promise<SleepSettings>;
+  siteWorkers(domain: string): Promise<SiteWorkers>;
+  saveSiteWorkers(domain: string, workers: Worker[]): Promise<SiteWorkers>;
+  workerAction(domain: string, name: string, action: "start" | "stop" | "restart"): Promise<SiteWorkers>;
+  workerLog(domain: string, name: string): Promise<string[]>;
   doctorCheck(): Promise<DoctorCheck[]>;
   aiApps(): Promise<AiApp[]>;
   addToAiApp(id: string): Promise<AiApp>;
@@ -1023,6 +1035,13 @@ export interface Api {
   dbServer(server?: DbKind): Promise<DbServerStatus>;
   dbList(server?: DbKind): Promise<Database[]>;
   dbCreate(name: string, server?: DbKind): Promise<Database[]>;
+  dbCreateWithLogin(name: string, server?: DbKind): Promise<DbLogin>;
+  /** The query box: only reads unless changes is on; then all statements or none. */
+  dbRun(database: string | null, sql: string, changes: boolean, server?: DbKind): Promise<ResultSet[]>;
+  dbExportCsv(database: string, table: string, dest: string, server?: DbKind): Promise<number>;
+  dbImportCsv(database: string, table: string, file: string, server?: DbKind): Promise<number>;
+  /** Adds a nightly backup task; returns its name. */
+  dbScheduleBackup(database: string, server?: DbKind): Promise<string>;
   dbDrop(name: string, server?: DbKind): Promise<Database[]>;
   dbTables(database: string, server?: DbKind): Promise<DbTable[]>;
   dbBrowse(database: string, table: string, offset: number, limit: number, server?: DbKind): Promise<ResultSet>;
@@ -1278,6 +1297,10 @@ const tauriApi: Api = {
   defenderStatus: () => invoke("defender_status"),
   addDefenderExclusions: () => invoke("add_defender_exclusions"),
   sleepSettings: () => invoke("sleep_settings"),
+  siteWorkers: (domain) => invoke("site_workers", { domain }),
+  saveSiteWorkers: (domain, workers) => invoke("save_site_workers", { domain, workers }),
+  workerAction: (domain, name, action) => invoke("worker_action", { domain, name, action }),
+  workerLog: (domain, name) => invoke("worker_log", { domain, name }),
   doctorCheck: () => invoke("doctor_check"),
   aiApps: () => invoke("ai_apps"),
   addToAiApp: (id) => invoke("add_to_ai_app", { id }),
@@ -1333,6 +1356,11 @@ const tauriApi: Api = {
   dbServer: (server) => invoke("db_server", { server }),
   dbList: (server) => invoke("db_list", { server }),
   dbCreate: (name, server) => invoke("db_create", { name, server }),
+  dbCreateWithLogin: (name, server) => invoke("db_create_with_login", { name, server }),
+  dbRun: (database, sql, changes, server) => invoke("db_run", { database, sql, changes, server }),
+  dbExportCsv: (database, table, dest, server) => invoke("db_export_csv", { database, table, dest, server }),
+  dbImportCsv: (database, table, file, server) => invoke("db_import_csv", { database, table, file, server }),
+  dbScheduleBackup: (database, server) => invoke("db_schedule_backup", { database, server }),
   dbDrop: (name, server) => invoke("db_drop", { name, server }),
   dbTables: (database, server) => invoke("db_tables", { database, server }),
   dbBrowse: (database, table, offset, limit, server) => invoke("db_browse", { database, table, offset, limit, server }),
@@ -1606,6 +1634,7 @@ function browserApi(): Api {
     mod("images", "Image optimizer", "feature", "Make WebP and AVIF copies of JPG and PNG images, and smaller JPGs and PNGs", true, true),
     mod("videos", "Video optimizer", "feature", "Make web-ready MP4, WebM and GIF copies of videos with FFmpeg (downloaded when you first use it)", true, true),
     mod("sleep", "Sleep when idle", "feature", "Stop MySQL, MariaDB and PHP after a while without use to free memory; the next visit starts them again", true, true),
+    mod("workers", "Background workers", "feature", "Keep queue workers, schedulers and other commands running beside a site, with logs and restart on crash", true, true),
   ];
   let dbs: Database[] = [
     { name: "blog", tables: 3, size: 360448 },
@@ -1749,6 +1778,19 @@ function browserApi(): Api {
     { area: "disk", level: "ok", title: "41.2 GB free on the disk", detail: "", fix: null },
   ];
   const phpPreview: Record<string, PhpSettings> = {};
+  const previewWorkers: Record<string, WorkerView[]> = {
+    "shop.stack": [
+      { name: "Queue", command: "php artisan queue:work --tries=3", auto_start: true, id: "worker-shop-queue", state: { state: "running", pid: 5120 } },
+    ],
+  };
+  const workersOf = (domain: string): SiteWorkers => {
+    const list = previewWorkers[domain] ?? [];
+    const suggestions: Worker[] =
+      domain === "shop.stack"
+        ? [{ name: "Scheduler", command: "php artisan schedule:work", auto_start: false }].filter((x) => !list.some((w) => w.command === x.command))
+        : [];
+    return { workers: list, suggestions, parked: false };
+  };
   const previewPhp = (version: string): PhpSettings =>
     (phpPreview[version] ??= {
       version,
@@ -2033,7 +2075,7 @@ function browserApi(): Api {
         starterHandlers.forEach((h) => h({ name, message }));
         await new Promise((r) => setTimeout(r, 500));
       }
-      const runtime = ["wordpress", "woocommerce", "laravel"].includes(starter) ? "PHP 8.4" : ["static", "python-scripts"].includes(starter) ? "Static" : "Node 22";
+      const runtime = ["wordpress", "woocommerce", "laravel", "symfony", "drupal", "joomla"].includes(starter) ? "PHP 8.4" : starter === "django" ? "Python 3.14" : ["static", "python-scripts"].includes(starter) ? "Static" : "Node 22";
       const chosen = PREVIEW_STARTERS.find((s) => s.id === starter);
       const all = await mock.addSite({ name, path: path || `C:\\stackyard\\www\\${name}`, runtime, https, category: category ?? chosen?.category, address });
       const label = starter === "woocommerce" ? "WordPress" : (chosen?.name ?? null);
@@ -2231,6 +2273,35 @@ function browserApi(): Api {
     },
     defenderStatus: async () => defender,
     sleepSettings: async () => sleep,
+    siteWorkers: async (domain) => workersOf(domain),
+    saveSiteWorkers: async (domain, list) => {
+      const names = new Set<string>();
+      for (const w of list) {
+        if (!w.name.trim() || !w.command.trim()) throw "each worker needs a name and a command";
+        const slug = w.name.trim().toLowerCase();
+        if (names.has(slug)) throw `two workers are called "${w.name.trim()}"; give each its own name`;
+        names.add(slug);
+      }
+      const old = previewWorkers[domain] ?? [];
+      previewWorkers[domain] = list.map((w) => ({
+        ...w,
+        name: w.name.trim(),
+        command: w.command.trim(),
+        id: `worker-${domain}-${w.name.trim().toLowerCase()}`,
+        state: old.find((o) => o.name === w.name.trim())?.state ?? { state: "stopped" },
+      }));
+      return workersOf(domain);
+    },
+    workerAction: async (domain, name, action) => {
+      previewWorkers[domain] = (previewWorkers[domain] ?? []).map((w) =>
+        w.name === name ? { ...w, state: action === "stop" ? { state: "stopped" } : { state: "running", pid: (nextPid += 37) } } : w,
+      );
+      return workersOf(domain);
+    },
+    workerLog: async (_domain, name) =>
+      name === "Queue"
+        ? ["   INFO  Processing jobs from the [default] queue.", "  2026-11-29 23:04:11 App\\Jobs\\SendInvoice ........ RUNNING", "  2026-11-29 23:04:12 App\\Jobs\\SendInvoice ........ 412.08ms DONE"]
+        : [],
     phpSettings: async (version) => previewPhp(version),
     setPhpSetting: async (version, c) => {
       const s = previewPhp(version);
@@ -2441,6 +2512,22 @@ function browserApi(): Api {
       ]),
       truncated: false,
     }),
+    dbCreateWithLogin: async (name, server) => {
+      if (!/^[A-Za-z0-9_-]{1,64}$/.test(name)) throw "use letters, digits, _ and - for database names (up to 64)";
+      const next = [...(server === "postgres" ? pgDbs : dbs), { name, tables: 0, size: 0 }].sort((a, b) => a.name.localeCompare(b.name));
+      if (server === "postgres") pgDbs = next;
+      else dbs = next;
+      return { database: name, user: name, password: "3f9a1c7e5b2d8a64e0c1f2b9", host: "127.0.0.1", port: server === "postgres" ? 5432 : 3306, kind: server === "postgres" ? "postgres" : "mysql" };
+    },
+    dbRun: async (db, sql, changes, server) => {
+      if (!changes && !/^\s*(select|show|describe|desc|explain|with)\b/i.test(sql)) throw new Error("this changes the database; switch on Allow changes to run it");
+      void db;
+      void server;
+      return [{ columns: ["id", "total"], rows: [["1", "9.99"], ["2", null]], truncated: false }];
+    },
+    dbExportCsv: async () => 42,
+    dbImportCsv: async () => 10,
+    dbScheduleBackup: async (database) => `Back up ${database} every night`,
     dbQuery: async (_db, sql) => {
       if (!/select/i.test(sql)) return [];
       if (/selec\b/i.test(sql)) throw "You have an error in your SQL syntax";
@@ -3155,11 +3242,16 @@ const PREVIEW_STARTERS: Starter[] = [
   { id: "wordpress", name: "WordPress", category: "site", description: "The latest WordPress, with its database made in MySQL or MariaDB" },
   { id: "woocommerce", name: "WordPress + WooCommerce", category: "site", description: "The latest WordPress with the WooCommerce shop plugin, switched on after WordPress's install page" },
   { id: "laravel", name: "Laravel", category: "site", description: "A new Laravel app, made with Composer" },
+  { id: "symfony", name: "Symfony", category: "site", description: "A new Symfony app (the skeleton), made with Composer" },
+  { id: "drupal", name: "Drupal", category: "site", description: "The recommended Drupal project, made with Composer, with its database made in MySQL or MariaDB" },
+  { id: "joomla", name: "Joomla", category: "site", description: "The latest Joomla, with its database made in MySQL or MariaDB; Joomla's installer asks the rest" },
+  { id: "django", name: "Django", category: "site", description: "A new Django project in its own .venv; Stackyard runs its server" },
   { id: "astro", name: "Astro", category: "site", description: "A new Astro site; Stackyard runs its dev server" },
   { id: "react", name: "React", category: "site", description: "A React app with Vite and TypeScript; Stackyard runs its dev server" },
   { id: "vue", name: "Vue", category: "site", description: "A Vue app with Vite and TypeScript; Stackyard runs its dev server" },
   { id: "svelte", name: "Svelte", category: "site", description: "A Svelte app with Vite and TypeScript; Stackyard runs its dev server" },
   { id: "nextjs", name: "Next.js", category: "site", description: "A Next.js app with TypeScript; Stackyard runs its dev server" },
+  { id: "nuxt", name: "Nuxt", category: "site", description: "A new Nuxt app; Stackyard runs its dev server" },
   { id: "static", name: "Static HTML", category: "site", description: "An index.html, a stylesheet and a script, served as they are" },
   { id: "node-server", name: "Node.js server", category: "app", description: "A small Node.js server with no packages; Stackyard runs it and restarts it on changes" },
   { id: "python-scripts", name: "Python scripts", category: "app", description: "A main.py to start from; run it in the terminal" },

@@ -579,8 +579,28 @@ fn command_server(
     served: &ServedSite,
     command: &str,
 ) -> Result<ProcessSpec> {
+    Ok(shell_spec(
+        context,
+        &served.site,
+        command,
+        dev_server_id(&served.site.key()),
+        format!("{} command", served.domain()),
+        true,
+    ))
+}
+
+/// A command run by the system shell in the site's folder, with the site's
+/// runtime versions first on `PATH` and its variables; with `with_port`,
+/// also the site's port in `PORT` (and that port must be free to start).
+pub fn shell_spec(
+    context: &crate::shell::Context,
+    site: &crate::sites::Site,
+    command: &str,
+    id: String,
+    name: String,
+    with_port: bool,
+) -> ProcessSpec {
     use crate::shell::Tool;
-    let site = &served.site;
     let mut path_first = Vec::new();
     let mut env: Vec<(String, String)> = Vec::new();
     for kind in crate::shell::site_runtimes(site) {
@@ -607,7 +627,7 @@ fn command_server(
     path_first.extend(std::env::split_paths(&rest));
     let path = std::env::join_paths(path_first).unwrap_or(rest);
     env.insert(0, ("PATH".into(), path.to_string_lossy().into_owned()));
-    let port = site.runtime.port();
+    let port = site.runtime.port().filter(|_| with_port);
     if let Some(port) = port {
         env.push(("PORT".into(), port.to_string()));
     }
@@ -629,9 +649,9 @@ fn command_server(
             vec!["-c".to_string(), command.to_string()],
         )
     };
-    Ok(ProcessSpec {
-        id: dev_server_id(&site.key()),
-        name: format!("{} command", served.domain()),
+    ProcessSpec {
+        id,
+        name,
         program,
         args,
         env,
@@ -640,7 +660,26 @@ fn command_server(
         restart_on_crash: true,
         stop_with: None,
         wake_on: None,
-    })
+    }
+}
+
+/// Every worker of every site (see [`crate::workers`]); parked folders have
+/// no settings, so no workers.
+pub fn workers(home: &Path, sites: &[ServedSite]) -> Vec<ProcessSpec> {
+    if sites.iter().all(|s| s.site.settings.workers.is_empty()) {
+        return Vec::new();
+    }
+    let context = match crate::shell::Context::load(home) {
+        Ok(context) => context,
+        Err(e) => {
+            eprintln!("could not set up workers: {e}");
+            return Vec::new();
+        }
+    };
+    sites
+        .iter()
+        .flat_map(|s| crate::workers::specs(&context, &s.site, &s.domain()))
+        .collect()
 }
 
 /// One process per installed PHP version that a site uses, plus one for

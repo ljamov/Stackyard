@@ -40,6 +40,7 @@ mod aiapps;
 mod applog;
 mod approvals;
 mod console;
+mod dbtools;
 mod doctor;
 mod perf;
 mod phpsettings;
@@ -50,6 +51,7 @@ mod sleep;
 mod tray;
 mod updates;
 mod wordpress;
+mod workers;
 
 pub(crate) type CmdResult<T> = Result<T, String>;
 
@@ -2639,6 +2641,11 @@ pub fn run() {
             system_status,
             run_system_setup,
             defender_status,
+            dbtools::db_create_with_login,
+            dbtools::db_run,
+            dbtools::db_export_csv,
+            dbtools::db_import_csv,
+            dbtools::db_schedule_backup,
             set_mcp_ask_first,
             approvals::waiting_approvals,
             approvals::answer_approval,
@@ -2651,6 +2658,10 @@ pub fn run() {
             doctor::doctor_check,
             doctor::doctor_fix,
             sleep::sleep_settings,
+            workers::site_workers,
+            workers::save_site_workers,
+            workers::worker_action,
+            workers::worker_log,
             sleep::set_sleep_settings,
             add_defender_exclusions,
             terminal_status,
