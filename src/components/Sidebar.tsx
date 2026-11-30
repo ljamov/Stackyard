@@ -26,6 +26,7 @@ export const SCREEN_ICON: Record<Screen, IconName> = {
   Scheduler: "scheduler",
   Images: "images",
   Videos: "videos",
+  Webhooks: "webhooks",
   "AI tools": "ai",
   "MCP server": "mcp",
   Settings: "settings",

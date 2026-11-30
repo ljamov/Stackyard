@@ -5,6 +5,7 @@ import { Sash } from "./Sash";
 import { StatusBar } from "./StatusBar";
 import { UpdateNotice } from "./UpdateNotice";
 import { Dashboard } from "../screens/Dashboard";
+import { Webhooks } from "../screens/Webhooks";
 import { Sites } from "../screens/Sites";
 import { Runtimes } from "../screens/Runtimes";
 import { Services } from "../screens/Services";
@@ -83,6 +84,8 @@ function screen(s: TabId): ReactNode {
       return <Images />;
     case "Videos":
       return <Videos />;
+    case "Webhooks":
+      return <Webhooks />;
     case "AI tools":
       return <AiTools />;
     case "MCP server":

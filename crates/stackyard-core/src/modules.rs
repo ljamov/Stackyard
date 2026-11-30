@@ -344,6 +344,14 @@ pub const MODULES: &[ModuleDef] = &[
         true,
         true,
     ),
+    module(
+        "webhooks",
+        "Webhook inspector",
+        Feature,
+        "Catch webhooks from payment providers and Git hosts, read them, pass them on to a site and send them again; runs only while switched on",
+        true,
+        true,
+    ),
 ];
 
 pub fn find(id: &str) -> Option<&'static ModuleDef> {

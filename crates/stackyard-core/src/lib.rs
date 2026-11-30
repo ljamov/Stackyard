@@ -28,6 +28,7 @@ pub mod logs;
 pub(crate) mod manifest;
 pub mod mcp;
 pub mod modules;
+pub mod movein;
 pub mod paths;
 pub mod phpconfig;
 pub mod phpmyadmin;
@@ -58,8 +59,10 @@ pub mod usage;
 pub mod videos;
 pub mod wake;
 pub mod web;
+pub mod webhooks;
 pub mod wordpress;
 pub mod workers;
+pub mod workspace;
 pub mod wppackage;
 
 pub use error::{Error, Result};
