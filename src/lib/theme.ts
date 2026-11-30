@@ -387,6 +387,11 @@ export function addedThemeColors(theme: AddedTheme, accent: Accent): ThemeColors
  * They come from the Simple Icons set, which is public domain (CC0).
  */
 const BRAND_COLORS: Record<string, string> = {
+  claude: "#d97757",
+  copilot: "#000000",
+  gemini: "#8e75b2",
+  qwen: "#6950ef",
+  opencode: "#000000",
   caddy: "#1f88c0",
   mysql: "#4479a1",
   mariadb: "#003545",
