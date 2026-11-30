@@ -85,6 +85,14 @@ export type SiteFile = {
   folder: string;
 };
 
+export type SiteCheckReport = {
+  start: string;
+  pages: { url: string; status: number; ms: number; bytes: number; title: string | null; notes: string[] }[];
+  broken: { url: string; on: string; status: number; error: string | null }[];
+  cut: boolean;
+  exported: string | null;
+  files: number;
+};
 export type CustomService = {
   id: string;
   file: string;
@@ -1035,6 +1043,11 @@ export interface Api {
   saveSiteWorkers(domain: string, workers: Worker[]): Promise<SiteWorkers>;
   workerAction(domain: string, name: string, action: "start" | "stop" | "restart"): Promise<SiteWorkers>;
   workerLog(domain: string, name: string): Promise<string[]>;
+  previewWatch(domain: string, on: boolean): Promise<void>;
+  onSiteFilesChanged(handler: (domain: string) => void): Promise<() => void>;
+  siteCheck(domain: string): Promise<SiteCheckReport>;
+  siteExportStatic(domain: string, dest: string): Promise<SiteCheckReport>;
+  onSiteCheckProgress(handler: (p: { site: string; url: string; pages: number }) => void): Promise<() => void>;
   customServices(): Promise<CustomService[]>;
   customServiceAction(id: string, action: "start" | "stop" | "restart"): Promise<CustomService[]>;
   customServiceLog(id: string): Promise<string[]>;
@@ -1415,6 +1428,11 @@ const tauriApi: Api = {
   saveSiteWorkers: (domain, workers) => invoke("save_site_workers", { domain, workers }),
   workerAction: (domain, name, action) => invoke("worker_action", { domain, name, action }),
   workerLog: (domain, name) => invoke("worker_log", { domain, name }),
+  previewWatch: (domain, on) => invoke("preview_watch", { domain, on }),
+  onSiteFilesChanged: (handler) => listen<string>("site-files-changed", (e) => handler(e.payload)),
+  siteCheck: (domain) => invoke("site_check", { domain }),
+  siteExportStatic: (domain, dest) => invoke("site_export_static", { domain, dest }),
+  onSiteCheckProgress: (handler) => listen<{ site: string; url: string; pages: number }>("site-check-progress", (e) => handler(e.payload)),
   customServices: () => invoke("custom_services"),
   customServiceAction: (id, action) => invoke("custom_service_action", { id, action }),
   customServiceLog: (id) => invoke("custom_service_log", { id }),
@@ -1794,6 +1812,7 @@ function browserApi(): Api {
     mod("videos", "Video optimizer", "feature", "Make web-ready MP4, WebM and GIF copies of videos with FFmpeg (downloaded when you first use it)", true, true),
     mod("sleep", "Sleep when idle", "feature", "Stop MySQL, MariaDB and PHP after a while without use to free memory; the next visit starts them again", true, true),
     mod("workers", "Background workers", "feature", "Keep queue workers, schedulers and other commands running beside a site, with logs and restart on crash", true, true),
+    mod("sitechecks", "Preview and checks", "feature", "A site's preview that reloads when you save, a broken-link and SEO check, and export as plain HTML", true, true),
     mod("customservices", "Your own services", "feature", "Run programs of your own as services, described in a file in services.d (start, stop, restart on crash, log)", true, true),
     mod("webhooks", "Webhook inspector", "feature", "Catch webhooks from payment providers and Git hosts, read them, pass them on to a site and send them again; runs only while switched on", true, true),
   ];
@@ -2567,6 +2586,28 @@ const savedFiles = new Set<string>(["blog.stack"]);
       );
       return workersOf(domain);
     },
+    previewWatch: async () => {},
+    onSiteFilesChanged: async () => () => {},
+    siteCheck: async (domain) => {
+      await new Promise((r) => setTimeout(r, 900));
+      return {
+        start: `https://${domain}/`,
+        pages: [
+          { url: `https://${domain}/`, status: 200, ms: 182, bytes: 48_200, title: "Home", notes: [] },
+          { url: `https://${domain}/about/`, status: 200, ms: 1240, bytes: 51_900, title: "About us", notes: ["No meta description.", "Slow: answered in 1240 ms."] },
+          { url: `https://${domain}/shop/`, status: 200, ms: 410, bytes: 612_000, title: null, notes: ["No <title>.", "3 images without alt text.", "Heavy: 597 KB of HTML."] },
+        ],
+        broken: [{ url: `https://${domain}/old-offer/`, on: `https://${domain}/`, status: 404, error: null }],
+        cut: false,
+        exported: null,
+        files: 0,
+      };
+    },
+    siteExportStatic: async (domain, dest) => {
+      await new Promise((r) => setTimeout(r, 900));
+      return { start: `https://${domain}/`, pages: [], broken: [], cut: false, exported: dest, files: 48 };
+    },
+    onSiteCheckProgress: async () => () => {},
     customServices: async () => customServices,
     customServiceAction: async (id, action) => {
       customServices = customServices.map((c) =>

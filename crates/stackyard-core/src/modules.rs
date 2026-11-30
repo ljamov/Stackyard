@@ -369,6 +369,14 @@ pub const MODULES: &[ModuleDef] = &[
         true,
     ),
     module(
+        "sitechecks",
+        "Preview and checks",
+        Feature,
+        "A site's preview that reloads when you save, a broken-link and SEO check, and export as plain HTML",
+        true,
+        true,
+    ),
+    module(
         "customservices",
         "Your own services",
         Feature,

@@ -29,6 +29,8 @@ import { WorkersTab } from "./SiteWorkers";
 import { ProjectFileCard } from "./ProjectFile";
 import { ChangeAddress, SiteCopies } from "./SiteCopies";
 import { PhoneCard } from "./PhoneCard";
+import { SitePreview } from "./SitePreview";
+import { SiteChecks } from "./SiteChecks";
 import { HtaccessRules } from "./HtaccessRules";
 import type { LiveAsk } from "./wordpress/Live";
 import { wp, type WpEnvironment } from "../lib/wordpress";
@@ -99,6 +101,8 @@ export function SiteTools({ site, onChanged }: { site: Site; onChanged: Changed 
       icon: "wordpress",
     },
     wordpress && isOn("wordpress") && { id: "WordPress", label: "WordPress", icon: "wordpress" },
+    isOn("sitechecks") && { id: "Preview", label: t("Preview"), icon: "play" },
+    isOn("sitechecks") && { id: "Checks", label: t("Checks"), icon: "search" },
     isOn("sitesettings") && { id: "Settings", label: t("Settings"), icon: "manage" },
     isOn("workers") && { id: "Workers", label: t("Workers"), icon: "restart" },
     (isOn("sitebackups") || isOn("sitetransfer")) && { id: "Backups", label: t("Backups"), icon: "archive" },
@@ -162,6 +166,16 @@ export function SiteTools({ site, onChanged }: { site: Site; onChanged: Changed 
                 setTab("Servers & Git");
               }}
             />
+          </Keep>
+        )}
+        {has("Preview") && (
+          <Keep shown={shown === "Preview"}>
+            <SitePreview site={site} />
+          </Keep>
+        )}
+        {has("Checks") && (
+          <Keep shown={shown === "Checks"}>
+            <SiteChecks site={site} />
           </Keep>
         )}
         {has("Settings") && (

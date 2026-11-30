@@ -50,6 +50,7 @@ mod phone;
 mod phpsettings;
 mod projectfile;
 mod remote;
+mod sitecheck;
 mod sitepics;
 mod sitetools;
 mod sleep;
@@ -2755,6 +2756,9 @@ pub fn run() {
             customsvc::custom_service_action,
             customsvc::custom_service_log,
             customsvc::open_custom_services_folder,
+            sitecheck::preview_watch,
+            sitecheck::site_check,
+            sitecheck::site_export_static,
             sleep::set_sleep_settings,
             add_defender_exclusions,
             terminal_status,
@@ -2902,6 +2906,7 @@ pub fn run() {
         // Never leave services running after Stackyard quits.
         RunEvent::Exit => {
             webhooks::shutdown();
+            sitecheck::shutdown();
             applog::info("quitting");
             wordpress::set_quitting(true);
             handle.state::<Control>().0.lock().unwrap().take();
