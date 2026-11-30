@@ -371,10 +371,31 @@ impl ServiceManager {
             supervisor.stop("caddy")?;
         }
         let specs = self.web_specs()?;
+        let sites = self.sites()?;
+        let workers = web::workers(&self.home, &sites);
         for (id, state) in supervisor.states() {
-            let unused = !specs.iter().any(|s| s.id == id);
+            let unused = !specs.iter().chain(&workers).any(|s| s.id == id);
             if is_web_helper(&id) && unused && state != ProcessState::Stopped {
                 supervisor.stop(&id)?;
+            }
+        }
+        // Workers set to start with the web server; one that can't start
+        // says why in its log.
+        let auto: Vec<String> = sites
+            .iter()
+            .flat_map(|s| {
+                let key = s.site.key();
+                s.site
+                    .settings
+                    .workers
+                    .iter()
+                    .filter(|w| w.auto_start)
+                    .map(move |w| crate::workers::process_id(&key, &w.name))
+            })
+            .collect();
+        for spec in workers.into_iter().filter(|w| auto.contains(&w.id)) {
+            if let Err(e) = supervisor.start(spec) {
+                eprintln!("{e}");
             }
         }
         for spec in specs {
@@ -424,6 +445,31 @@ impl ServiceManager {
         }
         supervisor.start(spec)?;
         Ok(true)
+    }
+
+    /// Starts (or with `restart`, starts afresh) one of a site's workers.
+    pub fn start_worker(
+        &self,
+        supervisor: &Supervisor,
+        domain: &str,
+        name: &str,
+        restart: bool,
+    ) -> Result<()> {
+        let sites = self.sites()?;
+        let served = sites
+            .iter()
+            .find(|s| s.domain() == domain)
+            .ok_or_else(|| Error::SiteNotFound(domain.to_string()))?;
+        let id = crate::workers::process_id(&served.site.key(), name);
+        let spec = web::workers(&self.home, std::slice::from_ref(served))
+            .into_iter()
+            .find(|s| s.id == id)
+            .ok_or_else(|| Error::UnknownProcess(id.clone()))?;
+        if restart && supervisor.state(&id) != ProcessState::Stopped {
+            supervisor.stop(&id)?;
+        }
+        supervisor.start(spec)?;
+        Ok(())
     }
 
     /// Stops the web server, every PHP process and every dev server.
@@ -488,7 +534,7 @@ impl ServiceManager {
 
 /// The processes that run only for the web server's sites.
 fn is_web_helper(id: &str) -> bool {
-    id.starts_with("php-") || id.starts_with("dev-")
+    id.starts_with("php-") || id.starts_with("dev-") || id.starts_with("worker-")
 }
 
 /// The main program inside an installed service folder.

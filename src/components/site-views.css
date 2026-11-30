@@ -377,3 +377,12 @@ span.file-tree-toggle {
   cursor: pointer;
   font-weight: 600;
 }
+
+/* Background workers */
+.workers .worker { display: flex; flex-direction: column; gap: 4px; padding: 10px 0; border-top: 1px solid var(--border); }
+.workers .worker:first-of-type { border-top: 0; }
+.workers .grow { flex: 1; min-width: 0; }
+.workers code { overflow-wrap: anywhere; }
+.worker-edit input:first-child { width: 11em; }
+.worker-log { max-height: 240px; margin-top: 4px; padding: 8px; background: var(--surface-2); border-radius: 6px; }
+.worker-suggestions { padding-top: 8px; border-top: 1px solid var(--border); }

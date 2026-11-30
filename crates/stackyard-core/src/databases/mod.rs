@@ -7,8 +7,10 @@
 //! Backups are gzipped SQL dumps in `backups/<database>/` inside
 //! Stackyard's data folder.
 
+pub mod csv;
 mod html;
 pub mod postgres;
+pub mod safe;
 mod xml;
 
 use std::ffi::OsString;
@@ -267,6 +269,75 @@ impl Client {
             &format!("CREATE DATABASE {} CHARACTER SET utf8mb4", ident(name)),
         )
         .map(|_| ())
+    }
+
+    /// A new database with a login of its own that may use only it, for an
+    /// app's `.env` or `wp-config.php` (the user is named after it).
+    pub fn create_with_login(&self, name: &str) -> Result<Login> {
+        check_name(name)?;
+        let mut bytes = [0u8; 12];
+        getrandom::fill(&mut bytes).map_err(|e| Error::Database(format!("no randomness: {e}")))?;
+        let password: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
+        let user: String = name.chars().take(32).collect();
+        if self.pg.is_some() {
+            let id = postgres::ident(&user);
+            self.query(
+                None,
+                &format!("CREATE ROLE {id} LOGIN PASSWORD '{password}'"),
+            )?;
+            self.query(
+                None,
+                &format!("CREATE DATABASE {} OWNER {id}", postgres::ident(name)),
+            )?;
+        } else {
+            self.create(name)?;
+            let mut sql = String::new();
+            for host in ["localhost", "127.0.0.1"] {
+                let account = format!("{}@{}", literal(&user), literal(host));
+                sql.push_str(&format!(
+                    "CREATE USER IF NOT EXISTS {account} IDENTIFIED BY '{password}';\n\
+                     ALTER USER {account} IDENTIFIED BY '{password}';\n\
+                     GRANT ALL PRIVILEGES ON {}.* TO {account};\n",
+                    ident(name)
+                ));
+            }
+            self.query(None, &sql)?;
+        }
+        Ok(Login {
+            database: name.to_string(),
+            user,
+            password,
+        })
+    }
+
+    /// Runs SQL from the Databases screen: with `changes` off, only
+    /// statements that read; with it on, all statements or none (MySQL and
+    /// MariaDB undo everything but table changes when one fails).
+    pub fn run_screen_sql(
+        &self,
+        database: Option<&str>,
+        sql: &str,
+        changes: bool,
+    ) -> Result<Vec<ResultSet>> {
+        if !changes {
+            crate::mcp::sql::only_reads(sql).map_err(Error::Database)?;
+            let guard = if self.pg.is_some() {
+                "SET SESSION CHARACTERISTICS AS TRANSACTION READ ONLY;"
+            } else {
+                "SET SESSION TRANSACTION READ ONLY;"
+            };
+            return self.query(database, &format!("{guard}\n{sql}"));
+        }
+        let body = sql.trim().trim_end_matches(';').trim_end();
+        if body.is_empty() {
+            return Ok(Vec::new());
+        }
+        let begin = if self.pg.is_some() {
+            "BEGIN;"
+        } else {
+            "START TRANSACTION;"
+        };
+        self.query(database, &format!("{begin}\n{body};\nCOMMIT;"))
     }
 
     /// Drops a database and everything in it.
@@ -595,13 +666,16 @@ impl Client {
                 .map(|b| b.starts_with(&[0x1f, 0x8b]))
                 .unwrap_or(false)
         };
-        let mut sql: Box<dyn Read> = if gzipped {
+        let sql: Box<dyn Read> = if gzipped {
             Box::new(flate2::read::GzDecoder::new(source))
         } else {
             Box::new(source)
         };
+        // Client commands and admin-only lines are taken out on the way.
+        let mut sql = safe::SafeSql::new(BufReader::with_capacity(256 * 1024, sql));
         let mut child = client_command(&self.mysql)
             .arg("--connect-timeout=5")
+            .arg("--local-infile=0")
             .arg("--max-allowed-packet=1G")
             .arg(format!("--database={database}"))
             .stdin(Stdio::piped())
@@ -924,8 +998,16 @@ pub(crate) fn stamp() -> String {
     )
 }
 
+/// A database's own login; see [`Client::create_with_login`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Login {
+    pub database: String,
+    pub user: String,
+    pub password: String,
+}
+
 /// Names for new databases: letters, digits, `_` and `-`, up to 64.
-pub(crate) fn check_name(name: &str) -> Result<()> {
+pub fn check_name(name: &str) -> Result<()> {
     let ok = !name.is_empty()
         && name.len() <= 64
         && name

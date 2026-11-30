@@ -24,6 +24,7 @@ import { BRAND_PATHS } from "../lib/brands";
 import { rovingGroup, rovingKeys } from "../lib/focus";
 import { WordPressTools } from "./wordpress/WordPressTools";
 import { WpPackageTab } from "./WpPackage";
+import { WorkersTab } from "./SiteWorkers";
 import type { LiveAsk } from "./wordpress/Live";
 import { wp, type WpEnvironment } from "../lib/wordpress";
 import { Keep, useBusy, useRememberedTab } from "../lib/tabLife";
@@ -94,6 +95,7 @@ export function SiteTools({ site, onChanged }: { site: Site; onChanged: Changed 
     },
     wordpress && isOn("wordpress") && { id: "WordPress", label: "WordPress", icon: "wordpress" },
     isOn("sitesettings") && { id: "Settings", label: t("Settings"), icon: "manage" },
+    isOn("workers") && { id: "Workers", label: t("Workers"), icon: "restart" },
     (isOn("sitebackups") || isOn("sitetransfer")) && { id: "Backups", label: t("Backups"), icon: "archive" },
     isOn("share") && { id: "Public link", label: t("Public link"), icon: "link" },
     (isOn("remote") || isOn("git") || live) && { id: "Servers & Git", label: t("Servers & Git"), icon: "git" },
@@ -160,6 +162,11 @@ export function SiteTools({ site, onChanged }: { site: Site; onChanged: Changed 
         {has("Settings") && (
           <Keep shown={shown === "Settings"}>
             <SettingsTab site={site} onChanged={onChanged} />
+          </Keep>
+        )}
+        {has("Workers") && (
+          <Keep shown={shown === "Workers"}>
+            <WorkersTab site={site} />
           </Keep>
         )}
         {has("Backups") && (

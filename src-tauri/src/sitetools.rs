@@ -191,10 +191,12 @@ pub fn save_site_settings(
 /// PHP process), so the folder can change; the web server starts them again.
 pub(crate) fn stop_site_processes(engine: &Engine, site: &Site) {
     let dev = stackyard_core::web::dev_server_id(&site.key());
+    let workers = stackyard_core::workers::prefix(&site.key());
     let own = format!("-{}", site.domain());
     for (id, state) in engine.supervisor().states() {
         let stopped = state == stackyard_core::supervisor::ProcessState::Stopped;
-        let its_own = id == dev || (id.starts_with("php-") && id.ends_with(&own));
+        let its_own =
+            id == dev || id.starts_with(&workers) || (id.starts_with("php-") && id.ends_with(&own));
         if its_own && !stopped {
             let _ = engine.supervisor().stop(&id);
         }

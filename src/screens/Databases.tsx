@@ -7,6 +7,7 @@ import {
   type DbKind,
   type DbServerStatus,
   type DbTable,
+  type DbLogin,
   type ResultSet,
 } from "../lib/api";
 import { PhpMyAdminCard } from "../components/PhpMyAdminCard";
@@ -30,6 +31,8 @@ export function Databases() {
   const [newName, setNewName] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
+  const [withLogin, setWithLogin] = useState(true);
+  const [login, setLogin] = useState<DbLogin | null>(null);
 
   const running = !!status?.server?.version;
 
@@ -86,7 +89,13 @@ export function Databases() {
   async function create(e: FormEvent) {
     e.preventDefault();
     try {
-      setDbs(await api.dbCreate(newName.trim(), kind));
+      if (withLogin) {
+        setLogin(await api.dbCreateWithLogin(newName.trim(), kind));
+        setDbs(await api.dbList(kind));
+      } else {
+        setLogin(null);
+        setDbs(await api.dbCreate(newName.trim(), kind));
+      }
       setCurrent(newName.trim());
       setNewName("");
       setError(null);
@@ -171,11 +180,16 @@ export function Databases() {
                   Create
                 </button>
               </div>
+              <label className="row centered small">
+                <input type="checkbox" checked={withLogin} onChange={(e) => setWithLogin(e.target.checked)} />
+                <span>{t("With its own user and password")}</span>
+              </label>
             </form>
           </nav>
 
           {selected && (
             <section className="table-wrap card stack db-main" aria-label={selected}>
+              {login && login.database === selected && <LoginCard login={login} onClose={() => setLogin(null)} />}
               <div className="row wrap between centered">
                 <h2 className="mono">{selected}</h2>
                 <div className="row wrap" role="group" aria-label={t("View")}>
@@ -231,9 +245,49 @@ function Tables({ kind, database }: { kind: DbKind; database: string }) {
       .catch((e) => setError(errorText(e)));
   }, [kind, database, table, offset]);
 
+  const [note, setNote] = useState<string | null>(null);
+  async function exportCsv(name: string) {
+    const dest = await api.pickSaveFile(`Save ${name} as CSV`, `${name}.csv`);
+    if (!dest) return;
+    try {
+      const n = await api.dbExportCsv(database, name, dest, kind);
+      setNote(`Saved ${n.toLocaleString()} rows to ${dest}`);
+    } catch (e) {
+      setError(errorText(e));
+    }
+  }
+  async function importCsv() {
+    const [file] = await api.pickFiles("Pick a CSV file", undefined, false);
+    if (!file) return;
+    const stem = file.split(/[\\/]/).pop()!.replace(/\.csv$/i, "").replace(/[^A-Za-z0-9_]/g, "_");
+    const name = window.prompt("Add the rows to this table (made with text columns if it doesn't exist):", stem);
+    if (!name) return;
+    try {
+      const n = await api.dbImportCsv(database, name, file, kind);
+      setNote(`Added ${n.toLocaleString()} rows to ${name}`);
+      setTables(await api.dbTables(database, kind));
+    } catch (e) {
+      setError(errorText(e));
+    }
+  }
+
   if (error) return <p className="error small">{error}</p>;
   if (!tables) return <p className="muted small">Loading…</p>;
-  if (tables.length === 0) return <p className="muted">No tables yet. Create some from the Query tab or your app's migrations.</p>;
+  const csvTools = kind === "mysql" && (
+    <div className="row wrap centered">
+      <button type="button" className="btn ghost small" onClick={importCsv}>
+        Import CSV…
+      </button>
+      {note && <span className="status ok small">{note}</span>}
+    </div>
+  );
+  if (tables.length === 0)
+    return (
+      <div className="stack">
+        <p className="muted">No tables yet. Create some from the Query tab or your app's migrations.</p>
+        {csvTools}
+      </div>
+    );
 
   if (table) {
     const rows = page?.rows.length ?? 0;
@@ -267,6 +321,8 @@ function Tables({ kind, database }: { kind: DbKind; database: string }) {
   }
 
   return (
+    <div className="stack">
+    {csvTools}
     <div className="grid-wrap">
       <table>
         <thead>
@@ -299,11 +355,17 @@ function Tables({ kind, database }: { kind: DbKind; database: string }) {
                 >
                   View rows
                 </button>
+                {kind === "mysql" && t.kind !== "VIEW" && (
+                  <button type="button" className="btn ghost small" onClick={() => exportCsv(t.name)}>
+                    CSV
+                  </button>
+                )}
               </td>
             </tr>
           ))}
         </tbody>
       </table>
+    </div>
     </div>
   );
 }
@@ -313,13 +375,14 @@ function Query({ kind, database, onChange }: { kind: DbKind; database: string; o
   const [results, setResults] = useState<ResultSet[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [changes, setChanges] = useState(false);
   useBusy(busy);
 
   async function run() {
     if (!sql.trim() || busy) return;
     setBusy(true);
     try {
-      setResults(await api.dbQuery(database, sql, kind));
+      setResults(await api.dbRun(database, sql, changes, kind));
       setError(null);
       onChange();
     } catch (e) {
@@ -356,6 +419,10 @@ function Query({ kind, database, onChange }: { kind: DbKind; database: string; o
         <button type="button" className="btn primary" onClick={run} disabled={busy || !sql.trim()}>
           {busy ? "Running…" : "Run"}
         </button>
+        <label className="row centered small">
+          <input type="checkbox" checked={changes} onChange={(e) => setChanges(e.target.checked)} />
+          <span>Allow changes (all statements go in, or none)</span>
+        </label>
         <span className="muted small">Ctrl+Enter or ⌘+Enter runs it. Up to 1,000 rows are shown.</span>
       </div>
       {error && (
@@ -448,6 +515,18 @@ function Backups({
       <div className="row">
         <button type="button" className="btn ghost small" onClick={() => api.openDbBackups(database).catch((e) => setError(errorText(e)))}>
           {t("Show backups folder")}
+        </button>
+        <button
+          type="button"
+          className="btn ghost small"
+          onClick={() =>
+            api
+              .dbScheduleBackup(database, kind)
+              .then((name) => setDone(t("Added \"{name}\" to the Scheduler: 3:00 every night, keeping the newest 14.", { name })))
+              .catch((e) => setError(errorText(e)))
+          }
+        >
+          {t("Back up every night")}
         </button>
       </div>
       {busy === "backup" && <Progress label={t("Backing up {name}", { name: database })} state={{ text: t("Saving {name}…", { name: database }), percent: null }} />}
@@ -609,4 +688,50 @@ function size(bytes: number) {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${Math.ceil(bytes / 1024)} KB`;
   return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+}
+
+/** The new database's login, with the lines apps need, ready to copy. */
+function LoginCard({ login, onClose }: { login: DbLogin; onClose: () => void }) {
+  const pg = login.kind === "postgres";
+  const snippets: [string, string][] = [
+    [
+      ".env (Laravel and others)",
+      `DB_CONNECTION=${pg ? "pgsql" : "mysql"}\nDB_HOST=${login.host}\nDB_PORT=${login.port}\nDB_DATABASE=${login.database}\nDB_USERNAME=${login.user}\nDB_PASSWORD=${login.password}`,
+    ],
+    ...(pg
+      ? []
+      : ([
+          [
+            "wp-config.php",
+            `define( 'DB_NAME', '${login.database}' );\ndefine( 'DB_USER', '${login.user}' );\ndefine( 'DB_PASSWORD', '${login.password}' );\ndefine( 'DB_HOST', '${login.host}:${login.port}' );`,
+          ],
+        ] as [string, string][])),
+    [
+      "PHP PDO",
+      `new PDO('${pg ? "pgsql" : "mysql"}:host=${login.host};port=${login.port};dbname=${login.database}${pg ? "" : ";charset=utf8mb4"}', '${login.user}', '${login.password}');`,
+    ],
+  ];
+  return (
+    <div className="notice stack tight">
+      <div className="row between centered">
+        <strong>
+          Made <span className="mono">{login.database}</span> with user <span className="mono">{login.user}</span>. The password is shown only now.
+        </strong>
+        <button type="button" className="btn ghost small" onClick={onClose}>
+          Close
+        </button>
+      </div>
+      {snippets.map(([label, text]) => (
+        <div key={label} className="stack tight">
+          <div className="row between centered">
+            <span className="small muted">{label}</span>
+            <button type="button" className="btn ghost small" onClick={() => void navigator.clipboard.writeText(text).catch(() => {})}>
+              Copy
+            </button>
+          </div>
+          <pre className="code mono small">{text}</pre>
+        </div>
+      ))}
+    </div>
+  );
 }

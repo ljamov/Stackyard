@@ -55,6 +55,7 @@ pub mod videos;
 pub mod wake;
 pub mod web;
 pub mod wordpress;
+pub mod workers;
 pub mod wppackage;
 
 pub use error::{Error, Result};

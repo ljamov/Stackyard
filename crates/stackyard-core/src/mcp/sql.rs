@@ -65,6 +65,21 @@ pub fn read_only(sql: &str) -> Result<String, String> {
     ))
 }
 
+/// Whether every statement only reads (the Databases screen while changes
+/// are off). Several statements are fine.
+pub fn only_reads(sql: &str) -> Result<(), String> {
+    for statement in split(sql)? {
+        let first = statement.words.first().map(String::as_str).unwrap_or("");
+        if !READS.contains(&first) {
+            return Err(format!(
+                "{first} changes the database; switch on Allow changes to run it"
+            ));
+        }
+        no_files(&statement)?;
+    }
+    Ok(())
+}
+
 /// The SQL to run for changes, followed by a count of the rows the last
 /// statement changed.
 pub fn changes(sql: &str) -> Result<String, String> {

@@ -336,6 +336,14 @@ pub const MODULES: &[ModuleDef] = &[
         true,
         true,
     ),
+    module(
+        "workers",
+        "Background workers",
+        Feature,
+        "Keep queue workers, schedulers and other commands running beside a site, with logs and restart on crash",
+        true,
+        true,
+    ),
 ];
 
 pub fn find(id: &str) -> Option<&'static ModuleDef> {

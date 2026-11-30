@@ -155,6 +155,10 @@ pub struct SiteSettings {
     /// which makes or unlinks a WordPress; saving settings keeps it.
     #[serde(default, skip_serializing_if = "Project::is_default")]
     pub project: Project,
+    /// Commands kept running beside the site, see [`crate::workers`].
+    /// Changed only by [`SiteStore::set_workers`]; saving settings keeps them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub workers: Vec<crate::workers::Worker>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -350,9 +354,22 @@ impl SiteStore {
         // The settings form doesn't carry the project; it stays as it was.
         site.settings = SiteSettings {
             project: before.settings.project.clone(),
+            workers: before.settings.workers.clone(),
             ..settings
         };
         Ok((before, site.clone()))
+    }
+
+    /// Replaces a site's background workers. Returns the site as it is now.
+    pub fn set_workers(
+        &mut self,
+        name_or_domain: &str,
+        workers: Vec<crate::workers::Worker>,
+    ) -> Result<Site> {
+        let workers = crate::workers::validated(workers)?;
+        let site = self.get_mut(name_or_domain)?;
+        site.settings.workers = workers;
+        Ok(site.clone())
     }
 
     /// Points a site at another folder, keeping its settings, e.g. a copy
