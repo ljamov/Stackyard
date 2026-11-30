@@ -2,7 +2,7 @@
 // run in a plain browser (`npm run dev`, screenshots). The app never
 // loads this file.
 
-import type { AiApp, AiProgress, AiTool, Api, Blueprint, CleanupItem, CodeEditor, CodeEditors, CustomService, Database, DbBackup, DefenderExclusions, DefenderStatus, DoctorCheck, FfmpegProgress, FfmpegStatus, GitCommit, GitStatus, ImageFormat, ImageResult, ImagesProgress, InstallProgress, InterfaceFile, InterfaceFileName, McpStatus, McpTool, Module, PackProgress, PhoneLink, PhpMyAdminStatus, PhpSettings, PlannedFile, PreviewNotes, PreviewRequest, ProjectFileView, RemoteBackup, RemoteConnection, RemoteEntry, RemoteProgress, RuntimeFamily, RuntimeKind, RuntimeVersion, SchedulePreview, Service, ServiceProgress, ShareLink, ShareProgress, ShareStatus, Site, SiteBackup, SiteCache, SiteDb, SiteMoveProgress, SiteSettings, SiteSize, SiteVersion, SiteWorkers, SleepSettings, Starter, StarterProgress, StartupSettings, SystemStatus, Task, TaskInput, TaskRun, TerminalStatus, ThemeFiles, UpdateStatus, UploadIgnore, VideoFormat, VideoResult, VideosProgress, WebhookStatus, Worker, WorkerView, WorkspaceContents } from "./api";
+import type { AiApp, AiProgress, AiTool, Api, Blueprint, CleanupItem, CodeEditor, CodeEditors, CopyInfo, CustomService, Database, DbBackup, DefenderExclusions, DefenderStatus, DoctorCheck, FfmpegProgress, FfmpegStatus, GitCommit, GitStatus, ImageFormat, ImageResult, ImagesProgress, InstallProgress, InterfaceFile, InterfaceFileName, McpStatus, McpTool, Module, PackProgress, PhoneLink, PhpMyAdminStatus, PhpSettings, PlannedFile, PreviewNotes, PreviewRequest, ProjectFileView, RemoteBackup, RemoteConnection, RemoteEntry, RemoteProgress, RuntimeFamily, RuntimeKind, RuntimeVersion, SchedulePreview, Service, ServiceProgress, ShareLink, ShareProgress, ShareStatus, Site, SiteBackup, SiteCache, SiteDb, SiteMoveProgress, SiteSettings, SiteSize, SiteVersion, SiteWorkers, SleepSettings, Starter, StarterProgress, StartupSettings, SystemStatus, Task, TaskInput, TaskRun, TerminalStatus, ThemeFiles, UpdateStatus, UploadIgnore, VideoFormat, VideoResult, VideosProgress, WebhookStatus, Worker, WorkerView, WorkspaceContents } from "./api";
 import { arrange, flatten, type SiteItem } from "./siteGroups";
 import { previewCheck, inWordPress } from "./previewHelpers";
 
@@ -30,6 +30,7 @@ export function browserApi(): Api {
       port: 6379,
     };
   };
+  let copies: CopyInfo[] = [];
   const family = (kind: RuntimeKind, name: string, versions: string[], available: boolean): RuntimeFamily => ({
     kind,
     name,
@@ -911,6 +912,31 @@ const savedFiles = new Set<string>(["blog.stack"]);
       done: [".htaccess: sending other paths to index.php needs nothing (Caddy's PHP handling does it)", ".htaccess: /old-shop redirects to /shop (301)", "storage/.htaccess: /storage is private (403)"],
       left: [".htaccess:14: php_value upload_max_filesize 64M"],
     }),
+    copiesList: async (parent) => copies.filter((c) => parent === null || c.parent === parent),
+    copyOf: async (domain) => copies.find((c) => c.domain === domain) ?? null,
+    copyCreate: async (n) => {
+      const parent = sites.find((s) => s.domain === n.parent);
+      const made: CopyInfo = { name: n.name, domain: `${n.name}.${n.parent}`, parent: n.parent, folder: `${parent?.path ?? ""}@${n.name}`, created: Date.now(), database: n.database ? { server: "mysql", name: `${n.parent.split(".")[0]}_${n.name}` } : undefined, parent_database: n.database ? { server: "mysql", name: n.parent.split(".")[0] } : undefined };
+      copies.push(made);
+      return made;
+    },
+    copyChanges: async (domain) => ({
+      copy: copies.find((c) => c.domain === domain)!,
+      files: [
+        { path: "resources/views/home.blade.php", what: "changed", conflict: false, size: 4_210 },
+        { path: "resources/css/app.css", what: "changed", conflict: true, size: 18_400 },
+        { path: "public/images/hero.webp", what: "added", conflict: false, size: 182_000 },
+        { path: "resources/views/old-banner.blade.php", what: "deleted", conflict: false, size: 0 },
+      ],
+      site_only: 1,
+    }),
+    copyMerge: async (_domain, take) => ({ files: 3 + take.length, skipped: 1 - take.length, undo: String(Date.now()) }),
+    copyUndo: async () => 3,
+    copyMergeDatabase: async () => "2026-11-30-2300.sql.gz",
+    copyRemove: async (domain) => {
+      copies = copies.filter((c) => c.domain !== domain);
+    },
+    onCopyProgress: async () => () => {},
     phoneLink: async (domain) => phoneOf(domain),
     setPhoneLink: async (domain, on) => {
       if (on) phones.add(domain);
