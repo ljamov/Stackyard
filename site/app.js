@@ -51,22 +51,29 @@
   // Screenshot tabs
   var img = document.getElementById("tour-img");
   var alts = {
-    dashboard: "Dashboard with running services, projects and runtimes",
-    projects: "Projects screen with the New project form and its starters",
+    dashboard: "Home: services with memory use, Start all and Stop all, Fix problems and your projects",
+    projects: "Projects screen with the New project form and its 14 starters",
     sites: "The Sites screen with three local HTTPS sites",
-    import: "Import backup screen: drop a hosting panel backup or a zip with its .sql",
-    services: "Services screen: Caddy, MySQL, PostgreSQL, Mailpit and MongoDB",
-    runtimes: "Runtimes screen with PHP 7.4 to 8.5, three versions installed",
-    servers: "A site's Servers panel with an SFTP server and upload, download and browse buttons",
-    databases: "Databases screen listing a database's tables",
+    preview: "A site's Preview tab at tablet width, with Notes for AI beside it",
+    checks: "A site's Checks tab with a broken link, slow pages and missing titles and alt text",
+    sync: "Side-by-side browser: the site folder and the server, each file marked Same, Different size or Only on server",
+    servers: "A site's Servers & Git tab with its ignore list",
     wordpress: "A WordPress copy of a live site with Pull, Push and its Staging tab",
-    logs: "The Logs panel with warnings and errors highlighted",
-    terminal: "The Terminal tab in the bottom panel, opened in a site's folder",
+    import: "Import backup screen: drop a hosting panel backup or a zip with its .sql",
+    "move-in": "Move in from another tool: sites found in XAMPP and WordPress Studio",
+    services: "Services screen: Caddy, MySQL, PostgreSQL, Mailpit and MongoDB with memory use",
+    runtimes: "Runtimes screen with PHP 7.4 to 8.5, three versions installed",
+    "php-settings": "PHP settings for one version: limits, OPcache, Xdebug and extensions",
+    databases: "Databases screen listing a database's tables",
+    webhooks: "Webhooks screen with a caught Stripe webhook opened",
+    mcp: "MCP server screen: one-click setup for Claude Desktop, Claude Code, Cursor, Windsurf and VS Code",
+    "ai-tools": "AI tools screen: Claude Code, Codex, Gemini CLI and others, installed and opened in a site's folder",
+    terminal: "The Terminal with tabs in the bottom panel, opened in a site's folder",
+    logs: "The Logs panel with folded similar lines and a Debug bundle button",
     images: "Image optimizer making WebP and AVIF copies of images",
     videos: "Video optimizer making MP4, WebM and GIF copies of videos",
-    "ai-tools": "AI tools screen: Claude Code, Codex, Gemini CLI and others, installed and opened in a site's folder",
-    settings: "Settings screen with updates, theme, accent color, language and modules you can switch off",
-    light: "Dashboard in the light theme"
+    settings: "Settings screen with updates, beta versions and Roll back, theme and accent color",
+    light: "Home in the light theme"
   };
   document.querySelectorAll(".tabs button").forEach(function (b) {
     b.addEventListener("click", function () {
