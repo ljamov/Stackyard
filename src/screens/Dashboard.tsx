@@ -1,6 +1,7 @@
 import { api } from "../lib/api";
 import { useLoad } from "../lib/useLoad";
 import { useServices } from "../lib/useServices";
+import { useServiceUsage } from "../lib/useUsage";
 import { ServiceCard } from "../components/ServiceCard";
 import { StartAllButtons } from "../components/StartAllButtons";
 import { FixProblems } from "../components/FixProblems";
@@ -28,6 +29,7 @@ export function Dashboard({ onNavigate }: { onNavigate: (s: Screen) => void }) {
   const t = useT();
   useKeyChanges();
   const services = useServices();
+  const usage = useServiceUsage();
   const sites = useLoad(api.listSites, []);
   const runtimes = useLoad(api.listRuntimes, []);
   const { isOn } = useModules();
@@ -66,7 +68,7 @@ export function Dashboard({ onNavigate }: { onNavigate: (s: Screen) => void }) {
         <div className="grid services">
           {shownServices.length === 0 && <p className="muted">{t("All services are switched off in Settings.")}</p>}
           {shownServices.map((s) => (
-            <ServiceCard key={s.id} service={s} hook={services} compact />
+            <ServiceCard key={s.id} service={s} hook={services} compact usage={usage[s.id]} />
           ))}
         </div>
       </section>

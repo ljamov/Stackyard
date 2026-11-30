@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { DefenderExclusions } from "../components/DefenderExclusions";
 import { SleepSettings } from "../components/SleepSettings";
+import { StartupSettings } from "../components/StartupSettings";
 import { DiskSpace } from "../components/DiskSpace";
 import { IgnoreSettings } from "../components/IgnoreList";
 import { McpPermissions } from "../components/McpPermissions";
@@ -138,6 +139,7 @@ export function Settings() {
 
       <DefenderExclusions />
 
+      <StartupSettings />
       {modules.some((m) => m.id === "sleep" && m.enabled) && <SleepSettings />}
 
       <section aria-labelledby="editor-h" className="card stack">

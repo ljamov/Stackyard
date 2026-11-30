@@ -1,5 +1,6 @@
 import { api, type Service } from "../lib/api";
 import type { ServicesHook } from "../lib/useServices";
+import { usageText, type LiveUsage } from "../lib/useUsage";
 import { useT } from "../lib/i18n";
 import { BrandIcon } from "./BrandIcon";
 import { Progress, downloadState } from "./Progress";
@@ -19,11 +20,14 @@ export function ServiceCard({
   hook,
   onShowLog,
   compact = false,
+  usage,
 }: {
   service: Service;
   hook: ServicesHook;
   onShowLog?: (id: string) => void;
   compact?: boolean;
+  /** Memory, CPU and time up while it runs. */
+  usage?: LiveUsage;
 }) {
   const t = useT();
   const running = s.state === "running" || s.state === "restarting" || s.state === "sleeping";
@@ -86,6 +90,7 @@ export function ServiceCard({
           </span>
         )}
       </div>
+      {usage && running && <div className="muted small service-usage">{usageText(usage)}</div>}
       {!compact && s.connect && (
         <div className="mono small connect" title={t("How apps connect")}>
           {s.connect}

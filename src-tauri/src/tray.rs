@@ -62,8 +62,8 @@ struct Shown {
 struct Model {
     update: Option<String>,
     services: Vec<ServiceItem>,
-    /// Name and domain of each site listed.
-    sites: Vec<(String, String)>,
+    /// Name, domain and whether it runs, for each site listed.
+    sites: Vec<(String, String, bool)>,
     more_sites: bool,
     phpmyadmin: bool,
     terminal: bool,
@@ -110,10 +110,16 @@ impl Model {
             })
             .collect();
         // In the order the Sites screen shows them.
-        let mut sites: Vec<(String, String)> = crate::site_views()
+        let mut sites: Vec<(String, String, bool)> = crate::site_views()
             .unwrap_or_default()
             .into_iter()
-            .map(|s| (s.name, s.domain))
+            .take(MAX_SITES + 1)
+            .map(|s| {
+                let running = crate::sitetools::find_site(&s.domain)
+                    .map(|(site, _)| engine.site_running(&site))
+                    .unwrap_or(false);
+                (s.name, s.domain, running)
+            })
             .collect();
         let more_sites = sites.len() > MAX_SITES;
         sites.truncate(MAX_SITES);
@@ -331,15 +337,27 @@ fn show(app: &AppHandle, model: Model) -> tauri::Result<Shown> {
     }
     services.append_items(&[&gap()?, &manage])?;
 
-    let sites = Submenu::with_id(app, "sites", "Open site", true)?;
-    for (name, domain) in &model.sites {
-        sites.append(&MenuItem::with_id(
+    let sites = Submenu::with_id(app, "sites", "Sites", true)?;
+    for (name, domain, running) in &model.sites {
+        let one = Submenu::with_id(
             app,
-            format!("site:{domain}"),
-            format!("{name}  ({domain})"),
+            format!("site-menu:{domain}"),
+            format!("{}{name}  ({domain})", if *running { "● " } else { "" }),
             true,
-            None::<&str>,
-        )?)?;
+        )?;
+        one.append_items(&[
+            &item(&format!("site:{domain}"), "Open in browser")?,
+            &item(&format!("site-folder:{domain}"), "Open folder")?,
+            &item(&format!("site-editor:{domain}"), "Open in code editor")?,
+            &item(&format!("site-tab:{domain}"), "Show in Stackyard")?,
+            &gap()?,
+            &if *running {
+                item(&format!("site-stop:{domain}"), "Stop this site")?
+            } else {
+                item(&format!("site-start:{domain}"), "Start this site")?
+            },
+        ])?;
+        sites.append(&one)?;
     }
     if model.sites.is_empty() {
         sites.append(&MenuItem::with_id(
@@ -512,6 +530,32 @@ fn on_menu(app: &AppHandle, id: &str) {
                 toggle(app, engine(), service.to_string());
             } else if let Some(domain) = id.strip_prefix("site:") {
                 open_site(app, domain.to_string());
+            } else if let Some(domain) = id.strip_prefix("site-folder:") {
+                if let Err(e) = crate::sitetools::open_site_folder(domain.to_string()) {
+                    tell(app, "Could not open the folder", &e);
+                }
+            } else if let Some(domain) = id.strip_prefix("site-editor:") {
+                let (app, domain) = (app.clone(), domain.to_string());
+                tauri::async_runtime::spawn(async move {
+                    if let Err(e) = crate::sitetools::open_site_in_editor(domain).await {
+                        tell(&app, "Could not open the code editor", &e);
+                    }
+                });
+            } else if let Some(domain) = id.strip_prefix("site-tab:") {
+                open_at(app, &format!("site:{domain}"));
+            } else if let Some((on, domain)) = id
+                .strip_prefix("site-start:")
+                .map(|d| (true, d))
+                .or_else(|| id.strip_prefix("site-stop:").map(|d| (false, d)))
+            {
+                let (app, domain) = (app.clone(), domain.to_string());
+                tauri::async_runtime::spawn(async move {
+                    if let Err(e) =
+                        crate::sitetools::set_site_running(app.clone(), domain.clone(), on).await
+                    {
+                        tell(&app, &format!("Could not change {domain}"), &e);
+                    }
+                });
             } else if let Some(screen) = id.strip_prefix("screen:") {
                 open_at(app, &format!("screen:{screen}"));
             }

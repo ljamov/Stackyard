@@ -32,7 +32,7 @@ import { useServices } from "../lib/useServices";
 import { useModules } from "../lib/modules";
 import { CATEGORY_ICON } from "../lib/templates";
 import { SCREENS, isTabScreen, useScreenOn, type TabScreen } from "../lib/screens";
-import { closeTab, moveTab, openTab, PANEL_HEIGHT, setLayout, showNewSite, showScreen, SIDE_BAR_WIDTH, useLayout, type TabId } from "../lib/layout";
+import { closeTab, moveTab, openTab, PANEL_HEIGHT, setLayout, showNewSite, showScreen, SIDE_BAR_WIDTH, siteTab, useLayout, type TabId } from "../lib/layout";
 import { useViewOptions } from "../lib/viewOptions";
 import { CommandsProvider, useWorkbenchCommands } from "../lib/commands";
 import { dispatchKeys, withKey } from "../lib/keybindings";
@@ -172,6 +172,7 @@ export function Workbench() {
           if (action === "new-site") showNewSite();
           const to = action.startsWith("screen:") ? action.slice("screen:".length) : null;
           if (isTabScreen(to)) showScreen(to);
+          if (action.startsWith("site:")) openTab(siteTab(action.slice("site:".length)));
         })
         .catch(() => {});
     take();

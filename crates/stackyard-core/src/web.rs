@@ -412,11 +412,24 @@ pub fn caddy_sites(sites: &[ServedSite]) -> String {
             ));
         } else {
             let scheme = if served.site.https { "" } else { "http://" };
+            let mut names = vec![served.domain(), served.localhost()];
+            names.extend(
+                served
+                    .site
+                    .settings
+                    .subdomains
+                    .iter()
+                    .map(|sub| format!("{sub}.{}", served.domain())),
+            );
+            let mut addresses: Vec<String> = names.iter().map(|n| format!("{scheme}{n}")).collect();
+            // Other devices on the network (a phone) reach it on its own port.
+            if let Some(port) = served.site.settings.lan_port {
+                addresses.push(format!("http://:{port}"));
+            }
             out.push_str(&format!(
-                "\n# {}\n{scheme}{}, {scheme}{} {{\n",
+                "\n# {}\n{} {{\n",
                 served.site.path.display(),
-                served.domain(),
-                served.localhost()
+                addresses.join(", ")
             ));
         }
         match &served.backend {
@@ -1392,6 +1405,19 @@ mod tests {
             "{text}"
         );
         assert!(text.contains("reverse_proxy localhost:5173"), "{text}");
+
+        // Other names under the address, and a port for phones on the network.
+        node.site.settings.subdomains = vec!["api".into()];
+        node.site.settings.lan_port = Some(8800);
+        let text = caddy_sites(std::slice::from_ref(&node));
+        assert!(
+            text.contains(
+                "http://app.stack, http://app.localhost, http://api.app.stack, http://:8800 {"
+            ),
+            "{text}"
+        );
+        node.site.settings.subdomains.clear();
+        node.site.settings.lan_port = None;
 
         // An app with no address: one with its own server is left to its
         // port, a PHP one is served only at its `.localhost` name.

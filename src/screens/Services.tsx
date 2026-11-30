@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { api, errorText, type Module, type Service } from "../lib/api";
 import { useModules } from "../lib/modules";
 import { useServices } from "../lib/useServices";
+import { useServiceUsage } from "../lib/useUsage";
 import { ServiceCard } from "../components/ServiceCard";
 import { BrandIcon } from "../components/BrandIcon";
 import { StartAllButtons } from "../components/StartAllButtons";
@@ -11,6 +12,7 @@ import { useBusy } from "../lib/tabLife";
 export function Services() {
   const t = useT();
   const hook = useServices();
+  const usage = useServiceUsage();
   const { modules, isOn } = useModules();
   const shown = hook.services.filter((s) => isOn(s.id));
   // Services switched off in Settings, so people can see what else there is.
@@ -33,7 +35,7 @@ export function Services() {
       <div className="grid">
         {shown.length === 0 && <p className="muted">{t("All services are switched off in Settings.")}</p>}
         {shown.map((s) => (
-          <ServiceCard key={s.id} service={s} hook={hook} onShowLog={setLogFor} />
+          <ServiceCard key={s.id} service={s} hook={hook} onShowLog={setLogFor} usage={usage[s.id]} />
         ))}
       </div>
 

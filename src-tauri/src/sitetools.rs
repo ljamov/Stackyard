@@ -838,3 +838,28 @@ pub async fn reset_wordpress(app: AppHandle, domain: String) -> CmdResult<String
     sites_changed(&app);
     Ok(file)
 }
+
+/// The web server runs and so does each process that runs only for the site.
+#[tauri::command]
+pub fn site_running(domain: String, engine: State<'_, Arc<Engine>>) -> CmdResult<bool> {
+    let (site, _) = find_site(&domain)?;
+    Ok(engine.site_running(&site))
+}
+
+/// Starts what one site needs, or stops what runs only for it.
+#[tauri::command]
+pub async fn set_site_running(app: AppHandle, domain: String, on: bool) -> CmdResult<bool> {
+    let engine = app.state::<Arc<Engine>>().inner().clone();
+    let running = blocking(move || {
+        let (site, _) = find_site(&domain)?;
+        if on {
+            engine.start_site(&domain).map_err(err)?;
+        } else {
+            engine.stop_site(&site).map_err(err)?;
+        }
+        Ok(engine.site_running(&site))
+    })
+    .await?;
+    crate::tray::changed(&app);
+    Ok(running)
+}
