@@ -61,7 +61,7 @@
   "Browse tables, run queries, back up and restore MySQL, MariaDB and PostgreSQL": "Прегледувај табели, извршувај прашалници, прави и враќај резервни копии за MySQL, MariaDB и PostgreSQL",
   "Browse…": "Пребарај…",
   "Cache and queues": "Кеш и редици",
-  "Cache and queues (macOS and Linux)": "Кеш и редици (macOS и Linux)",
+  "Cache and queues, for WordPress object cache and Laravel cache, sessions and queues": "Кеш и редици, за објектниот кеш на WordPress и кешот, сесиите и редиците на Laravel",
   "Caddy": "Caddy",
   "Can't be changed safely": "Не може безбедно да се промени",
   "Cancel": "Откажи",

@@ -263,7 +263,7 @@ pub fn resolve(http: &Http, platform: Platform) -> Result<(Release, &'static str
                 (_, Arch::Arm64) => "linuxarm64",
             };
             let sums_url = format!("{BTBN}/checksums.sha256");
-            let sums = http.get_text(&sums_url)?;
+            let sums = http.get_text_until(&sums_url, |l| newest_btbn(l, name).is_some())?;
             let (file_name, version) = newest_btbn(&sums, name).ok_or_else(|| Error::Download {
                 url: sums_url.clone(),
                 message: format!("no FFmpeg build for {platform}"),

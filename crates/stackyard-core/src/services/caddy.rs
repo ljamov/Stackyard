@@ -52,11 +52,13 @@ pub(super) fn resolve(http: &Http, def: &ServiceDef, platform: Platform) -> Resu
         url: asset.browser_download_url.clone(),
         message: format!("the release has no {sums_name}"),
     })?;
-    let checksum = find_checksum(&http.get_text(&sums.browser_download_url)?, &file_name)
-        .ok_or_else(|| Error::Download {
-            url: sums.browser_download_url.clone(),
-            message: format!("no checksum listed for {file_name}"),
-        })?;
+    let list = http.get_text_until(&sums.browser_download_url, |l| {
+        find_checksum(l, &file_name).is_some()
+    })?;
+    let checksum = find_checksum(&list, &file_name).ok_or_else(|| Error::Download {
+        url: sums.browser_download_url.clone(),
+        message: format!("no checksum listed for {file_name}"),
+    })?;
     Ok(Release {
         version,
         url: asset.browser_download_url.clone(),

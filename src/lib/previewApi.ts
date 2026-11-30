@@ -2,7 +2,7 @@
 // run in a plain browser (`npm run dev`, screenshots). The app never
 // loads this file.
 
-import type { AiApp, AiProgress, AiTool, Api, Blueprint, CleanupItem, CodeEditor, CodeEditors, CustomService, Database, DbBackup, DefenderExclusions, DefenderStatus, DoctorCheck, FfmpegProgress, FfmpegStatus, GitCommit, GitStatus, ImageFormat, ImageResult, ImagesProgress, InstallProgress, InterfaceFile, InterfaceFileName, McpStatus, McpTool, Module, PackProgress, PhoneLink, PhpMyAdminStatus, PhpSettings, PlannedFile, PreviewNotes, PreviewRequest, ProjectFileView, RemoteBackup, RemoteConnection, RemoteEntry, RemoteProgress, RuntimeFamily, RuntimeKind, RuntimeVersion, SchedulePreview, Service, ServiceProgress, ShareLink, ShareProgress, ShareStatus, Site, SiteBackup, SiteDb, SiteMoveProgress, SiteSettings, SiteSize, SiteVersion, SiteWorkers, SleepSettings, Starter, StarterProgress, StartupSettings, SystemStatus, Task, TaskInput, TaskRun, TerminalStatus, ThemeFiles, UpdateStatus, UploadIgnore, VideoFormat, VideoResult, VideosProgress, WebhookStatus, Worker, WorkerView, WorkspaceContents } from "./api";
+import type { AiApp, AiProgress, AiTool, Api, Blueprint, CleanupItem, CodeEditor, CodeEditors, CustomService, Database, DbBackup, DefenderExclusions, DefenderStatus, DoctorCheck, FfmpegProgress, FfmpegStatus, GitCommit, GitStatus, ImageFormat, ImageResult, ImagesProgress, InstallProgress, InterfaceFile, InterfaceFileName, McpStatus, McpTool, Module, PackProgress, PhoneLink, PhpMyAdminStatus, PhpSettings, PlannedFile, PreviewNotes, PreviewRequest, ProjectFileView, RemoteBackup, RemoteConnection, RemoteEntry, RemoteProgress, RuntimeFamily, RuntimeKind, RuntimeVersion, SchedulePreview, Service, ServiceProgress, ShareLink, ShareProgress, ShareStatus, Site, SiteBackup, SiteCache, SiteDb, SiteMoveProgress, SiteSettings, SiteSize, SiteVersion, SiteWorkers, SleepSettings, Starter, StarterProgress, StartupSettings, SystemStatus, Task, TaskInput, TaskRun, TerminalStatus, ThemeFiles, UpdateStatus, UploadIgnore, VideoFormat, VideoResult, VideosProgress, WebhookStatus, Worker, WorkerView, WorkspaceContents } from "./api";
 import { arrange, flatten, type SiteItem } from "./siteGroups";
 import { previewCheck, inWordPress } from "./previewHelpers";
 
@@ -17,6 +17,19 @@ const consoleSend = (id: number, data: string) => {
 };
 
 export function browserApi(): Api {
+  const cached = new Set<string>();
+  const cacheOf = (domain: string): SiteCache => {
+    const prefix = domain.replace(/[^a-z0-9]/gi, "_") + ":";
+    return {
+      kind: domain.startsWith("blog") || domain.startsWith("shop") ? "wordpress" : domain.startsWith("api") ? "laravel" : "other",
+      on: cached.has(domain),
+      prefix,
+      lines: ["REDIS_URL=redis://127.0.0.1:6379", "REDIS_HOST=127.0.0.1", "REDIS_PORT=6379", `REDIS_PREFIX=${prefix}`],
+      redis_installed: true,
+      redis_running: cached.size > 0,
+      port: 6379,
+    };
+  };
   const family = (kind: RuntimeKind, name: string, versions: string[], available: boolean): RuntimeFamily => ({
     kind,
     name,
@@ -161,7 +174,7 @@ export function browserApi(): Api {
     mod("mailpit", "Mailpit", "service", "Catches outgoing mail for testing", false, true),
     mod("meilisearch", "Meilisearch", "service", "Fast search engine for apps, with a search preview page", false, true),
     mod("postgres", "PostgreSQL", "service", "PostgreSQL database server", false, true),
-    mod("redis", "Redis", "service", "Cache and queues (macOS and Linux)", false, true),
+    mod("redis", "Redis", "service", "Cache and queues, for WordPress object cache and Laravel cache, sessions and queues", false, true),
     mod("mongodb", "MongoDB", "service", "Document database (MongoDB Community Server, downloaded from mongodb.com)", false, true),
     mod("seaweedfs", "SeaweedFS", "service", "S3-compatible storage for uploads and buckets, like MinIO or AWS S3", false, true),
     mod("nats", "NATS", "service", "Message queue with JetStream, for jobs and events between apps", false, true),
@@ -903,6 +916,12 @@ const savedFiles = new Set<string>(["blog.stack"]);
       if (on) phones.add(domain);
       else phones.delete(domain);
       return phoneOf(domain);
+    },
+    siteCache: async (domain) => cacheOf(domain),
+    setSiteCache: async (domain, on) => {
+      if (on) cached.add(domain);
+      else cached.delete(domain);
+      return cacheOf(domain);
     },
     serviceUsage: async () =>
       services

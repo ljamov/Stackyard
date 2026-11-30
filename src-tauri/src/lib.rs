@@ -51,6 +51,7 @@ mod phone;
 mod phpsettings;
 mod projectfile;
 mod remote;
+mod sitecache;
 mod sitecheck;
 mod sitepics;
 mod sitetools;
@@ -2772,6 +2773,8 @@ pub fn run() {
             sitecheck::site_check,
             sitecheck::site_export_static,
             agents::agents_write,
+            sitecache::site_cache,
+            sitecache::site_cache_set,
             agents::preview_notes,
             agents::preview_notes_save,
             sleep::set_sleep_settings,
