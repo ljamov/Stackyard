@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api, errorText, type Site, type SiteDb } from "../lib/api";
 import { useT } from "../lib/i18n";
 import "./site-views.css";
-import { useBusy, useShown } from "../lib/tabLife";
+import { useBusy, useActive } from "../lib/tabLife";
 
 /**
  * The database a site uses and whether its server runs, checked again every
@@ -17,7 +17,7 @@ export function useSiteDatabase(domain: string, every = 4000) {
   const reload = useCallback(() => {
     api.siteDatabase(domain).then(setDb).catch(() => {});
   }, [domain]);
-  const shown = useShown();
+  const shown = useActive();
   useEffect(() => {
     if (!shown) return;
     reload();

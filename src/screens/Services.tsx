@@ -131,7 +131,7 @@ export function ServiceLog({ id, name, onClose }: { id: string; name: string; on
         .then((l) => live && (setLines(l), setError(null)))
         .catch((e) => live && setError(errorText(e)));
     load();
-    const timer = setInterval(load, 2000);
+    const timer = setInterval(() => document.hidden || load(), 2000);
     return () => {
       live = false;
       clearInterval(timer);

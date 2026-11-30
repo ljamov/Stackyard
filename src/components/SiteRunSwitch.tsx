@@ -1,13 +1,13 @@
 import { useEffect, useState } from "react";
 import { api, errorText, type Site } from "../lib/api";
 import { useT } from "../lib/i18n";
-import { useShown } from "../lib/tabLife";
+import { useActive } from "../lib/tabLife";
 import { Icon } from "./Icon";
 
 /** One Start/Stop for a site: its database, the web server and its own processes. */
 export function SiteRunSwitch({ site, onError }: { site: Site; onError: (message: string | null) => void }) {
   const t = useT();
-  const shown = useShown();
+  const shown = useActive();
   const [running, setRunning] = useState<boolean | null>(null);
   const [busy, setBusy] = useState(false);
   useEffect(() => {

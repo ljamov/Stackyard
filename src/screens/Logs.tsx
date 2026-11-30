@@ -36,7 +36,7 @@ export function Logs({ inPanel = false }: { inPanel?: boolean }) {
   useEffect(() => {
     const load = () => api.listLogs().then(setFiles).catch(() => {});
     load();
-    const timer = setInterval(load, 5000);
+    const timer = setInterval(() => document.hidden || load(), 5000);
     return () => clearInterval(timer);
   }, [fresh]);
 
@@ -95,7 +95,8 @@ export function Logs({ inPanel = false }: { inPanel?: boolean }) {
     };
     read();
     const timer = setInterval(() => {
-      if (!paused) read();
+      // Nothing is read while the window is minimized or in the tray.
+      if (!paused && !document.hidden) read();
     }, 1000);
     return () => {
       stopped = true;

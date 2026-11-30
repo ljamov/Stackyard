@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, errorText, type Service, type ServiceProgress } from "./api";
-import { useBusy, useShown } from "./tabLife";
+import { useBusy, useActive } from "./tabLife";
 
 /**
  * Services with their live state. Refreshes every few seconds so a crash or
@@ -18,7 +18,7 @@ export function useServices() {
   }, []);
 
   // Behind another tab it rests, and catches up when shown again.
-  const shown = useShown();
+  const shown = useActive();
   useEffect(() => {
     if (!shown) return;
     reload();

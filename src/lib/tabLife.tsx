@@ -4,7 +4,7 @@
 // whether it is shown, marks a tab busy while something runs in it, and keeps
 // which inner tab was picked last.
 
-import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
 import type { TabId } from "./layout";
 
 /** The tab a screen is in and whether it is the shown one; no tab counts as shown. */
@@ -13,6 +13,21 @@ export const TabContext = createContext<{ tab: TabId | null; shown: boolean }>({
 /** True while this screen's tab is the shown one, so timers can rest behind other tabs. */
 export function useShown() {
   return useContext(TabContext).shown;
+}
+
+const onVisibility = (changed: () => void) => {
+  document.addEventListener("visibilitychange", changed);
+  return () => document.removeEventListener("visibilitychange", changed);
+};
+
+/**
+ * Shown, and the window is not minimized or hidden in the tray: for timers
+ * that read something every few seconds, so a window left in the
+ * background does no work.
+ */
+export function useActive() {
+  const visible = useSyncExternalStore(onVisibility, () => !document.hidden);
+  return useShown() && visible;
 }
 
 const busy = new Map<TabId, number>();

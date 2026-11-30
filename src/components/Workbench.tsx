@@ -1,24 +1,14 @@
-import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useRef, useState, type ComponentType, type PointerEvent, type ReactNode } from "react";
 import { Sidebar } from "./Sidebar";
 import { Icon } from "./Icon";
 import { Sash } from "./Sash";
 import { StatusBar } from "./StatusBar";
 import { UpdateNotice } from "./UpdateNotice";
 import { Dashboard } from "../screens/Dashboard";
-import { Webhooks } from "../screens/Webhooks";
 import { Sites } from "../screens/Sites";
-import { Runtimes } from "../screens/Runtimes";
 import { Services } from "../screens/Services";
-import { Settings } from "../screens/Settings";
-import { McpServer } from "../screens/McpServer";
-import { Databases } from "../screens/Databases";
 import { Logs } from "../screens/Logs";
-import { Scheduler } from "../screens/Scheduler";
-import { Images } from "../screens/Images";
 import { ImportBackup } from "../screens/ImportBackup";
-import { Videos } from "../screens/Videos";
-import { AiTools } from "../screens/AiTools";
-import { KeyboardShortcuts } from "../screens/KeyboardShortcuts";
 import { ServicePage } from "../screens/ServicePage";
 import { SitePage } from "../screens/SitePage";
 import { BrandIcon } from "./BrandIcon";
@@ -55,6 +45,24 @@ function tabContext(tab: TabId, shown: boolean) {
   if (!value) contexts.set(key, (value = { tab, shown }));
   return value;
 }
+
+/**
+ * Screens opened now and then load when first opened, so the window's
+ * start parses less script.
+ */
+function later<K extends string>(load: () => Promise<Record<K, ComponentType>>, name: K) {
+  return lazy(() => load().then((m) => ({ default: m[name] })));
+}
+const Webhooks = later(() => import("../screens/Webhooks"), "Webhooks");
+const Runtimes = later(() => import("../screens/Runtimes"), "Runtimes");
+const Settings = later(() => import("../screens/Settings"), "Settings");
+const McpServer = later(() => import("../screens/McpServer"), "McpServer");
+const Databases = later(() => import("../screens/Databases"), "Databases");
+const Scheduler = later(() => import("../screens/Scheduler"), "Scheduler");
+const Images = later(() => import("../screens/Images"), "Images");
+const Videos = later(() => import("../screens/Videos"), "Videos");
+const AiTools = later(() => import("../screens/AiTools"), "AiTools");
+const KeyboardShortcuts = later(() => import("../screens/KeyboardShortcuts"), "KeyboardShortcuts");
 
 const tabId = (s: TabId) => `tab-${s.replace(/\W+/g, "-")}`;
 
@@ -466,7 +474,11 @@ export function Workbench() {
                     {s === active && <UpdateNotice />}
                     <TabContext.Provider value={tabContext(s, s === active)}>
                       <Crashed where={`screen ${s}`}>
-                        {s === "terminal" ? <TerminalPane sites={sites.data} place="tab" /> : screen(s)}
+                        {s === "terminal" ? (
+                          <TerminalPane sites={sites.data} place="tab" />
+                        ) : (
+                          <Suspense fallback={null}>{screen(s)}</Suspense>
+                        )}
                       </Crashed>
                     </TabContext.Provider>
                   </main>
