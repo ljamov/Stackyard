@@ -8,6 +8,9 @@ const NAMES: Record<SiteVersion["kind"], string> = {
   python: "Python",
   go: "Go",
   java: "Java",
+  bun: "Bun",
+  deno: "Deno",
+  dotnet: ".NET",
 };
 
 /** Where the version comes from, in a few words. */

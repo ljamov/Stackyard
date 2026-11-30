@@ -10,6 +10,9 @@
 //! - Go: `go run .` (or `./cmd/<name>`), with the port in `PORT`
 //! - Spring Boot, Quarkus, Micronaut: the project's Maven or Gradle wrapper,
 //!   with the port in the variable each framework reads
+//! - ASP.NET Core: `dotnet watch run --urls http://127.0.0.1:<port>`
+//! - Deno: its `dev` or `start` task, else `deno run -A --watch main.ts`
+//! - Bun (a project with `bun.lock`): `bun run dev` (or `start`)
 //!
 //! A project's own `.venv` (or `venv`) is used for Python when it has one,
 //! so the packages installed there are found.
@@ -41,6 +44,101 @@ pub fn detect(project: &Path) -> Option<App> {
     python(project)
         .or_else(|| go(project))
         .or_else(|| java(project))
+        .or_else(|| dotnet(project))
+        .or_else(|| deno(project))
+        .or_else(|| bun(project))
+}
+
+/// An ASP.NET Core project: a `.csproj` with the web SDK.
+fn dotnet(project: &Path) -> Option<App> {
+    csproj(project)?;
+    Some(App {
+        kind: RuntimeKind::Dotnet,
+        framework: "ASP.NET Core",
+        port: APP_PORT,
+    })
+}
+
+/// The project file of an ASP.NET Core app in `project`.
+fn csproj(project: &Path) -> Option<PathBuf> {
+    let mut found: Vec<PathBuf> = std::fs::read_dir(project)
+        .ok()?
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.extension().is_some_and(|e| e == "csproj"))
+        .filter(|p| std::fs::read_to_string(p).is_ok_and(|t| t.contains("Microsoft.NET.Sdk.Web")))
+        .collect();
+    found.sort();
+    found.into_iter().next()
+}
+
+/// A Deno project: `deno.json` or `deno.jsonc`.
+fn deno(project: &Path) -> Option<App> {
+    let text = read(project, &["deno.json", "deno.jsonc"]);
+    if text.is_empty() {
+        return None;
+    }
+    deno_command(project)?;
+    let framework = if text.contains("$fresh") || text.contains("fresh") {
+        "Fresh"
+    } else if text.contains("hono") {
+        "Hono"
+    } else {
+        "Deno"
+    };
+    Some(App {
+        kind: RuntimeKind::Deno,
+        framework,
+        port: 8000,
+    })
+}
+
+/// What runs a Deno app: its `dev` or `start` task, else its main file.
+fn deno_command(project: &Path) -> Option<Vec<String>> {
+    let text = read(project, &["deno.json", "deno.jsonc"]);
+    for task in ["dev", "start"] {
+        if text.contains(&format!("\"{task}\"")) {
+            return Some(vec!["task".into(), task.into()]);
+        }
+    }
+    ["main.ts", "main.js", "server.ts", "mod.ts"]
+        .iter()
+        .find(|f| project.join(f).is_file())
+        .map(|f| vec!["run".into(), "-A".into(), "--watch".into(), (*f).into()])
+}
+
+/// A Bun project: `bun.lock` or `bun.lockb` beside a package.json with a
+/// `dev` or `start` script.
+fn bun(project: &Path) -> Option<App> {
+    if !["bun.lock", "bun.lockb", "bunfig.toml"]
+        .iter()
+        .any(|f| project.join(f).is_file())
+    {
+        return None;
+    }
+    bun_script(project)?;
+    let text = read(project, &["package.json"]);
+    let framework = if text.contains("\"elysia\"") {
+        "Elysia"
+    } else if text.contains("\"hono\"") {
+        "Hono"
+    } else {
+        "Bun"
+    };
+    Some(App {
+        kind: RuntimeKind::Bun,
+        framework,
+        port: 3000,
+    })
+}
+
+fn bun_script(project: &Path) -> Option<&'static str> {
+    let text = std::fs::read_to_string(project.join("package.json")).ok()?;
+    let json: serde_json::Value = serde_json::from_str(&text).ok()?;
+    let scripts = json.get("scripts")?;
+    ["dev", "start"]
+        .into_iter()
+        .find(|s| scripts.get(s).is_some())
 }
 
 fn read(project: &Path, files: &[&str]) -> String {
@@ -233,6 +331,33 @@ pub fn server(context: &Context, project: &Path, kind: RuntimeKind, port: u16) -
             launch.args = words(&[task]);
             launch
         }
+        RuntimeKind::Bun => {
+            let script =
+                bun_script(project).ok_or_else(|| no_server(project, "dev or start script"))?;
+            context.launch(Tool::Bun, project, words(&["run", script]))?
+        }
+        RuntimeKind::Deno => {
+            let args = deno_command(project).ok_or_else(|| no_server(project, "Deno"))?;
+            let args: Vec<&str> = args.iter().map(String::as_str).collect();
+            context.launch(Tool::Deno, project, words(&args))?
+        }
+        RuntimeKind::Dotnet => {
+            let file = csproj(project).ok_or_else(|| no_server(project, "ASP.NET Core"))?;
+            let mut launch = context.launch(Tool::Dotnet, project, Vec::new())?;
+            launch.args = vec![
+                "watch".into(),
+                "run".into(),
+                "--project".into(),
+                file.into_os_string(),
+                "--urls".into(),
+                format!("http://127.0.0.1:{port}").into(),
+            ];
+            launch.env.push((
+                "ASPNETCORE_URLS".into(),
+                format!("http://127.0.0.1:{port}").into(),
+            ));
+            launch
+        }
         RuntimeKind::Php | RuntimeKind::Node => {
             return Err(Error::Shell(format!(
                 "{} sites are not run by apps::server",
@@ -378,6 +503,80 @@ mod tests {
     }
 
     /// A context where `kind` `version` is installed (an empty program).
+    #[test]
+    fn finds_and_runs_bun_deno_and_dotnet_apps() {
+        let root = crate::testutil::tempdir();
+        let bun_app = root.join("bun");
+        std::fs::create_dir_all(&bun_app).unwrap();
+        std::fs::write(bun_app.join("bun.lock"), "").unwrap();
+        std::fs::write(
+            bun_app.join("package.json"),
+            r#"{"scripts":{"dev":"bun --watch src/index.ts"},"dependencies":{"hono":"4"}}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            detect(&bun_app).map(|a| (a.kind, a.framework)),
+            Some((RuntimeKind::Bun, "Hono"))
+        );
+        let launch = server(
+            &context_with(RuntimeKind::Bun, "1"),
+            &bun_app,
+            RuntimeKind::Bun,
+            8101,
+        )
+        .unwrap();
+        assert_eq!(launch.args, vec![OsString::from("run"), "dev".into()]);
+        assert!(launch.env.iter().any(|(k, v)| k == "PORT" && v == "8101"));
+
+        let deno_app = root.join("deno");
+        std::fs::create_dir_all(&deno_app).unwrap();
+        std::fs::write(
+            deno_app.join("deno.json"),
+            r#"{"tasks":{"start":"deno run -A main.ts"}}"#,
+        )
+        .unwrap();
+        assert_eq!(detect(&deno_app).map(|a| a.kind), Some(RuntimeKind::Deno));
+        let launch = server(
+            &context_with(RuntimeKind::Deno, "2"),
+            &deno_app,
+            RuntimeKind::Deno,
+            8102,
+        )
+        .unwrap();
+        assert_eq!(launch.args, vec![OsString::from("task"), "start".into()]);
+
+        let web = root.join("web");
+        std::fs::create_dir_all(&web).unwrap();
+        std::fs::write(
+            web.join("Web.csproj"),
+            r#"<Project Sdk="Microsoft.NET.Sdk.Web"></Project>"#,
+        )
+        .unwrap();
+        assert_eq!(detect(&web).map(|a| a.framework), Some("ASP.NET Core"));
+        let launch = server(
+            &context_with(RuntimeKind::Dotnet, "9"),
+            &web,
+            RuntimeKind::Dotnet,
+            8103,
+        )
+        .unwrap();
+        assert_eq!(launch.args[0], OsString::from("watch"));
+        assert!(launch
+            .args
+            .contains(&OsString::from("http://127.0.0.1:8103")));
+        assert!(launch.env.iter().any(|(k, _)| k == "DOTNET_ROOT"));
+
+        // A plain library project is not an app.
+        let lib = root.join("lib");
+        std::fs::create_dir_all(&lib).unwrap();
+        std::fs::write(
+            lib.join("Lib.csproj"),
+            r#"<Project Sdk="Microsoft.NET.Sdk"></Project>"#,
+        )
+        .unwrap();
+        assert!(detect(&lib).is_none());
+    }
+
     fn context_with(kind: RuntimeKind, version: &str) -> Context {
         let home = crate::testutil::tempdir();
         let os = crate::platform::Platform::current().os;

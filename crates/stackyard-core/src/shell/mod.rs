@@ -53,10 +53,14 @@ pub enum Tool {
     Java,
     Javac,
     Jar,
+    Bun,
+    Bunx,
+    Deno,
+    Dotnet,
 }
 
 impl Tool {
-    pub const ALL: [Tool; 19] = [
+    pub const ALL: [Tool; 23] = [
         Tool::Php,
         Tool::Composer,
         Tool::Node,
@@ -76,6 +80,10 @@ impl Tool {
         Tool::Java,
         Tool::Javac,
         Tool::Jar,
+        Tool::Bun,
+        Tool::Bunx,
+        Tool::Deno,
+        Tool::Dotnet,
     ];
 
     pub fn name(self) -> &'static str {
@@ -99,6 +107,10 @@ impl Tool {
             Tool::Java => "java",
             Tool::Javac => "javac",
             Tool::Jar => "jar",
+            Tool::Bun => "bun",
+            Tool::Bunx => "bunx",
+            Tool::Deno => "deno",
+            Tool::Dotnet => "dotnet",
         }
     }
 
@@ -117,6 +129,9 @@ impl Tool {
             Tool::Python | Tool::Python3 | Tool::Pip | Tool::Pip3 => Some(RuntimeKind::Python),
             Tool::Go | Tool::Gofmt => Some(RuntimeKind::Go),
             Tool::Java | Tool::Javac | Tool::Jar => Some(RuntimeKind::Java),
+            Tool::Bun | Tool::Bunx => Some(RuntimeKind::Bun),
+            Tool::Deno => Some(RuntimeKind::Deno),
+            Tool::Dotnet => Some(RuntimeKind::Dotnet),
             Tool::Mysql | Tool::Mysqldump | Tool::Psql | Tool::PgDump | Tool::RedisCli => None,
         }
     }
@@ -415,7 +430,12 @@ impl Context {
         // run that one, so putting the shims on PATH never hides it.
         let falls_through = matches!(
             kind,
-            RuntimeKind::Python | RuntimeKind::Go | RuntimeKind::Java
+            RuntimeKind::Python
+                | RuntimeKind::Go
+                | RuntimeKind::Java
+                | RuntimeKind::Bun
+                | RuntimeKind::Deno
+                | RuntimeKind::Dotnet
         );
         let has_own = self.settings.module_enabled(kind.id())
             && catalog::runtime(kind)
@@ -458,6 +478,7 @@ impl Context {
                 program = bin.join(format!("{}{exe}", tool.name()));
             }
             Tool::Pip | Tool::Pip3 => full.extend(["-m".into(), "pip".into()]),
+            Tool::Bunx => full.push("x".into()),
             Tool::Composer => full.push(composer_phar(&self.home).into_os_string()),
             Tool::Npm | Tool::Npx => {
                 let modules = match self.os {
@@ -483,6 +504,14 @@ impl Context {
         }
         if kind == RuntimeKind::Node {
             env.extend(npm_prefix_env(&self.home));
+        }
+        if kind == RuntimeKind::Dotnet {
+            env.push((
+                "DOTNET_ROOT".to_string(),
+                installed.path.clone().into_os_string(),
+            ));
+            env.push(("DOTNET_CLI_TELEMETRY_OPTOUT".to_string(), "1".into()));
+            env.push(("DOTNET_NOLOGO".to_string(), "1".into()));
         }
         if kind == RuntimeKind::Java {
             env.push((

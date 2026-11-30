@@ -19,8 +19,8 @@ import { RemoveDialog } from "../components/RemoveDialog";
 import { CATEGORY_ICON, templatesFor } from "../lib/templates";
 import { useBusy, useShown } from "../lib/tabLife";
 
-const SITE_LABELS: Record<RuntimeFamily["kind"], string> = { php: "PHP", node: "Node", python: "Python", go: "Go", java: "Java" };
-const VERSION_NAMES: Record<RuntimeFamily["kind"], string> = { php: "PHP", node: "Node.js", python: "Python", go: "Go", java: "Java" };
+const SITE_LABELS: Record<RuntimeFamily["kind"], string> = { php: "PHP", node: "Node", python: "Python", go: "Go", java: "Java", bun: "Bun", deno: "Deno", dotnet: ".NET" };
+const VERSION_NAMES: Record<RuntimeFamily["kind"], string> = { php: "PHP", node: "Node.js", python: "Python", go: "Go", java: "Java", bun: "Bun", deno: "Deno", dotnet: ".NET" };
 
 /** Choices for the runtime picker, e.g. "PHP 8.4"; installed versions say so. */
 function runtimeOptions(families: RuntimeFamily[], isOn: (id: string) => boolean) {
