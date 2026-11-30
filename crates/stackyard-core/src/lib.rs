@@ -1,6 +1,7 @@
 //! Core logic shared by the Stackyard desktop app, the `stackyard` CLI and
 //! the MCP server. Nothing in here knows about windows or terminals.
 
+pub mod agents;
 pub mod ai;
 pub mod apps;
 pub mod archive;
@@ -45,6 +46,7 @@ pub mod settings;
 pub mod setup;
 pub mod share;
 pub mod shell;
+pub mod sitecheck;
 pub mod sitecopy;
 pub mod sitedb;
 pub mod siteorder;
@@ -59,6 +61,7 @@ pub mod thumbnails;
 pub mod usage;
 pub mod videos;
 pub mod wake;
+pub mod watch;
 pub mod web;
 pub mod webhooks;
 pub mod wordpress;

@@ -62,6 +62,7 @@ pub const DEFAULTS: &[&str] = &[
     "CLAUDE.local.md",
     "AGENTS.md",
     "GEMINI.md",
+    ".stackyard-requests.md",
     // Editors
     ".vscode",
     ".idea",

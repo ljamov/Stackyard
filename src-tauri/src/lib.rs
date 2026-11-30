@@ -35,6 +35,7 @@ use stackyard_core::{
 };
 use tauri::{AppHandle, Emitter, Manager, RunEvent, State};
 
+mod agents;
 mod ai;
 mod aiapps;
 mod applog;
@@ -50,6 +51,7 @@ mod phone;
 mod phpsettings;
 mod projectfile;
 mod remote;
+mod sitecheck;
 mod sitepics;
 mod sitetools;
 mod sleep;
@@ -2755,6 +2757,12 @@ pub fn run() {
             customsvc::custom_service_action,
             customsvc::custom_service_log,
             customsvc::open_custom_services_folder,
+            sitecheck::preview_watch,
+            sitecheck::site_check,
+            sitecheck::site_export_static,
+            agents::agents_write,
+            agents::preview_notes,
+            agents::preview_notes_save,
             sleep::set_sleep_settings,
             add_defender_exclusions,
             terminal_status,
@@ -2902,6 +2910,7 @@ pub fn run() {
         // Never leave services running after Stackyard quits.
         RunEvent::Exit => {
             webhooks::shutdown();
+            sitecheck::shutdown();
             applog::info("quitting");
             wordpress::set_quitting(true);
             handle.state::<Control>().0.lock().unwrap().take();
