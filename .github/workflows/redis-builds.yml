@@ -211,6 +211,9 @@ jobs:
 
       - name: Build
         run: |
+          # hiredis treats warnings as errors, and MSYS2's ctype macros warn
+          # where glibc's don't; the warnings stay, they just don't stop it.
+          sed -i 's/-Werror //' "redis-$VERSION/deps/hiredis/Makefile"
           # The same choices as the other platforms: no TLS, src/ only.
           make -C "redis-$VERSION/src" -j"$(nproc)" BUILD_TLS=no
 
