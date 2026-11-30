@@ -603,6 +603,7 @@ pub async fn share_start(
             },
             provider: options.provider,
             port,
+            log: None,
         };
         share::set_guard(&home, &domain, guard.clone()).map_err(err)?;
         // The web server picks up the password and the SSH port.
@@ -992,6 +993,37 @@ pub async fn htaccess_report(domain: String) -> CmdResult<stackyard_core::htacce
             .find(|s| s.domain() == domain)
             .ok_or_else(|| format!("no site named {domain}"))?;
         Ok(stackyard_core::htaccess::convert_site(&served.root))
+    })
+    .await
+}
+
+/// What came in through a site's public link, newest first.
+#[tauri::command]
+pub async fn share_visits(domain: String) -> CmdResult<Vec<stackyard_core::sharelog::Visit>> {
+    blocking(move || {
+        Ok(stackyard_core::sharelog::visits(
+            &paths::home(),
+            &domain,
+            200,
+        ))
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn share_visits_clear(domain: String) -> CmdResult<()> {
+    blocking(move || stackyard_core::sharelog::clear(&paths::home(), &domain).map_err(err)).await
+}
+
+/// Sends a visit through the link again to the site, from this computer.
+#[tauri::command]
+pub async fn share_visit_replay(
+    domain: String,
+    id: String,
+) -> CmdResult<stackyard_core::webhooks::Reply> {
+    let (site, _) = find_site(&domain)?;
+    blocking(move || {
+        stackyard_core::sharelog::replay(&paths::home(), &domain, &site.url(), &id).map_err(err)
     })
     .await
 }

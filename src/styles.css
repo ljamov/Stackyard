@@ -893,6 +893,10 @@ button.tree-name { cursor: pointer; }
 }
 .terminal-to-bottom svg { width: 13px; height: 13px; }
 .terminal-to-bottom:hover { background: var(--surface-2); }
+.share-visit-row { display: grid; grid-template-columns: auto 4.5em 1fr auto auto auto; gap: 12px; align-items: center; width: 100%; padding: 5px 8px; border: 0; border-radius: 4px; background: none; color: var(--text); font: inherit; font-size: 12px; text-align: left; cursor: pointer; }
+.share-visit-row:hover, .share-visit-row[aria-expanded="true"] { background: var(--surface-2); }
+.share-visit-uri { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.share-visit-detail { padding: 6px 8px 10px; }
 .terminal-elsewhere { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 16px; text-align: center; }
 .terminal-elsewhere .row { display: flex; gap: 8px; }
 /* A terminal popped out into a window of its own (components/TerminalWindow.tsx). */

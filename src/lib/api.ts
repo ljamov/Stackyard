@@ -146,6 +146,18 @@ export type WorkspaceSummary = { added: string[]; skipped: [string, string][]; n
 /** Which site a workspace export or import is on, and what it is doing. */
 export type WorkspaceProgress = { site: string; index: number; total: number } & Partial<PackProgress>;
 export type WebhookReply = { status: number; body: string; error: string | null };
+/** A visit through a site's public link (see stackyard-core sharelog.rs). */
+export type ShareVisit = {
+  id: string;
+  time: number;
+  method: string;
+  uri: string;
+  status: number;
+  duration_ms: number;
+  size: number;
+  ip: string;
+  headers: Record<string, string>;
+};
 export type Webhook = {
   id: number;
   at: number;
@@ -1335,6 +1347,9 @@ export interface Api {
   shareStart(domain: string, options?: ShareOptions): Promise<ShareLink>;
   onShareProgress(handler: (p: ShareProgress) => void): Promise<() => void>;
   shareStop(domain: string): Promise<ShareStatus>;
+  shareVisits(domain: string): Promise<ShareVisit[]>;
+  shareVisitsClear(domain: string): Promise<void>;
+  shareVisitReplay(domain: string, id: string): Promise<WebhookReply>;
   openShareLink(domain: string): Promise<void>;
   gitStatus(site: string): Promise<GitStatus>;
   gitHistory(site: string, limit: number): Promise<GitHistory>;
@@ -1670,6 +1685,9 @@ const tauriApi: Api = {
   shareInstall: () => invoke("share_install"),
   shareUninstall: () => invoke("share_uninstall"),
   shareStart: (domain, options) => invoke("share_start", { domain, options }),
+  shareVisits: (domain) => invoke("share_visits", { domain }),
+  shareVisitsClear: (domain) => invoke("share_visits_clear", { domain }),
+  shareVisitReplay: (domain, id) => invoke("share_visit_replay", { domain, id }),
   onShareProgress: (handler) => listen<ShareProgress>("share-progress", (e) => handler(e.payload)),
   shareStop: (domain) => invoke("share_stop", { domain }),
   openShareLink: (domain) => invoke("open_share_link", { domain }),

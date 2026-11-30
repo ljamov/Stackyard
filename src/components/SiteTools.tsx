@@ -26,6 +26,7 @@ import { rovingGroup, rovingKeys } from "../lib/focus";
 import { WordPressTools } from "./wordpress/WordPressTools";
 import { WpPackageTab } from "./WpPackage";
 import { WorkersTab } from "./SiteWorkers";
+import { ShareVisits } from "./ShareVisits";
 import { ProjectFileCard } from "./ProjectFile";
 import { ChangeAddress, SiteCopies } from "./SiteCopies";
 import { PhoneCard } from "./PhoneCard";
@@ -1077,6 +1078,7 @@ function ShareTab({ site }: { site: Site }) {
           <span className="mono">{site.domain}</span>; those links only work on this computer.
         </p>
       )}
+      {link?.url && <ShareVisits domain={site.domain} />}
       {error && (
         <p className="error small" role="alert">
           {error}
