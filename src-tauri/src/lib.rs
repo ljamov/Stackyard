@@ -2717,6 +2717,7 @@ pub fn run() {
             phpsettings::add_xdebug,
             doctor::doctor_check,
             doctor::doctor_fix,
+            doctor::debug_bundle,
             sleep::sleep_settings,
             workers::site_workers,
             sitetools::htaccess_report,

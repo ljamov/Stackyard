@@ -27,6 +27,10 @@ export function Logs({ inPanel = false }: { inPanel?: boolean }) {
   const [confirmingOne, setConfirmingOne] = useState<string | null>(null);
   // Bumped after clearing, so the open log is read again from the start.
   const [fresh, setFresh] = useState(0);
+  // Runs of lines that differ only in numbers, times and ids show as one.
+  const [fold, setFold] = useState(true);
+  const [opened, setOpened] = useState<Set<string>>(new Set());
+  const [bundle, setBundle] = useState<{ busy: boolean; said?: string }>({ busy: false });
   const view = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -103,6 +107,17 @@ export function Logs({ inPanel = false }: { inPanel?: boolean }) {
   const live = matcher && !("error" in matcher) ? matcher : null;
   const shown = live && onlyMatches ? lines.filter((l) => live.test(l)) : lines;
   const matches = live ? lines.filter((l) => live.test(l)).length : null;
+  const groups = useMemo(() => (fold ? folded(shown) : shown.map((line) => ({ line, all: [line] }))), [fold, shown]);
+
+  async function makeBundle() {
+    setBundle({ busy: true });
+    try {
+      const path = await api.debugBundle();
+      setBundle({ busy: false, said: t("Saved {path}. Passwords and keys are blanked out; attach it to your bug report.", { path }) });
+    } catch (e) {
+      setBundle({ busy: false, said: errorText(e) });
+    }
+  }
 
   useLayoutEffect(() => {
     if (follow && view.current) view.current.scrollTop = view.current.scrollHeight;
@@ -128,6 +143,15 @@ export function Logs({ inPanel = false }: { inPanel?: boolean }) {
             </p>
           </div>
         )}
+        <button
+          type="button"
+          className="btn small"
+          disabled={bundle.busy}
+          title={t("A zip with the problem check, service states, settings and the end of every log, for a bug report")}
+          onClick={() => void makeBundle()}
+        >
+          {bundle.busy ? t("Making…") : t("Debug bundle")}
+        </button>
         {files.length > 0 &&
           (confirming ? (
             <div className="row centered">
@@ -146,6 +170,7 @@ export function Logs({ inPanel = false }: { inPanel?: boolean }) {
           ))}
       </header>
 
+      {bundle.said && <p className="small muted">{bundle.said}</p>}
       {files.length === 0 ? (
         <section className="card empty">
           <p>No logs yet. They appear here once a service has run.</p>
@@ -190,6 +215,10 @@ export function Logs({ inPanel = false }: { inPanel?: boolean }) {
               <label className="check">
                 <input type="checkbox" checked={onlyMatches} onChange={(e) => setOnlyMatches(e.target.checked)} />
                 Only matching lines
+              </label>
+              <label className="check">
+                <input type="checkbox" checked={fold} onChange={(e) => setFold(e.target.checked)} />
+                {t("Fold similar lines")}
               </label>
             </div>
 
@@ -250,11 +279,40 @@ export function Logs({ inPanel = false }: { inPanel?: boolean }) {
               {shown.length === 0 ? (
                 <span className="muted">{lines.length === 0 ? "This log is empty." : "No lines match."}</span>
               ) : (
-                shown.map((line, i) => (
-                  <div key={i} className={`log-line ${level(line)}`}>
-                    {live ? live.mark(line) : line}
-                  </div>
-                ))
+                groups.map((g, i) => {
+                  const key = `${i}:${g.all[0]}`;
+                  const open = g.all.length > 1 && opened.has(key);
+                  const toggle = (
+                    <button
+                      type="button"
+                      className="log-fold"
+                      aria-expanded={open}
+                      onClick={() =>
+                        setOpened((o) => {
+                          const next = new Set(o);
+                          if (open) next.delete(key);
+                          else next.add(key);
+                          return next;
+                        })
+                      }
+                    >
+                      {open ? t("fold") : t("×{n} similar", { n: g.all.length })}
+                    </button>
+                  );
+                  return open ? (
+                    g.all.map((line, j) => (
+                      <div key={`${key}-${j}`} className={`log-line ${level(line)}`}>
+                        {live ? live.mark(line) : line}
+                        {j === 0 && toggle}
+                      </div>
+                    ))
+                  ) : (
+                    <div key={key} className={`log-line ${level(g.line)}`}>
+                      {live ? live.mark(g.line) : g.line}
+                      {g.all.length > 1 && toggle}
+                    </div>
+                  );
+                })
               )}
             </div>
           </section>
@@ -291,6 +349,29 @@ function buildMatcher(query: string, regex: boolean, matchCase: boolean): Matche
       return parts;
     },
   };
+}
+
+/** What is left of a line once numbers, times and ids are taken out. */
+function shape(line: string) {
+  return line.replace(/[0-9a-f]{8,}/gi, "#").replace(/\d+/g, "#");
+}
+
+/** Runs of lines with the same shape, each shown as its newest line. */
+function folded(lines: string[]) {
+  const out: { line: string; all: string[] }[] = [];
+  let last = "";
+  for (const line of lines) {
+    const s = shape(line);
+    const prev = out[out.length - 1];
+    if (prev && s === last) {
+      prev.all.push(line);
+      prev.line = line;
+    } else {
+      out.push({ line, all: [line] });
+      last = s;
+    }
+  }
+  return out;
 }
 
 /** Colours a line by how serious it looks. */

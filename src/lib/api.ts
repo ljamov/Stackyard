@@ -1112,6 +1112,8 @@ export interface Api {
   addXdebug(version: string, file: string): Promise<PhpSettings>;
   /** Runs a fix from a check; returns what was done. */
   doctorFix(id: string): Promise<string>;
+  /** Makes a zip for a bug report in Downloads and returns its path. */
+  debugBundle(): Promise<string>;
   setSleepSettings(minutes: number, keepDatabases: boolean, keepPhp: boolean): Promise<SleepSettings>;
   terminalStatus(): Promise<TerminalStatus>;
   /** Creates or removes the terminal commands and their PATH entry. */
@@ -1496,6 +1498,7 @@ const tauriApi: Api = {
   setPhpSetting: (version, change) => invoke("set_php_setting", { version, change }),
   addXdebug: (version, file) => invoke("add_xdebug", { version, file }),
   doctorFix: (id) => invoke("doctor_fix", { id }),
+  debugBundle: () => invoke("debug_bundle"),
   setSleepSettings: (minutes, keepDatabases, keepPhp) => invoke("set_sleep_settings", { minutes, keepDatabases, keepPhp }),
   terminalStatus: () => invoke("terminal_status"),
   setTerminal: (on) => invoke("set_terminal", { on }),
@@ -2790,6 +2793,10 @@ const savedFiles = new Set<string>(["blog.stack"]);
       await new Promise((r) => setTimeout(r, 300));
       return doctor;
     },
+    debugBundle: async () => {
+      await new Promise((r) => setTimeout(r, 600));
+      return "C:\\Users\\you\\Downloads\\stackyard-debug-1764460800.zip";
+    },
     doctorFix: async (id) => {
       doctor = doctor.map((c) => (c.fix?.id === id ? { ...c, level: "ok", fix: null, detail: "" } : c));
       return "Done";
@@ -2911,8 +2918,11 @@ const savedFiles = new Set<string>(["blog.stack"]);
             `${at()} [warn] certificate for blog.stack expires in 6 days`,
             `${at()} [error] upstream php-8.4 refused the connection`,
             `${at()} [info] GET https://blog.stack/ 200 12ms`,
+            `${at()} [info] GET https://blog.stack/wp-json/wp/v2/posts?page=2 200 31ms`,
+            `${at()} [info] GET https://blog.stack/wp-json/wp/v2/posts?page=3 200 28ms`,
+            `${at()} [info] GET https://blog.stack/wp-json/wp/v2/posts?page=4 200 35ms`,
           ],
-          offset: 5,
+          offset: 8,
           reset: false,
         };
       }

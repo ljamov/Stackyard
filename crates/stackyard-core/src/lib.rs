@@ -10,6 +10,7 @@ pub mod cleanup;
 pub mod control;
 pub mod customsvc;
 pub mod databases;
+pub mod debugbundle;
 pub mod defender;
 pub mod detect;
 pub mod dns;
