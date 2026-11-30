@@ -481,6 +481,24 @@ pub async fn git_status(site: String) -> CmdResult<git::Status> {
     with_git(site, git::status).await
 }
 
+/// The last commits on every branch, and the branches, for the graph.
+#[tauri::command]
+pub async fn git_history(site: String, limit: usize) -> CmdResult<git::History> {
+    require("git")?;
+    let folder = site_folder(&site)?;
+    blocking(move || git::history(&folder, limit).map_err(err)).await
+}
+
+#[tauri::command]
+pub async fn git_switch(site: String, branch: String) -> CmdResult<git::Status> {
+    with_git(site, move |dir| git::switch(dir, &branch)).await
+}
+
+#[tauri::command]
+pub async fn git_create_branch(site: String, branch: String) -> CmdResult<git::Status> {
+    with_git(site, move |dir| git::create_branch(dir, &branch)).await
+}
+
 #[tauri::command]
 pub async fn git_link(site: String, url: String) -> CmdResult<git::Status> {
     with_git(site, move |dir| git::link(dir, &url)).await

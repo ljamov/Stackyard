@@ -850,6 +850,20 @@ export type GitChange = {
   kind: "added" | "modified" | "deleted" | "renamed" | "new" | "conflict";
 };
 
+export type GitCommit = {
+  hash: string;
+  /** First parent first; two or more for a merge. */
+  parents: string[];
+  subject: string;
+  author: string;
+  /** Seconds since 1970. */
+  time: number;
+  /** e.g. "HEAD -> main", "origin/main", "tag: v1.0". */
+  refs: string[];
+};
+export type GitBranch = { name: string; current: boolean; remote: boolean; upstream: string | null };
+export type GitHistory = { commits: GitCommit[]; more: boolean; branches: GitBranch[] };
+
 export type GitStatus = {
   installed: boolean;
   repo: boolean;
@@ -1321,6 +1335,9 @@ export interface Api {
   shareStop(domain: string): Promise<ShareStatus>;
   openShareLink(domain: string): Promise<void>;
   gitStatus(site: string): Promise<GitStatus>;
+  gitHistory(site: string, limit: number): Promise<GitHistory>;
+  gitSwitch(site: string, branch: string): Promise<GitStatus>;
+  gitCreateBranch(site: string, branch: string): Promise<GitStatus>;
   /** Downloads Git for Windows into Stackyard's own tools folder. */
   installGit(): Promise<string>;
   gitLink(site: string, url: string): Promise<GitStatus>;
@@ -1655,6 +1672,9 @@ const tauriApi: Api = {
   shareStop: (domain) => invoke("share_stop", { domain }),
   openShareLink: (domain) => invoke("open_share_link", { domain }),
   gitStatus: (site) => invoke("git_status", { site }),
+  gitHistory: (site, limit) => invoke("git_history", { site, limit }),
+  gitSwitch: (site, branch) => invoke("git_switch", { site, branch }),
+  gitCreateBranch: (site, branch) => invoke("git_create_branch", { site, branch }),
   installGit: () => invoke("install_git"),
   gitLink: (site, url) => invoke("git_link", { site, url }),
   gitFetch: (site) => invoke("git_fetch", { site }),
@@ -3490,6 +3510,46 @@ const savedFiles = new Set<string>(["blog.stack"]);
     },
     openShareLink: async () => {},
     gitStatus: async (site) => git[site] ?? { ...noGit },
+    gitHistory: async (site) => {
+      const current = git[site]?.branch ?? "main";
+      const now = Math.floor(Date.now() / 1000);
+      const c = (hash: string, parents: string[], subject: string, hoursAgo: number, refs: string[] = []): GitCommit => ({
+        hash: hash.padEnd(40, "0"),
+        parents: parents.map((p) => p.padEnd(40, "0")),
+        subject,
+        author: "You",
+        time: now - hoursAgo * 3600,
+        refs,
+      });
+      const head = (b: string) => (b === current ? `HEAD -> ${b}` : b);
+      return {
+        commits: [
+          c("a7", ["a6"], "Sticky header on small screens", 2, [head("feature/menu")]),
+          c("a6", ["a5", "b2"], "Merge branch 'fix/footer'", 5, [head("main"), "origin/main"]),
+          c("b2", ["b1"], "Footer links open in the same tab", 7, ["fix/footer"]),
+          c("a5", ["a4"], "New contact page", 9),
+          c("b1", ["a4"], "Footer spacing", 26),
+          c("a4", ["a3"], "Update WooCommerce to 9.4", 30, ["tag: v1.2"]),
+          c("a3", [], "First version of the shop", 80),
+        ],
+        more: false,
+        branches: [
+          { name: "main", current: current === "main", remote: false, upstream: "origin/main" },
+          { name: "feature/menu", current: current === "feature/menu", remote: false, upstream: null },
+          { name: "fix/footer", current: current === "fix/footer", remote: false, upstream: null },
+          { name: "origin/main", current: false, remote: true, upstream: null },
+        ],
+      };
+    },
+    gitSwitch: async (site, branch) => {
+      git[site] = { ...(git[site] ?? noGit), branch: branch.replace(/^origin\//, "") };
+      return git[site];
+    },
+    gitCreateBranch: async (site, branch) => {
+      if (!branch.trim() || /\s/.test(branch)) throw `"${branch}" can't be a branch name`;
+      git[site] = { ...(git[site] ?? noGit), branch: branch.trim(), upstream: null };
+      return git[site];
+    },
     installGit: async () => {
       await new Promise((r) => setTimeout(r, 800));
       return "tools/git/cmd/git.exe";

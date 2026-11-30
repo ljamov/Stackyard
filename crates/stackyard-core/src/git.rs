@@ -497,9 +497,207 @@ pub fn push(dir: &Path) -> Result<Status> {
     status(dir)
 }
 
+// ---------------------------------------------------------------------------
+// History and branches, for the Git panel's graph
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Commit {
+    pub hash: String,
+    /// First parent first; two or more for a merge.
+    pub parents: Vec<String>,
+    pub subject: String,
+    pub author: String,
+    /// Seconds since 1970.
+    pub time: i64,
+    /// Branches and tags pointing here, e.g. `HEAD -> main`, `origin/main`, `tag: v1.0`.
+    pub refs: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Branch {
+    /// `main`, or `origin/main` for one on the server.
+    pub name: String,
+    pub current: bool,
+    pub remote: bool,
+    /// The server branch a local one follows.
+    pub upstream: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct History {
+    /// Newest first, children before parents.
+    pub commits: Vec<Commit>,
+    /// More commits exist beyond these.
+    pub more: bool,
+    pub branches: Vec<Branch>,
+}
+
+fn parse_log(text: &str) -> Vec<Commit> {
+    text.split('\x1e')
+        .filter_map(|record| {
+            let record = record.trim_start_matches(['\n', '\r']);
+            let mut f = record.split('\x1f');
+            let hash = f.next()?.trim().to_string();
+            if hash.is_empty() {
+                return None;
+            }
+            let parents = f.next()?.split_whitespace().map(str::to_string).collect();
+            let subject = f.next()?.to_string();
+            let author = f.next()?.to_string();
+            let time = f.next()?.trim().parse().unwrap_or(0);
+            let refs = f
+                .next()
+                .unwrap_or("")
+                .trim()
+                .split(", ")
+                .filter(|r| !r.is_empty() && *r != "origin/HEAD")
+                .map(str::to_string)
+                .collect();
+            Some(Commit {
+                hash,
+                parents,
+                subject,
+                author,
+                time,
+                refs,
+            })
+        })
+        .collect()
+}
+
+fn parse_branches(text: &str) -> Vec<Branch> {
+    text.lines()
+        .filter_map(|line| {
+            let mut f = line.split('\x1f');
+            let full = f.next()?;
+            let current = f.next()? == "*";
+            let upstream = f.next().filter(|u| !u.is_empty()).map(str::to_string);
+            let (name, remote) = if let Some(n) = full.strip_prefix("refs/heads/") {
+                (n, false)
+            } else {
+                (full.strip_prefix("refs/remotes/")?, true)
+            };
+            if remote && name.ends_with("/HEAD") {
+                return None;
+            }
+            Some(Branch {
+                name: name.to_string(),
+                current,
+                remote,
+                upstream,
+            })
+        })
+        .collect()
+}
+
+/// The last `limit` commits on every branch, and the branches.
+pub fn history(dir: &Path, limit: usize) -> Result<History> {
+    let limit = limit.clamp(1, 2000);
+    let text = run(
+        dir,
+        &[
+            "log",
+            "--all",
+            "--topo-order",
+            &format!("--max-count={}", limit + 1),
+            "--format=%H%x1f%P%x1f%s%x1f%an%x1f%at%x1f%D%x1e",
+        ],
+    )
+    // A repository with no commits yet has no history.
+    .unwrap_or_default();
+    let mut commits = parse_log(&text);
+    let more = commits.len() > limit;
+    commits.truncate(limit);
+    let branches = parse_branches(&run(
+        dir,
+        &[
+            "for-each-ref",
+            "--format=%(refname)%1f%(HEAD)%1f%(upstream:short)",
+            "refs/heads",
+            "refs/remotes",
+        ],
+    )?);
+    Ok(History {
+        commits,
+        more,
+        branches,
+    })
+}
+
+/// A branch name Git takes, which can't be read as an option.
+fn check_branch(dir: &Path, name: &str) -> Result<()> {
+    if name.is_empty() || name.starts_with('-') {
+        return Err(Error::Git("that is not a branch name".into()));
+    }
+    run(dir, &["check-ref-format", "--branch", name])
+        .map(|_| ())
+        .map_err(|_| Error::Git(format!("\"{name}\" can't be a branch name")))
+}
+
+/// Switches to a branch. A server branch with no local one gets a local
+/// branch that follows it. Git refuses when changes would be lost.
+pub fn switch(dir: &Path, name: &str) -> Result<Status> {
+    check_branch(dir, name)?;
+    let local = run(
+        dir,
+        &[
+            "rev-parse",
+            "--verify",
+            "--quiet",
+            &format!("refs/heads/{name}"),
+        ],
+    )
+    .is_ok();
+    if local {
+        run(dir, &["switch", "--quiet", name])?;
+    } else if run(
+        dir,
+        &[
+            "rev-parse",
+            "--verify",
+            "--quiet",
+            &format!("refs/remotes/{name}"),
+        ],
+    )
+    .is_ok()
+    {
+        run(dir, &["switch", "--quiet", "--track", name])?;
+    } else {
+        return Err(Error::Git(format!("there is no branch named {name}")));
+    }
+    status(dir)
+}
+
+/// Makes a new branch from the current commit and switches to it; the
+/// changes in the folder come along.
+pub fn create_branch(dir: &Path, name: &str) -> Result<Status> {
+    let name = name.trim();
+    check_branch(dir, name)?;
+    run(dir, &["switch", "--quiet", "-c", name])?;
+    status(dir)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reads_history_and_branches() {
+        let log = "a1\x1fb2\x1fFix menu\x1fAna\x1f1700000000\x1fHEAD -> main, origin/main, origin/HEAD\x1e\n\
+m1\x1fb2 c3\x1fMerge\x1fBo\x1f1699999999\x1f\x1e\n";
+        let commits = parse_log(log);
+        assert_eq!(commits.len(), 2);
+        assert_eq!(commits[0].refs, ["HEAD -> main", "origin/main"]);
+        assert_eq!(commits[1].parents, ["b2", "c3"]);
+        assert_eq!(commits[1].time, 1699999999);
+        let branches = parse_branches(
+            "refs/heads/main\x1f*\x1forigin/main\nrefs/heads/dev\x1f \x1f\nrefs/remotes/origin/HEAD\x1f \x1f\nrefs/remotes/origin/main\x1f \x1f\n",
+        );
+        assert_eq!(branches.len(), 3);
+        assert!(branches[0].current && !branches[0].remote);
+        assert_eq!(branches[0].upstream.as_deref(), Some("origin/main"));
+        assert!(branches[2].remote && branches[2].name == "origin/main");
+    }
 
     #[test]
     fn reads_status_output() {
@@ -603,5 +801,24 @@ u UU N... 100644 100644 100644 100644 a b c both.txt\n\
             std::fs::read_to_string(first.join("index.php")).unwrap(),
             "<?php echo 2;"
         );
+
+        // History and branches.
+        let made = create_branch(&first, "feature/menu").unwrap();
+        assert_eq!(made.branch.as_deref(), Some("feature/menu"));
+        assert!(create_branch(&first, "-x").is_err());
+        assert!(create_branch(&first, "bad name").is_err());
+        let back = switch(&first, "main").unwrap();
+        assert_eq!(back.branch.as_deref(), Some("main"));
+        let h = history(&first, 50).unwrap();
+        assert!(h.commits.len() >= 2 && !h.more);
+        assert_eq!(h.commits[0].subject, "Second page");
+        assert!(h
+            .branches
+            .iter()
+            .any(|b| b.name == "feature/menu" && !b.current));
+        assert!(h
+            .branches
+            .iter()
+            .any(|b| b.name == "origin/main" && b.remote));
     }
 }

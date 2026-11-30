@@ -417,3 +417,12 @@ span.file-tree-toggle {
 .preview-note-list li { display: flex; align-items: flex-start; gap: 6px; }
 .preview-note-list li label { align-items: flex-start; }
 .preview-note-list li.done span { text-decoration: line-through; color: var(--muted); }
+.git-panel { border-top: 1px solid var(--border); padding-top: 12px; }
+.git-graph { list-style: none; margin: 0; padding: 0; max-height: 420px; overflow: auto; }
+.git-graph li { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
+.git-graph-svg { flex: none; }
+.git-subject { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.git-meta, .git-hash { flex: none; }
+.git-ref { display: inline-block; margin-right: 6px; padding: 0 6px; border: 1px solid var(--border-strong); border-radius: 999px; font-size: 0.8em; color: var(--text-2); }
+.git-ref.head { border-color: var(--accent); color: var(--on-accent); background: var(--accent); }
+.git-ref.tag { border-style: dashed; }
