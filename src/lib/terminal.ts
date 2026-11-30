@@ -465,7 +465,7 @@ export function openTerminal(folder: string | null = null, label: string | null 
 }
 
 /** A new shell, in `folder` (the active one's when left out) and `shell` (the default when null). */
-export async function newTerminal(folder?: string | null, label?: string | null, shell: string | null = null) {
+export async function newTerminal(folder?: string | null, label?: string | null, shell: string | null = null): Promise<number> {
   await start();
   const from = byKey(active);
   const live = await addSession(
@@ -474,6 +474,7 @@ export async function newTerminal(folder?: string | null, label?: string | null,
     shell,
   );
   await run(live.key);
+  return live.key;
 }
 
 let ensuring: Promise<void> | null = null;
@@ -524,6 +525,12 @@ export function typeInto(key: number, text: string) {
   if (s?.id == null) return;
   void api.consoleWrite(s.id, text).catch(() => {});
   s.screen.term.focus();
+}
+
+/** Shows the terminal with a new shell in `folder` running `command`. */
+export function runInTerminal(folder: string, label: string, command: string) {
+  showTerminal();
+  void newTerminal(folder, label).then((key) => typeInto(key, `${command}\r`));
 }
 
 export function dismissBroken(key: number) {

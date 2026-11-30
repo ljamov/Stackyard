@@ -479,6 +479,18 @@ export type DoctorCheck = {
 };
 
 /** One PHP version's settings from its php.ini (Runtimes screen). */
+/** One dump() or dd() call from a web page. */
+export type Dump = {
+  /** Milliseconds since 1970. */
+  time: number;
+  host: string;
+  uri: string;
+  method: string;
+  file: string;
+  line: number;
+  text: string;
+};
+
 export type PhpSettings = {
   version: string;
   ini: string;
@@ -1130,6 +1142,12 @@ export interface Api {
   setPhpSetting(version: string, change: PhpChange): Promise<PhpSettings>;
   /** Copies an Xdebug DLL the user downloaded into the version's ext folder. */
   addXdebug(version: string, file: string): Promise<PhpSettings>;
+  /** dump() and dd() calls from web pages, newest first. */
+  dumpsList(host?: string | null): Promise<Dump[]>;
+  dumpsClear(): Promise<void>;
+  /** Whether PHP sends dump() and dd() to the Dumps panel. */
+  dumpsCatching(): Promise<boolean>;
+  dumpsSetCatching(on: boolean): Promise<boolean>;
   /** Runs a fix from a check; returns what was done. */
   doctorFix(id: string): Promise<string>;
   /** Makes a zip for a bug report in Downloads and returns its path. */
@@ -1523,6 +1541,10 @@ const tauriApi: Api = {
   phpSettings: (version) => invoke("php_settings", { version }),
   setPhpSetting: (version, change) => invoke("set_php_setting", { version, change }),
   addXdebug: (version, file) => invoke("add_xdebug", { version, file }),
+  dumpsList: (host) => invoke("dumps_list", { host: host ?? null }),
+  dumpsClear: () => invoke("dumps_clear"),
+  dumpsCatching: () => invoke("dumps_catching"),
+  dumpsSetCatching: (on) => invoke("dumps_set_catching", { on }),
   doctorFix: (id) => invoke("doctor_fix", { id }),
   debugBundle: () => invoke("debug_bundle"),
   setSleepSettings: (minutes, keepDatabases, keepPhp) => invoke("set_sleep_settings", { minutes, keepDatabases, keepPhp }),

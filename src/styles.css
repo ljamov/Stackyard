@@ -783,6 +783,14 @@ button.tree-name { cursor: pointer; }
 .problem-detail { margin: 0; padding: 8px 10px; border-radius: 4px; background: var(--input); white-space: pre-wrap; overflow-x: auto; }
 .status-item.warn { color: var(--warn); }
 
+/* Dumps panel: dump() and dd() from web pages. */
+.dumps-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.dump { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.dump-page, .dump-where { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.dump-page { max-width: 50%; }
+.dump-where { text-align: right; }
+.dump-text { margin: 0; padding: 8px 10px; border-radius: 4px; background: var(--input); white-space: pre-wrap; overflow-x: auto; max-height: 320px; }
+
 /* Icons from the Codicons font (Settings › Appearance › Icons), sized like the line icons. */
 .sidebar .codicon[class*="codicon-"] { font-size: 18px; }
 .icon-btn .codicon[class*="codicon-"] { font-size: 16px; }

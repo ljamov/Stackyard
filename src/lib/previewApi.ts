@@ -2,7 +2,7 @@
 // run in a plain browser (`npm run dev`, screenshots). The app never
 // loads this file.
 
-import type { AiApp, AiProgress, AiTool, Api, Blueprint, CleanupItem, CodeEditor, CodeEditors, CustomService, Database, DbBackup, DefenderExclusions, DefenderStatus, DoctorCheck, FfmpegProgress, FfmpegStatus, GitCommit, GitStatus, ImageFormat, ImageResult, ImagesProgress, InstallProgress, InterfaceFile, InterfaceFileName, McpStatus, McpTool, Module, PackProgress, PhoneLink, PhpMyAdminStatus, PhpSettings, PlannedFile, PreviewNotes, PreviewRequest, ProjectFileView, RemoteBackup, RemoteConnection, RemoteEntry, RemoteProgress, RuntimeFamily, RuntimeKind, RuntimeVersion, SchedulePreview, Service, ServiceProgress, ShareLink, ShareProgress, ShareStatus, Site, SiteBackup, SiteDb, SiteMoveProgress, SiteSettings, SiteSize, SiteVersion, SiteWorkers, SleepSettings, Starter, StarterProgress, StartupSettings, SystemStatus, Task, TaskInput, TaskRun, TerminalStatus, ThemeFiles, UpdateStatus, UploadIgnore, VideoFormat, VideoResult, VideosProgress, WebhookStatus, Worker, WorkerView, WorkspaceContents } from "./api";
+import type { AiApp, AiProgress, AiTool, Api, Blueprint, CleanupItem, CodeEditor, CodeEditors, CustomService, Database, DbBackup, DefenderExclusions, DefenderStatus, DoctorCheck, Dump, FfmpegProgress, FfmpegStatus, GitCommit, GitStatus, ImageFormat, ImageResult, ImagesProgress, InstallProgress, InterfaceFile, InterfaceFileName, McpStatus, McpTool, Module, PackProgress, PhoneLink, PhpMyAdminStatus, PhpSettings, PlannedFile, PreviewNotes, PreviewRequest, ProjectFileView, RemoteBackup, RemoteConnection, RemoteEntry, RemoteProgress, RuntimeFamily, RuntimeKind, RuntimeVersion, SchedulePreview, Service, ServiceProgress, ShareLink, ShareProgress, ShareStatus, Site, SiteBackup, SiteDb, SiteMoveProgress, SiteSettings, SiteSize, SiteVersion, SiteWorkers, SleepSettings, Starter, StarterProgress, StartupSettings, SystemStatus, Task, TaskInput, TaskRun, TerminalStatus, ThemeFiles, UpdateStatus, UploadIgnore, VideoFormat, VideoResult, VideosProgress, WebhookStatus, Worker, WorkerView, WorkspaceContents } from "./api";
 import { arrange, flatten, type SiteItem } from "./siteGroups";
 import { previewCheck, inWordPress } from "./previewHelpers";
 
@@ -330,6 +330,27 @@ export function browserApi(): Api {
     { area: "disk", level: "ok", title: "41.2 GB free on the disk", detail: "", fix: null },
   ];
   const phpPreview: Record<string, PhpSettings> = {};
+  let dumpsCatching = true;
+  let previewDumps: Dump[] = [
+    {
+      time: Date.now() - 4000,
+      host: "shop.stack",
+      uri: "/checkout?step=2",
+      method: "POST",
+      file: "C:/Users/you/Stackyard/www/shop/app/Http/Controllers/CheckoutController.php",
+      line: 42,
+      text: 'array:3 [\n  "product" => "Blue mug"\n  "quantity" => 2\n  "coupon" => null\n]',
+    },
+    {
+      time: Date.now() - 65000,
+      host: "blog.stack",
+      uri: "/hello-world/",
+      method: "GET",
+      file: "C:/Users/you/Stackyard/www/blog/wp-content/themes/blog/single.php",
+      line: 12,
+      text: 'WP_Post {#7\n  +ID: 1\n  +post_title: "Hello world!" (12)\n  +post_status: "publish"\n}',
+    },
+  ];
   let blueprints: Blueprint[] = [{ id: "shop-starter.zip", name: "Shop starter", runtime: "PHP 8.4", has_database: true, size: 61_400_000, created: Date.now() - 86_400_000 }];
   let startup: StartupSettings = { available: true, with_windows: false, start_services: false };
   const runningSites = new Set<string>(["shop.stack"]);
@@ -1131,6 +1152,15 @@ const savedFiles = new Set<string>(["blog.stack"]);
       const s = previewPhp(version);
       s.xdebug = { ...s.xdebug, installed: true };
       return s;
+    },
+    dumpsList: async (host) => (dumpsCatching ? previewDumps.filter((d) => !host || d.host === host) : []),
+    dumpsClear: async () => {
+      previewDumps = [];
+    },
+    dumpsCatching: async () => dumpsCatching,
+    dumpsSetCatching: async (on) => {
+      dumpsCatching = on;
+      return on;
     },
     aiApps: async () => aiApps,
     addToAiApp: async (id) => {

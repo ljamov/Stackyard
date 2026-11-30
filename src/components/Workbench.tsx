@@ -30,6 +30,7 @@ import { dispatchKeys, withKey } from "../lib/keybindings";
 import { usePalette } from "../lib/palette";
 import { useProblems } from "../lib/problems";
 import { useUserFiles } from "../lib/useUserFiles";
+import { DumpsPanel } from "./DumpsPanel";
 import { ProblemsList } from "./ProblemsList";
 import { TerminalPane } from "./TerminalPane";
 import { TERMINAL_COMMANDS } from "../lib/terminal";
@@ -122,6 +123,7 @@ export function Workbench() {
   const screens = SCREENS.filter(isTabScreen).filter(on);
   const logsOn = on("Logs");
   const terminalOn = isOn("terminal");
+  const dumpsOn = isOn("php");
   // Until the module switches load, every screen counts as off; keep the tabs.
   const loaded = modules.length > 0;
   const tabOn = (id: TabId) =>
@@ -154,9 +156,11 @@ export function Workbench() {
   };
   const active = layout.active && tabs.includes(layout.active) ? layout.active : (tabs[0] ?? null);
   const panel = layout.panel;
-  // Logs or Terminal switched off: the panel shows Problems.
+  // Logs, Terminal or PHP switched off: the panel shows Problems.
   const panelTab =
-    (layout.panelTab === "logs" && logsOn) || (layout.panelTab === "terminal" && terminalOn) ? layout.panelTab : "problems";
+    (layout.panelTab === "logs" && logsOn) || (layout.panelTab === "terminal" && terminalOn) || (layout.panelTab === "dumps" && dumpsOn)
+      ? layout.panelTab
+      : "problems";
   const problems = useProblems();
   useUserFiles();
   // Clones from live that were running when the app quit (an update) go on.
@@ -330,6 +334,20 @@ export function Workbench() {
                 {t("Terminal")}
               </button>
             )}
+            {dumpsOn && (
+              <button
+                type="button"
+                role="tab"
+                id="panel-tab-dumps"
+                className="panel-tab"
+                data-roving
+                aria-selected={panelTab === "dumps"}
+                aria-controls="panel-body"
+                onClick={() => setLayout({ panelTab: "dumps" })}
+              >
+                {t("Dumps")}
+              </button>
+            )}
           </div>
           <div className="panel-actions">
             <button
@@ -361,6 +379,8 @@ export function Workbench() {
         >
           {panelTab === "logs" ? (
             <Logs inPanel />
+          ) : panelTab === "dumps" ? (
+            <DumpsPanel />
           ) : panelTab === "terminal" ? (
             <TerminalPane sites={sites.data} place={layout.tabs.includes("terminal") ? "elsewhere" : "panel"} />
           ) : (
