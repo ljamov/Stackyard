@@ -20,6 +20,8 @@ const SKIP: &[&str] = &[
     "cache",
     "logs",
     ".stackyard",
+    ".stackyard-requests.md",
+    "AGENTS.md",
     "wp-content/uploads",
     "wp-content/cache",
 ];

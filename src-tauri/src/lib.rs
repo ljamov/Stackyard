@@ -35,6 +35,7 @@ use stackyard_core::{
 };
 use tauri::{AppHandle, Emitter, Manager, RunEvent, State};
 
+mod agents;
 mod ai;
 mod aiapps;
 mod applog;
@@ -2759,6 +2760,9 @@ pub fn run() {
             sitecheck::preview_watch,
             sitecheck::site_check,
             sitecheck::site_export_static,
+            agents::agents_write,
+            agents::preview_notes,
+            agents::preview_notes_save,
             sleep::set_sleep_settings,
             add_defender_exclusions,
             terminal_status,

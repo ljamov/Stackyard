@@ -93,6 +93,16 @@ export type SiteCheckReport = {
   exported: string | null;
   files: number;
 };
+/** A change noted beside the site's preview, kept in `.stackyard-requests.md`. */
+export type PreviewRequest = { page: string; text: string; done: boolean };
+export type PreviewNotes = {
+  requests: PreviewRequest[];
+  /** Whether the site's AGENTS.md has Stackyard's part. */
+  agents: boolean;
+  /** The open requests as a prompt for an AI tool. */
+  prompt: string;
+};
+
 export type CustomService = {
   id: string;
   file: string;
@@ -1048,6 +1058,10 @@ export interface Api {
   siteCheck(domain: string): Promise<SiteCheckReport>;
   siteExportStatic(domain: string, dest: string): Promise<SiteCheckReport>;
   onSiteCheckProgress(handler: (p: { site: string; url: string; pages: number }) => void): Promise<() => void>;
+  /** Writes or updates Stackyard's part of the site's AGENTS.md; returns its path. */
+  agentsWrite(domain: string): Promise<string>;
+  previewNotes(domain: string): Promise<PreviewNotes>;
+  previewNotesSave(domain: string, requests: PreviewRequest[]): Promise<PreviewNotes>;
   customServices(): Promise<CustomService[]>;
   customServiceAction(id: string, action: "start" | "stop" | "restart"): Promise<CustomService[]>;
   customServiceLog(id: string): Promise<string[]>;
@@ -1432,6 +1446,9 @@ const tauriApi: Api = {
   onSiteFilesChanged: (handler) => listen<string>("site-files-changed", (e) => handler(e.payload)),
   siteCheck: (domain) => invoke("site_check", { domain }),
   siteExportStatic: (domain, dest) => invoke("site_export_static", { domain, dest }),
+  agentsWrite: (domain) => invoke("agents_write", { domain }),
+  previewNotes: (domain) => invoke("preview_notes", { domain }),
+  previewNotesSave: (domain, requests) => invoke("preview_notes_save", { domain, requests }),
   onSiteCheckProgress: (handler) => listen<{ site: string; url: string; pages: number }>("site-check-progress", (e) => handler(e.payload)),
   customServices: () => invoke("custom_services"),
   customServiceAction: (id, action) => invoke("custom_service_action", { id, action }),
@@ -1966,6 +1983,23 @@ function browserApi(): Api {
     if (!phones.has(domain)) return { on: false, url: null, qr: null };
     const cells = Array.from({ length: 25 * 25 }, (_, k) => ((k * 7919) % 11 < 5 ? `M${(k % 25) + 4} ${Math.floor(k / 25) + 4}h1v1h-1z` : "")).join("");
     return { on: true, url: "http://192.168.1.20:8800", qr: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 33 33"><rect width="33" height="33" fill="white"/><path d="${cells}" fill="black"/></svg>` };
+  };
+  const notesBySite: Record<string, { requests: PreviewRequest[]; agents: boolean }> = {};
+  const notesOf = (domain: string): PreviewNotes => {
+    const n = (notesBySite[domain] ??= {
+      requests: [{ page: "/", text: "Make the logo a little bigger", done: false }],
+      agents: false,
+    });
+    const open = n.requests.filter((r) => !r.done);
+    return {
+      requests: n.requests.map((r) => ({ ...r })),
+      agents: n.agents,
+      prompt: [
+        `Please make these changes to the site https://${domain} (see AGENTS.md for the local setup):`,
+        ...open.map((r) => `- On ${r.page}: ${r.text}`),
+        "When one is done, tick it in .stackyard-requests.md.",
+      ].join("\n"),
+    };
   };
   let customServices: CustomService[] = [
     {
@@ -2608,6 +2642,17 @@ const savedFiles = new Set<string>(["blog.stack"]);
       return { start: `https://${domain}/`, pages: [], broken: [], cut: false, exported: dest, files: 48 };
     },
     onSiteCheckProgress: async () => () => {},
+    agentsWrite: async (domain) => {
+      notesOf(domain);
+      notesBySite[domain].agents = true;
+      return `C:\\Users\\you\\Sites\\${domain.split(".")[0]}\\AGENTS.md`;
+    },
+    previewNotes: async (domain) => notesOf(domain),
+    previewNotesSave: async (domain, requests) => {
+      notesOf(domain);
+      notesBySite[domain].requests = requests.map((r) => ({ ...r, text: r.text.replace(/[\r\n]+/g, " ").trim() }));
+      return notesOf(domain);
+    },
     customServices: async () => customServices,
     customServiceAction: async (id, action) => {
       customServices = customServices.map((c) =>
