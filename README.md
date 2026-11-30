@@ -185,12 +185,11 @@ and pull) and a built-in MCP server for AI coding tools.
 </tr>
 </table>
 
-### ⭐ Stackyard Pro: coming soon
+### ⭐ Stackyard Connect: coming soon
 
-**Stackyard Connect**, a WordPress plugin for your live sites, will be a Pro feature. Install it on a
-live site and Stackyard can clone, pull and push that site with a connection code, with no FTP or
-SSH login, and export the whole site as one file on any host. Everything else above stays free and
-open source.
+**Stackyard Connect** is a WordPress plugin for your live sites. Install it on a live site and
+Stackyard can clone, pull and push that site with a connection code, with no FTP or SSH login, and
+export the whole site as one file on any host.
 
 ## Quick start
 
@@ -466,7 +465,7 @@ data folder; set `STACKYARD_HOME` to use another one.
 - [x] Bun, Deno and .NET, PHP settings screen, your own services, webhooks
 - [x] One-click MCP setup, approval cards, AGENTS.md
 - [x] Move in from XAMPP, Laragon, Local and WordPress Studio; move to another computer
-- [ ] Stackyard Pro with the Stackyard Connect WordPress plugin (coming soon)
+- [ ] The Stackyard Connect WordPress plugin (coming soon)
 - [ ] macOS and Linux installers again
 - [ ] Code-signed installers
 - [ ] Pull request and CI status in the Git panel
