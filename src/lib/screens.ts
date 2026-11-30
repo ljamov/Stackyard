@@ -15,6 +15,7 @@ export const SCREENS = [
   "Videos",
   "Webhooks",
   "AI tools",
+  "Agents",
   "MCP server",
   "Settings",
   "Keyboard shortcuts",
@@ -39,6 +40,7 @@ const SCREEN_MODULE: Partial<Record<Screen, string>> = {
   Videos: "videos",
   Webhooks: "webhooks",
   "AI tools": "ai",
+  Agents: "ai",
   "MCP server": "mcp",
 };
 
