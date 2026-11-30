@@ -8,13 +8,23 @@
 //! against the SHA-256 GitHub records for it.
 //!
 //! Quick tunnels are for testing: Cloudflare promises no uptime, and their
-//! terms of use apply. Each link lasts until it is stopped or Stackyard
-//! quits, and anyone with it can open the site.
+//! terms of use apply. Each link lasts until it is stopped, it reaches its
+//! end time, or Stackyard quits.
+//!
+//! The other way is an SSH tunnel to localhost.run, with the `ssh` that
+//! Windows already has, so nothing is downloaded. Its visits come in on a
+//! port of their own, which the web server passes on to the site.
+//!
+//! Every visit through a link carries Cloudflare's `Cf-Connecting-Ip`
+//! header (the SSH port adds it too). The site's web server block answers
+//! those visits with a password prompt when the link has a password, and
+//! never serves `.env` or `.git` to them.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::download::Http;
 use crate::install::{self, Step};
@@ -94,6 +104,192 @@ pub fn uninstall(home: &Path) -> Result<()> {
     Ok(())
 }
 
+/// Which service a link goes through.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Provider {
+    /// Cloudflare's quick tunnels (cloudflared is downloaded).
+    #[default]
+    Cloudflare,
+    /// localhost.run over SSH (nothing is downloaded).
+    Ssh,
+}
+
+/// A link's password, end time and service, kept in `share-links.toml` by
+/// site domain while the link is up.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Guard {
+    /// What visitors type, with the user name `guest`; empty for none.
+    #[serde(default)]
+    pub password: String,
+    /// The password's bcrypt hash, which the web server checks.
+    #[serde(default)]
+    pub hash: String,
+    /// When the link ends, in milliseconds since 1970; 0 for never.
+    #[serde(default)]
+    pub expires: u64,
+    #[serde(default)]
+    pub provider: Provider,
+    /// The local port an SSH link's visits come in on.
+    #[serde(default)]
+    pub port: Option<u16>,
+}
+
+pub type Guards = BTreeMap<String, Guard>;
+
+/// The user name visitors type with a link's password.
+pub const USER: &str = "guest";
+
+fn guards_file(home: &Path) -> PathBuf {
+    home.join("share-links.toml")
+}
+
+/// The guards of the links that are up, by site domain.
+pub fn guards(home: &Path) -> Guards {
+    std::fs::read_to_string(guards_file(home))
+        .ok()
+        .and_then(|t| toml::from_str(&t).ok())
+        .unwrap_or_default()
+}
+
+fn save_guards(home: &Path, guards: &Guards) -> Result<()> {
+    let path = guards_file(home);
+    if guards.is_empty() {
+        let _ = std::fs::remove_file(&path);
+        return Ok(());
+    }
+    let text = toml::to_string(guards).map_err(|e| Error::Shell(e.to_string()))?;
+    std::fs::write(&path, text).map_err(|source| Error::Io { path, source })
+}
+
+/// Records how `domain`'s link is guarded; the web server picks it up on
+/// its next start.
+pub fn set_guard(home: &Path, domain: &str, guard: Guard) -> Result<()> {
+    let mut all = guards(home);
+    all.insert(domain.to_string(), guard);
+    save_guards(home, &all)
+}
+
+/// Forgets `domain`'s guard. Returns whether there was one.
+pub fn clear_guard(home: &Path, domain: &str) -> bool {
+    let mut all = guards(home);
+    let had = all.remove(domain).is_some();
+    if had {
+        let _ = save_guards(home, &all);
+    }
+    had
+}
+
+pub fn now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as u64)
+}
+
+/// The password as the bcrypt hash Caddy checks, made by Caddy itself.
+pub fn hash_password(caddy: &Path, password: &str) -> Result<String> {
+    let mut cmd = std::process::Command::new(caddy);
+    cmd.args(["hash-password", "--plaintext", password]);
+    crate::platform::hide_console(&mut cmd);
+    let out = cmd
+        .output()
+        .map_err(|e| Error::Shell(format!("could not run Caddy to protect the link: {e}")))?;
+    let hash = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    if !out.status.success() || !hash.starts_with('$') {
+        return Err(Error::Shell(format!(
+            "could not protect the link with a password: {}",
+            String::from_utf8_lossy(&out.stderr).trim()
+        )));
+    }
+    Ok(hash)
+}
+
+/// Lines for the start of a site's web server block while it has a link:
+/// `.env` and `.git` are never served to visitors through the link, and a
+/// password is asked when the link has one.
+pub fn guard_lines(guard: &Guard) -> String {
+    let mut out = String::from(
+        "\t@stackyard_hidden {\n\t\theader Cf-Connecting-Ip *\n\t\tpath /.env* /.git /.git/* */.env* */.git/*\n\t}\n\trespond @stackyard_hidden 404\n",
+    );
+    if !guard.hash.is_empty() {
+        out.push_str(&format!(
+            "\t@stackyard_public header Cf-Connecting-Ip *\n\tbasic_auth @stackyard_public {{\n\t\t{USER} {}\n\t}}\n",
+            guard.hash
+        ));
+    }
+    out
+}
+
+/// A web server block for each SSH link: visits on its port go on to the
+/// site by name, marked as coming through a link.
+pub fn caddy_blocks(guards: &Guards, sites: &[Site], ports: Ports) -> String {
+    let mut out = String::new();
+    for site in sites {
+        let domain = site.domain();
+        let Some(port) = guards.get(&domain).and_then(|g| g.port) else {
+            continue;
+        };
+        let upstream = if site.https {
+            format!(
+                "https://127.0.0.1:{} {{\n\t\theader_up Host {domain}\n\t\theader_up Cf-Connecting-Ip {{remote_host}}\n\t\ttransport http {{\n\t\t\ttls_server_name {domain}\n\t\t\ttls_insecure_skip_verify\n\t\t}}\n\t}}",
+                ports.https
+            )
+        } else {
+            format!(
+                "http://127.0.0.1:{} {{\n\t\theader_up Host {domain}\n\t\theader_up Cf-Connecting-Ip {{remote_host}}\n\t}}",
+                ports.http
+            )
+        };
+        out.push_str(&format!(
+            "\n# Public link to {domain}\nhttp://:{port} {{\n\treverse_proxy {upstream}\n}}\n"
+        ));
+    }
+    out
+}
+
+/// The `ssh` program: Windows' own OpenSSH, else the one on the PATH.
+fn ssh_program() -> PathBuf {
+    if cfg!(windows) {
+        let root = std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into());
+        let own = PathBuf::from(root).join("System32/OpenSSH/ssh.exe");
+        if own.is_file() {
+            return own;
+        }
+    }
+    PathBuf::from("ssh")
+}
+
+/// The ssh command for an SSH link: localhost.run sends visits back to
+/// `port`. No key or account is used (`nokey@`).
+pub fn ssh_spec(home: &Path, site: &Site, port: u16) -> ProcessSpec {
+    let known = home.join("share-known-hosts");
+    ProcessSpec {
+        id: process_id(site),
+        name: format!("Public link to {}", site.domain()),
+        program: ssh_program(),
+        args: vec![
+            "-T".into(),
+            "-o".into(),
+            "StrictHostKeyChecking=accept-new".into(),
+            "-o".into(),
+            format!("UserKnownHostsFile={}", known.display()),
+            "-o".into(),
+            "ServerAliveInterval=30".into(),
+            "-o".into(),
+            "ExitOnForwardFailure=yes".into(),
+            "-R".into(),
+            format!("80:127.0.0.1:{port}"),
+            "nokey@localhost.run".into(),
+        ],
+        env: Vec::new(),
+        cwd: Some(home.to_path_buf()),
+        ports: Vec::new(),
+        restart_on_crash: false,
+        stop_with: None,
+        wake_on: None,
+    }
+}
+
 /// The process id of a site's link, e.g. `share-blog`.
 pub fn process_id(site: &Site) -> String {
     format!("share-{}", site.key())
@@ -151,7 +347,8 @@ fn config_file(home: &Path) -> PathBuf {
     dir(home).join("empty-config.yml")
 }
 
-/// The `https://….trycloudflare.com` address in cloudflared's output.
+/// The `https://….trycloudflare.com` (or localhost.run's `….lhr.life`)
+/// address in the tunnel's output.
 pub fn find_url(lines: &[String]) -> Option<String> {
     lines.iter().rev().find_map(|line| {
         let start = line.find("https://")?;
@@ -160,7 +357,9 @@ pub fn find_url(lines: &[String]) -> Option<String> {
             .take_while(|c| c.is_ascii_alphanumeric() || matches!(c, ':' | '/' | '.' | '-'))
             .collect();
         let host = url.strip_prefix("https://")?;
-        let name = host.strip_suffix(".trycloudflare.com")?;
+        let name = host
+            .strip_suffix(".trycloudflare.com")
+            .or_else(|| host.strip_suffix(".lhr.life"))?;
         (!name.is_empty() && name != "api" && !name.contains('.')).then_some(url)
     })
 }
@@ -169,57 +368,91 @@ pub fn find_url(lines: &[String]) -> Option<String> {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Link {
     pub site: String,
-    /// `None` while cloudflared is still connecting.
+    /// `None` while the tunnel is still connecting.
     pub url: Option<String>,
+    /// What visitors type (user `guest`); empty for none.
+    pub password: String,
+    /// When the link ends, in milliseconds since 1970; 0 for never.
+    pub expires: u64,
+    pub provider: Provider,
 }
 
-/// Starts a public link for `site` and waits for its address.
-pub fn start(home: &Path, supervisor: &Supervisor, site: &Site) -> Result<Link> {
-    let program =
-        program(home).ok_or_else(|| Error::Shell("cloudflared is not downloaded yet".into()))?;
-    let config = config_file(home);
-    std::fs::write(&config, "# Stackyard's quick tunnels need no settings.\n").map_err(
-        |source| Error::Io {
-            path: config.clone(),
-            source,
-        },
-    )?;
+impl Link {
+    fn new(site: &Site, url: Option<String>, guard: &Guard) -> Self {
+        Link {
+            site: site.domain(),
+            url,
+            password: guard.password.clone(),
+            expires: guard.expires,
+            provider: guard.provider,
+        }
+    }
+}
+
+/// Starts a public link for `site` and waits for its address. The guard
+/// must already be recorded (see [`set_guard`]) and the web server
+/// restarted with it.
+pub fn start(home: &Path, supervisor: &Supervisor, site: &Site, guard: &Guard) -> Result<Link> {
+    let spec = match (guard.provider, guard.port) {
+        (Provider::Ssh, Some(port)) => ssh_spec(home, site, port),
+        (Provider::Ssh, None) => return Err(Error::Shell("the SSH link has no port".into())),
+        (Provider::Cloudflare, _) => {
+            let program = program(home)
+                .ok_or_else(|| Error::Shell("cloudflared is not downloaded yet".into()))?;
+            let config = config_file(home);
+            std::fs::write(&config, "# Stackyard's quick tunnels need no settings.\n").map_err(
+                |source| Error::Io {
+                    path: config.clone(),
+                    source,
+                },
+            )?;
+            spec(home, &program, site)
+        }
+    };
     let id = process_id(site);
     if !matches!(supervisor.state(&id), ProcessState::Running { .. }) {
         // A fresh log, so the address found is this run's.
         let _ = std::fs::remove_file(supervisor.log_path(&id));
-        supervisor.start(spec(home, &program, site))?;
+        supervisor.start(spec)?;
     }
+    let who = match guard.provider {
+        Provider::Cloudflare => "Cloudflare",
+        Provider::Ssh => "localhost.run",
+    };
     let started = Instant::now();
     loop {
         let lines = supervisor.tail_log(&id, 200).unwrap_or_default();
         if let Some(url) = find_url(&lines) {
-            return Ok(Link {
-                site: site.domain(),
-                url: Some(url),
-            });
+            return Ok(Link::new(site, Some(url), guard));
         }
         if !matches!(supervisor.state(&id), ProcessState::Running { .. }) {
             let reason = lines
                 .iter()
                 .rev()
-                .find(|l| l.contains("ERR") || l.starts_with("failed"))
+                .find(|l| {
+                    l.contains("ERR")
+                        || l.starts_with("failed")
+                        || l.contains("denied")
+                        || l.contains("refused")
+                })
                 .cloned()
-                .unwrap_or_else(|| "cloudflared stopped".into());
+                .unwrap_or_else(|| format!("the tunnel to {who} stopped"));
             return Err(Error::Shell(format!(
                 "could not make a public link: {reason}"
             )));
         }
         if started.elapsed() > WAIT {
             let _ = supervisor.stop(&id);
-            return Err(Error::Shell(
-                "could not make a public link: Cloudflare did not answer in time; check your internet connection and try again".into(),
-            ));
+            return Err(Error::Shell(format!(
+                "could not make a public link: {who} did not answer in time; check your internet connection and try again"
+            )));
         }
         std::thread::sleep(Duration::from_millis(300));
     }
 }
 
+/// Stops a site's link. The caller restarts the web server if
+/// [`clear_guard`] says the site had a guard.
 pub fn stop(supervisor: &Supervisor, site: &Site) -> Result<()> {
     let id = process_id(site);
     if supervisor.state(&id) != ProcessState::Stopped {
@@ -229,17 +462,43 @@ pub fn stop(supervisor: &Supervisor, site: &Site) -> Result<()> {
 }
 
 /// Every link that is up, by site domain.
-pub fn links(supervisor: &Supervisor, sites: &[Site]) -> Vec<Link> {
+pub fn links(home: &Path, supervisor: &Supervisor, sites: &[Site]) -> Vec<Link> {
+    let guards = guards(home);
     sites
         .iter()
         .filter_map(|site| {
             let id = process_id(site);
-            matches!(supervisor.state(&id), ProcessState::Running { .. }).then(|| Link {
-                site: site.domain(),
-                url: find_url(&supervisor.tail_log(&id, 200).unwrap_or_default()),
+            let guard = guards.get(&site.domain()).cloned().unwrap_or_default();
+            matches!(supervisor.state(&id), ProcessState::Running { .. }).then(|| {
+                Link::new(
+                    site,
+                    find_url(&supervisor.tail_log(&id, 200).unwrap_or_default()),
+                    &guard,
+                )
             })
         })
         .collect()
+}
+
+/// Guards whose link is no longer up, forgotten. Returns whether any was,
+/// so the web server can drop their rules.
+pub fn prune(home: &Path, supervisor: &Supervisor, sites: &[Site]) -> bool {
+    let mut all = guards(home);
+    let before = all.len();
+    all.retain(|domain, _| {
+        sites.iter().any(|s| {
+            &s.domain() == domain
+                && matches!(
+                    supervisor.state(&process_id(s)),
+                    ProcessState::Running { .. }
+                )
+        })
+    });
+    if all.len() == before {
+        return false;
+    }
+    let _ = save_guards(home, &all);
+    true
 }
 
 #[cfg(test)]
@@ -257,6 +516,86 @@ mod tests {
             dev_server: false,
             settings: Default::default(),
         }
+    }
+
+    #[test]
+    fn finds_localhost_runs_address() {
+        let lines = vec![
+            "Connect to http://4f2a9c1be7d3.lhr.life or https://4f2a9c1be7d3.lhr.life".to_string(),
+            "4f2a9c1be7d3.lhr.life tunneled with tls termination, https://4f2a9c1be7d3.lhr.life"
+                .to_string(),
+        ];
+        assert_eq!(
+            find_url(&lines).as_deref(),
+            Some("https://4f2a9c1be7d3.lhr.life")
+        );
+        assert_eq!(
+            find_url(&["https://admin.localhost.run/".to_string()]),
+            None
+        );
+    }
+
+    #[test]
+    fn guards_hide_secrets_and_ask_a_password() {
+        let open = guard_lines(&Guard::default());
+        assert!(open.contains("respond @stackyard_hidden 404"), "{open}");
+        assert!(
+            open.contains("*/.env*") && open.contains("*/.git/*"),
+            "{open}"
+        );
+        assert!(!open.contains("basic_auth"), "{open}");
+        let locked = guard_lines(&Guard {
+            hash: "$2a$14$abc".into(),
+            ..Guard::default()
+        });
+        assert!(
+            locked.contains("basic_auth @stackyard_public {\n\t\tguest $2a$14$abc"),
+            "{locked}"
+        );
+
+        let mut guards = Guards::new();
+        let ports = Ports {
+            http: 80,
+            https: 443,
+        };
+        assert!(caddy_blocks(&guards, &[site(true)], ports).is_empty());
+        guards.insert(
+            "blog.stack".into(),
+            Guard {
+                provider: Provider::Ssh,
+                port: Some(8900),
+                ..Guard::default()
+            },
+        );
+        let block = caddy_blocks(&guards, &[site(true)], ports);
+        assert!(block.contains("http://:8900 {"), "{block}");
+        assert!(
+            block.contains("reverse_proxy https://127.0.0.1:443"),
+            "{block}"
+        );
+        assert!(block.contains("header_up Host blog.stack"), "{block}");
+        assert!(block.contains("tls_server_name blog.stack"), "{block}");
+        let plain = caddy_blocks(&guards, &[site(false)], ports);
+        assert!(
+            plain.contains("reverse_proxy http://127.0.0.1:80"),
+            "{plain}"
+        );
+    }
+
+    #[test]
+    fn guards_are_kept_by_site() {
+        let home = crate::testutil::tempdir();
+        assert!(guards(&home).is_empty());
+        let guard = Guard {
+            password: "pw".into(),
+            expires: 5,
+            ..Guard::default()
+        };
+        set_guard(&home, "blog.stack", guard.clone()).unwrap();
+        assert_eq!(guards(&home).get("blog.stack"), Some(&guard));
+        assert!(clear_guard(&home, "blog.stack"));
+        assert!(!clear_guard(&home, "blog.stack"));
+        assert!(!guards_file(&home).exists());
     }
 
     #[test]
@@ -362,7 +701,7 @@ mod tests {
         .save(&home)
         .unwrap();
         let supervisor = Supervisor::new(home.join("logs"));
-        match start(&home, &supervisor, &site(false)) {
+        match start(&home, &supervisor, &site(false), &Guard::default()) {
             Ok(link) => {
                 let url = link.url.unwrap();
                 println!("public link: {url}");
@@ -378,7 +717,7 @@ mod tests {
                 if let Some(text) = answer {
                     assert_eq!(text, "hello from blog.stack");
                 }
-                assert_eq!(links(&supervisor, &[site(false)]).len(), 1);
+                assert_eq!(links(&home, &supervisor, &[site(false)]).len(), 1);
                 stop(&supervisor, &site(false)).unwrap();
             }
             Err(e) => println!("no quick tunnel from here: {e}"),

@@ -18,6 +18,7 @@ pub mod editors;
 pub mod engine;
 pub mod error;
 pub mod git;
+pub mod htaccess;
 pub mod images;
 pub mod install;
 pub mod interface;

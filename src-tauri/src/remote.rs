@@ -454,6 +454,19 @@ pub fn remote_local_folder(id: String) -> CmdResult<String> {
     Ok(folder.display().to_string())
 }
 
+/// Downloads Git for Windows into Stackyard's tools folder (Windows only).
+#[tauri::command]
+pub async fn install_git() -> CmdResult<String> {
+    require("git")?;
+    blocking(move || {
+        let home = stackyard_core::paths::home();
+        git::install(&home, &mut |_| {})
+            .map(|p| p.display().to_string())
+            .map_err(err)
+    })
+    .await
+}
+
 async fn with_git(
     site: String,
     work: impl FnOnce(&std::path::Path) -> stackyard_core::Result<git::Status> + Send + 'static,

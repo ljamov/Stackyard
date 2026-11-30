@@ -1082,10 +1082,23 @@ function Git({ site }: { site: Site }) {
   if (!status) return error ? <p className="error small">{error}</p> : <p className="muted small">Loading…</p>;
   if (!status.installed) {
     return (
-      <p className="muted">
-        Git isn't installed on this computer. Install it from <span className="mono">git-scm.com</span> (on Windows,
-        "Git for Windows" with its default options), then come back here.
-      </p>
+      <div className="stack">
+        <p className="muted">
+          Git isn't installed on this computer. Stackyard can download Git for Windows (about 35 MB) into its own
+          tools folder, or install it yourself from <span className="mono">git-scm.com</span>.
+        </p>
+        <div className="row">
+          <button
+            type="button"
+            className="btn primary small"
+            disabled={busy !== null}
+            onClick={() => void act("Downloading Git…", async () => (await api.installGit(), api.gitStatus(site.domain)))}
+          >
+            {busy ?? "Get Git"}
+          </button>
+        </div>
+        {error && <p className="error small">{error}</p>}
+      </div>
     );
   }
   const errorLine = error && (

@@ -11,6 +11,7 @@ import {
   type Packed,
   type ShareProgress,
   type ShareStatus,
+  type ShareProvider,
   type Site,
   type SiteBackup,
   type SiteSettingsInfo,
@@ -28,9 +29,10 @@ import { WorkersTab } from "./SiteWorkers";
 import { ProjectFileCard } from "./ProjectFile";
 import { ChangeAddress, SiteCopies } from "./SiteCopies";
 import { PhoneCard } from "./PhoneCard";
+import { HtaccessRules } from "./HtaccessRules";
 import type { LiveAsk } from "./wordpress/Live";
 import { wp, type WpEnvironment } from "../lib/wordpress";
-import { Keep, useBusy, useRememberedTab } from "../lib/tabLife";
+import { Keep, useBusy, useRememberedTab, useShown } from "../lib/tabLife";
 
 function size(bytes: number) {
   if (bytes < 1024 ** 2) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
@@ -397,6 +399,7 @@ function SettingsTab({ site, onChanged }: { site: Site; onChanged: Changed }) {
   const [php, setPhp] = useState("");
   const [command, setCommand] = useState("");
   const [subdomains, setSubdomains] = useState("");
+  const [htaccess, setHtaccess] = useState(false);
   const [dbName, setDbName] = useState("");
   const [dbServer, setDbServer] = useState<"mysql" | "postgres">("mysql");
   const [noAddress, setNoAddress] = useState(false);
@@ -418,6 +421,7 @@ function SettingsTab({ site, onChanged }: { site: Site; onChanged: Changed }) {
         setPhp(joinLines(i.settings.php, " = "));
         setCommand(i.settings.command ?? "");
         setSubdomains((i.settings.subdomains ?? []).join(", "));
+        setHtaccess(i.settings.htaccess ?? false);
         setDbName(i.settings.database?.name ?? "");
         setDbServer(i.settings.database?.server ?? i.detected_database?.server ?? "mysql");
         setNoAddress(i.settings.no_address ?? false);
@@ -443,6 +447,7 @@ function SettingsTab({ site, onChanged }: { site: Site; onChanged: Changed }) {
         env: parseLines(env, "="),
         php: parseLines(php, "="),
         command: command.trim() || null,
+        htaccess,
         subdomains: subdomains
           .split(/[\s,]+/)
           .map((x) => x.trim())
@@ -557,6 +562,7 @@ function SettingsTab({ site, onChanged }: { site: Site; onChanged: Changed }) {
               {info.port !== null && ` It replaces the usual server and gets port ${info.port} in PORT.`}
             </span>
           </div>
+          {(info.php || site.runtime === "Static") && <HtaccessRules domain={site.domain} on={htaccess} onChange={setHtaccess} />}
           {!noAddress && (
             <div className="field">
               <label htmlFor={`st-subs-${site.domain}`}>Other names</label>
@@ -835,36 +841,80 @@ function BackupsTab({ site, onChanged }: { site: Site; onChanged: Changed }) {
   );
 }
 
+/** A password that is easy to read out: no 0/O or 1/l. */
+function sharePassword() {
+  const letters = "abcdefghijkmnpqrstuvwxyz23456789";
+  const bytes = new Uint8Array(10);
+  crypto.getRandomValues(bytes);
+  return Array.from(bytes, (b) => letters[b % letters.length]).join("");
+}
+
+const SHARE_ENDS: { minutes: number; label: string }[] = [
+  { minutes: 60, label: "1 hour" },
+  { minutes: 8 * 60, label: "8 hours" },
+  { minutes: 24 * 60, label: "1 day" },
+  { minutes: 7 * 24 * 60, label: "1 week" },
+  { minutes: 0, label: "Never" },
+];
+
+function timeLeft(expires: number, now: number) {
+  const minutes = Math.max(0, Math.round((expires - now) / 60_000));
+  if (minutes < 60) return `${minutes} min`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 48) return `${hours} h ${minutes % 60} min`;
+  return `${Math.floor(hours / 24)} days`;
+}
+
 function ShareTab({ site }: { site: Site }) {
   const t = useT();
+  const shown = useShown();
   const [status, setStatus] = useState<ShareStatus | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   useBusy(busy !== null);
   const [progress, setProgress] = useState<ShareProgress | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useState<string | null>(null);
+  const [guarded, setGuarded] = useState(true);
+  const [password, setPassword] = useState(sharePassword);
+  const [minutes, setMinutes] = useState(60);
+  const [provider, setProvider] = useState<ShareProvider>("cloudflare");
+  const [now, setNow] = useState(Date.now());
 
-  useEffect(() => {
+  const reload = useCallback(() => {
     api
       .shareStatus()
       .then(setStatus)
       .catch((e) => setError(errorText(e)));
   }, []);
+  useEffect(reload, [reload]);
   useEffect(() => {
     const off = api.onShareProgress((p) => {
-      if (p.site === site.domain) setProgress(p);
+      if (p.site !== site.domain) return;
+      if (p.step === "ended") reload();
+      else setProgress(p);
     });
     return () => void off.then((f) => f());
-  }, [site.domain]);
+  }, [site.domain, reload]);
 
   const link = status?.links.find((l) => l.site === site.domain);
+  const ends = link?.expires ?? 0;
+  useEffect(() => {
+    if (!shown || !ends) return;
+    setNow(Date.now());
+    const timer = setInterval(() => setNow(Date.now()), 30_000);
+    return () => clearInterval(timer);
+  }, [shown, ends]);
+  const endingSoon = ends > 0 && ends - now < 10 * 60_000;
 
-  async function start() {
-    setBusy(status?.cloudflared ? "Asking Cloudflare for an address…" : "Downloading cloudflared, then asking Cloudflare for an address…");
-    setProgress(status?.cloudflared ? { site: site.domain, step: "connecting" } : null);
+  async function start(e: FormEvent) {
+    e.preventDefault();
+    const download = provider === "cloudflare" && !status?.cloudflared;
+    const who = provider === "ssh" ? "localhost.run" : "Cloudflare";
+    setBusy(download ? "Downloading cloudflared, then asking Cloudflare for an address…" : `Asking ${who} for an address…`);
+    setProgress(download ? null : { site: site.domain, step: "connecting" });
     setError(null);
     try {
-      await api.shareStart(site.domain);
+      await api.shareStart(site.domain, { password: guarded ? password.trim() : "", minutes, provider });
       setStatus(await api.shareStatus());
     } catch (e) {
       setError(errorText(e));
@@ -877,57 +927,129 @@ function ShareTab({ site }: { site: Site }) {
   async function stop() {
     try {
       setStatus(await api.shareStop(site.domain));
+      setPassword(sharePassword());
     } catch (e) {
       setError(errorText(e));
     }
   }
 
-  async function copy(url: string) {
+  async function copy(what: string, text: string) {
     try {
-      await navigator.clipboard.writeText(url);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
+      await navigator.clipboard.writeText(text);
+      setCopied(what);
+      setTimeout(() => setCopied(null), 2000);
     } catch {
-      setError("Could not copy; select the address and copy it by hand.");
+      setError("Could not copy; select the text and copy it by hand.");
     }
   }
 
   return (
     <div className="stack">
       <p className="muted small">
-        Gives this site a temporary public address, so someone elsewhere can see it. Anyone with the address can open
-        the site while the link is on. It uses Cloudflare's free quick tunnels (no account needed): good for showing
-        work, not for hosting. Cloudflare's terms of use apply.
+        Gives this site a temporary public address, so someone elsewhere can see it. Good for showing work, not for
+        hosting. Visitors through the link never get the site's <span className="mono">.env</span> or{" "}
+        <span className="mono">.git</span> files.
       </p>
       {link?.url ? (
-        <div className="list-row">
-          <span className="mono small">{link.url}</span>
-          <span className="row">
-            <button type="button" className="btn small" onClick={() => copy(link.url!)}>
-              {copied ? "Copied" : "Copy"}
-            </button>
-            <button type="button" className="btn small" onClick={() => api.openShareLink(site.domain)}>
-              Open
-            </button>
-            <button type="button" className="btn small ghost" onClick={stop}>
-              Stop link
-            </button>
-          </span>
-        </div>
-      ) : (
-        <div className="row centered wrap">
-          <button
-            type="button"
-            className="btn primary"
-            disabled={busy !== null || status?.web_running === false}
-            onClick={start}
-          >
-            {busy ? "Making the link…" : "Make a public link"}
-          </button>
-          {status?.web_running === false && (
-            <span className="muted small">Start the web server first (Services › Caddy).</span>
+        <>
+          <div className="list-row">
+            <span className="mono small">{link.url}</span>
+            <span className="row">
+              <button type="button" className="btn small" onClick={() => copy("url", link.url!)}>
+                {copied === "url" ? "Copied" : "Copy"}
+              </button>
+              <button type="button" className="btn small" onClick={() => api.openShareLink(site.domain)}>
+                Open
+              </button>
+              <button type="button" className="btn small ghost" onClick={stop}>
+                Stop link
+              </button>
+            </span>
+          </div>
+          {link.password ? (
+            <div className="list-row">
+              <span className="small">
+                User <span className="mono">guest</span>, password <span className="mono">{link.password}</span>
+              </span>
+              <button type="button" className="btn small" onClick={() => copy("password", link.password)}>
+                {copied === "password" ? "Copied" : "Copy password"}
+              </button>
+            </div>
+          ) : (
+            <p className="warn small">No password: anyone with the address can open the site.</p>
           )}
-        </div>
+          <p className={endingSoon ? "warn small" : "muted small"} role={endingSoon ? "status" : undefined}>
+            {ends
+              ? endingSoon
+                ? `Ending soon: the link stops in ${timeLeft(ends, now)}.`
+                : `The link stops in ${timeLeft(ends, now)}.`
+              : "The link stays on until you stop it or close Stackyard."}
+          </p>
+        </>
+      ) : (
+        <form className="stack" onSubmit={start}>
+          <label className="row small">
+            <input type="checkbox" checked={guarded} onChange={(e) => setGuarded(e.target.checked)} />
+            Ask visitors for a password
+          </label>
+          {guarded && (
+            <div className="row wrap">
+              <label className="small" htmlFor={`share-pw-${site.domain}`}>
+                Password (user <span className="mono">guest</span>)
+              </label>
+              <input
+                id={`share-pw-${site.domain}`}
+                className="mono"
+                value={password}
+                maxLength={72}
+                onChange={(e) => setPassword(e.target.value)}
+              />
+              <button type="button" className="btn small ghost" onClick={() => setPassword(sharePassword())}>
+                New one
+              </button>
+            </div>
+          )}
+          <div className="row wrap">
+            <label className="small" htmlFor={`share-ends-${site.domain}`}>
+              Stops after
+            </label>
+            <select id={`share-ends-${site.domain}`} value={minutes} onChange={(e) => setMinutes(Number(e.target.value))}>
+              {SHARE_ENDS.map((o) => (
+                <option key={o.minutes} value={o.minutes}>
+                  {o.label}
+                </option>
+              ))}
+            </select>
+            <label className="small" htmlFor={`share-via-${site.domain}`}>
+              Through
+            </label>
+            <select
+              id={`share-via-${site.domain}`}
+              value={provider}
+              onChange={(e) => setProvider(e.target.value as ShareProvider)}
+            >
+              <option value="cloudflare">Cloudflare (downloads cloudflared)</option>
+              <option value="ssh">localhost.run over SSH (nothing to download)</option>
+            </select>
+          </div>
+          <p className="muted small">
+            {provider === "ssh"
+              ? "Uses the ssh program Windows already has. localhost.run's free links change now and then, and its terms of use apply."
+              : "Uses Cloudflare's free quick tunnels, no account needed. Cloudflare's terms of use apply."}
+          </p>
+          <div className="row centered wrap">
+            <button
+              type="submit"
+              className="btn primary"
+              disabled={busy !== null || status?.web_running === false || (guarded && !password.trim())}
+            >
+              {busy ? "Making the link…" : "Make a public link"}
+            </button>
+            {status?.web_running === false && (
+              <span className="muted small">Start the web server first (Services › Caddy).</span>
+            )}
+          </div>
+        </form>
       )}
       {busy && (
         <>

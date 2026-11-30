@@ -402,3 +402,4 @@ span.file-tree-toggle {
 .phone-qr { display: block; width: 148px; height: 148px; border-radius: 8px; overflow: hidden; flex: none; }
 .phone-qr svg { display: block; width: 100%; height: 100%; }
 .service-usage { font-variant-numeric: tabular-nums; }
+.htaccess-report { margin-top: 6px; padding: 8px 10px; border-radius: 6px; background: var(--surface-2); }

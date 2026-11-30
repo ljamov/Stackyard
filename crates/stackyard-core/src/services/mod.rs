@@ -220,7 +220,14 @@ impl ServiceManager {
                 let sites = self.sites()?;
                 let ports = Ports::choose();
                 ports.save(&self.home)?;
-                caddy::spec(&ctx, ports, &web::caddy_sites(&sites))
+                let guards = crate::share::guards(&self.home);
+                let plain: Vec<crate::sites::Site> = sites.iter().map(|s| s.site.clone()).collect();
+                let blocks = format!(
+                    "{}{}",
+                    web::caddy_sites_guarded(&sites, &guards),
+                    crate::share::caddy_blocks(&guards, &plain, ports)
+                );
+                caddy::spec(&ctx, ports, &blocks)
             }
             "mailpit" => mailpit::spec(&ctx),
             "mysql" => mysql::spec(&ctx).map(|spec| ProcessSpec { wake_on, ..spec }),
