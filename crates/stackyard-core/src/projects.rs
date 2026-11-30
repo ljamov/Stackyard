@@ -201,9 +201,8 @@ fn link_path(kind: ProjectKind, wp: &Path, source: &Path) -> Result<PathBuf> {
     Ok(wp.join("wp-content").join(dir).join(slug(source)?))
 }
 
-/// Links `link` to the folder `target`, as projects used to be linked.
-#[cfg(test)]
-fn make_link(target: &Path, link: &Path) -> Result<()> {
+/// Links `link` to the folder `target` (a junction on Windows).
+pub(crate) fn make_link(target: &Path, link: &Path) -> Result<()> {
     if let Some(parent) = link.parent() {
         std::fs::create_dir_all(parent).map_err(|source| Error::Io {
             path: parent.to_owned(),
@@ -254,7 +253,7 @@ fn make_link(target: &Path, link: &Path) -> Result<()> {
 
 /// Removes the link at `link`, never what it points to. Does nothing when
 /// it is gone, and refuses a real folder.
-fn remove_link(link: &Path) -> Result<()> {
+pub(crate) fn remove_link(link: &Path) -> Result<()> {
     let Ok(meta) = std::fs::symlink_metadata(link) else {
         return Ok(());
     };

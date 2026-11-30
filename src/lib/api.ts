@@ -256,6 +256,33 @@ export type CopiedSite = { sites: Site[]; domain: string; notes: string[] };
 export type StartupSettings = { available: boolean; with_windows: boolean; start_services: boolean };
 /** The site on a phone on the same Wi-Fi. */
 export type PhoneLink = { on: boolean; url: string | null; qr: string | null };
+
+/** A site's cache in Redis (see stackyard-core sitecache.rs). */
+export type SiteCache = {
+  kind: "wordpress" | "laravel" | "other";
+  on: boolean;
+  prefix: string;
+  /** `.env` lines that reach Redis, to copy. */
+  lines: string[];
+  redis_installed: boolean;
+  redis_running: boolean;
+  port: number;
+};
+/** A copy of a site to try changes on (see stackyard-core copies.rs). */
+export type CopyInfo = {
+  name: string;
+  domain: string;
+  parent: string;
+  folder: string;
+  created: number;
+  database?: SiteDatabase;
+  parent_database?: SiteDatabase;
+  shared?: string[];
+  merged?: number;
+};
+export type CopyFileChange = { path: string; what: "added" | "changed" | "deleted"; conflict: boolean; size: number };
+export type CopyChanges = { copy: CopyInfo; files: CopyFileChange[]; site_only: number };
+export type CopyMerged = { files: number; skipped: number; undo: string };
 /** A running process's memory, CPU time and time up. */
 export type ServiceUsage = { id: string; memory: number; cpu_ms: number; processes: number; uptime_s: number };
 /** A site's .htaccess files as web server rules. */
@@ -1106,6 +1133,17 @@ export interface Api {
   htaccessReport(domain: string): Promise<HtaccessReport>;
   phoneLink(domain: string): Promise<PhoneLink>;
   setPhoneLink(domain: string, on: boolean): Promise<PhoneLink>;
+  siteCache(domain: string): Promise<SiteCache>;
+  setSiteCache(domain: string, on: boolean): Promise<SiteCache>;
+  copiesList(parent: string | null): Promise<CopyInfo[]>;
+  copyOf(domain: string): Promise<CopyInfo | null>;
+  copyCreate(new_: { parent: string; name: string; database: boolean }): Promise<CopyInfo>;
+  copyChanges(domain: string): Promise<CopyChanges>;
+  copyMerge(domain: string, take: string[]): Promise<CopyMerged>;
+  copyUndo(domain: string, id: string): Promise<number>;
+  copyMergeDatabase(domain: string): Promise<string>;
+  copyRemove(domain: string): Promise<void>;
+  onCopyProgress(handler: (p: { parent: string; message: string }) => void): Promise<() => void>;
   serviceUsage(): Promise<ServiceUsage[]>;
   startupSettings(): Promise<StartupSettings>;
   setStartupSettings(withWindows: boolean, startServices: boolean): Promise<StartupSettings>;
@@ -1502,6 +1540,17 @@ const tauriApi: Api = {
   htaccessReport: (domain) => invoke("htaccess_report", { domain }),
   phoneLink: (domain) => invoke("phone_link", { domain }),
   setPhoneLink: (domain, on) => invoke("set_phone_link", { domain, on }),
+  siteCache: (domain) => invoke("site_cache", { domain }),
+  setSiteCache: (domain, on) => invoke("site_cache_set", { domain, on }),
+  copiesList: (parent) => invoke("copies_list", { parent }),
+  copyOf: (domain) => invoke("copy_of", { domain }),
+  copyCreate: (new_) => invoke("copy_create", { new: new_ }),
+  copyChanges: (domain) => invoke("copy_changes", { domain }),
+  copyMerge: (domain, take) => invoke("copy_merge", { domain, take }),
+  copyUndo: (domain, id) => invoke("copy_undo", { domain, id }),
+  copyMergeDatabase: (domain) => invoke("copy_merge_database", { domain }),
+  copyRemove: (domain) => invoke("copy_remove", { domain }),
+  onCopyProgress: (handler) => listen<{ parent: string; message: string }>("copy-progress", (e) => handler(e.payload)),
   serviceUsage: () => invoke("service_usage"),
   startupSettings: () => invoke("startup_settings"),
   setStartupSettings: (withWindows, startServices) => invoke("set_startup_settings", { withWindows, startServices }),

@@ -2,7 +2,7 @@
 // run in a plain browser (`npm run dev`, screenshots). The app never
 // loads this file.
 
-import type { AiApp, AiProgress, AiTool, Api, Blueprint, CleanupItem, CodeEditor, CodeEditors, CustomService, Database, DbBackup, DefenderExclusions, DefenderStatus, DoctorCheck, FfmpegProgress, FfmpegStatus, GitCommit, GitStatus, ImageFormat, ImageResult, ImagesProgress, InstallProgress, InterfaceFile, InterfaceFileName, McpStatus, McpTool, Module, PackProgress, PhoneLink, PhpMyAdminStatus, PhpSettings, PlannedFile, PreviewNotes, PreviewRequest, ProjectFileView, RemoteBackup, RemoteConnection, RemoteEntry, RemoteProgress, RuntimeFamily, RuntimeKind, RuntimeVersion, SchedulePreview, Service, ServiceProgress, ShareLink, ShareProgress, ShareStatus, Site, SiteBackup, SiteDb, SiteMoveProgress, SiteSettings, SiteSize, SiteVersion, SiteWorkers, SleepSettings, Starter, StarterProgress, StartupSettings, SystemStatus, Task, TaskInput, TaskRun, TerminalStatus, ThemeFiles, UpdateStatus, UploadIgnore, VideoFormat, VideoResult, VideosProgress, WebhookStatus, Worker, WorkerView, WorkspaceContents } from "./api";
+import type { AiApp, AiProgress, AiTool, Api, Blueprint, CleanupItem, CodeEditor, CodeEditors, CopyInfo, CustomService, Database, DbBackup, DefenderExclusions, DefenderStatus, DoctorCheck, FfmpegProgress, FfmpegStatus, GitCommit, GitStatus, ImageFormat, ImageResult, ImagesProgress, InstallProgress, InterfaceFile, InterfaceFileName, McpStatus, McpTool, Module, PackProgress, PhoneLink, PhpMyAdminStatus, PhpSettings, PlannedFile, PreviewNotes, PreviewRequest, ProjectFileView, RemoteBackup, RemoteConnection, RemoteEntry, RemoteProgress, RuntimeFamily, RuntimeKind, RuntimeVersion, SchedulePreview, Service, ServiceProgress, ShareLink, ShareProgress, ShareStatus, Site, SiteBackup, SiteCache, SiteDb, SiteMoveProgress, SiteSettings, SiteSize, SiteVersion, SiteWorkers, SleepSettings, Starter, StarterProgress, StartupSettings, SystemStatus, Task, TaskInput, TaskRun, TerminalStatus, ThemeFiles, UpdateStatus, UploadIgnore, VideoFormat, VideoResult, VideosProgress, WebhookStatus, Worker, WorkerView, WorkspaceContents } from "./api";
 import { arrange, flatten, type SiteItem } from "./siteGroups";
 import { previewCheck, inWordPress } from "./previewHelpers";
 
@@ -17,6 +17,20 @@ const consoleSend = (id: number, data: string) => {
 };
 
 export function browserApi(): Api {
+  const cached = new Set<string>();
+  const cacheOf = (domain: string): SiteCache => {
+    const prefix = domain.replace(/[^a-z0-9]/gi, "_") + ":";
+    return {
+      kind: domain.startsWith("blog") || domain.startsWith("shop") ? "wordpress" : domain.startsWith("api") ? "laravel" : "other",
+      on: cached.has(domain),
+      prefix,
+      lines: ["REDIS_URL=redis://127.0.0.1:6379", "REDIS_HOST=127.0.0.1", "REDIS_PORT=6379", `REDIS_PREFIX=${prefix}`],
+      redis_installed: true,
+      redis_running: cached.size > 0,
+      port: 6379,
+    };
+  };
+  let copies: CopyInfo[] = [];
   const family = (kind: RuntimeKind, name: string, versions: string[], available: boolean): RuntimeFamily => ({
     kind,
     name,
@@ -161,7 +175,7 @@ export function browserApi(): Api {
     mod("mailpit", "Mailpit", "service", "Catches outgoing mail for testing", false, true),
     mod("meilisearch", "Meilisearch", "service", "Fast search engine for apps, with a search preview page", false, true),
     mod("postgres", "PostgreSQL", "service", "PostgreSQL database server", false, true),
-    mod("redis", "Redis", "service", "Cache and queues (macOS and Linux)", false, true),
+    mod("redis", "Redis", "service", "Cache and queues, for WordPress object cache and Laravel cache, sessions and queues", false, true),
     mod("mongodb", "MongoDB", "service", "Document database (MongoDB Community Server, downloaded from mongodb.com)", false, true),
     mod("seaweedfs", "SeaweedFS", "service", "S3-compatible storage for uploads and buckets, like MinIO or AWS S3", false, true),
     mod("nats", "NATS", "service", "Message queue with JetStream, for jobs and events between apps", false, true),
@@ -898,11 +912,42 @@ const savedFiles = new Set<string>(["blog.stack"]);
       done: [".htaccess: sending other paths to index.php needs nothing (Caddy's PHP handling does it)", ".htaccess: /old-shop redirects to /shop (301)", "storage/.htaccess: /storage is private (403)"],
       left: [".htaccess:14: php_value upload_max_filesize 64M"],
     }),
+    copiesList: async (parent) => copies.filter((c) => parent === null || c.parent === parent),
+    copyOf: async (domain) => copies.find((c) => c.domain === domain) ?? null,
+    copyCreate: async (n) => {
+      const parent = sites.find((s) => s.domain === n.parent);
+      const made: CopyInfo = { name: n.name, domain: `${n.name}.${n.parent}`, parent: n.parent, folder: `${parent?.path ?? ""}@${n.name}`, created: Date.now(), database: n.database ? { server: "mysql", name: `${n.parent.split(".")[0]}_${n.name}` } : undefined, parent_database: n.database ? { server: "mysql", name: n.parent.split(".")[0] } : undefined };
+      copies.push(made);
+      return made;
+    },
+    copyChanges: async (domain) => ({
+      copy: copies.find((c) => c.domain === domain)!,
+      files: [
+        { path: "resources/views/home.blade.php", what: "changed", conflict: false, size: 4_210 },
+        { path: "resources/css/app.css", what: "changed", conflict: true, size: 18_400 },
+        { path: "public/images/hero.webp", what: "added", conflict: false, size: 182_000 },
+        { path: "resources/views/old-banner.blade.php", what: "deleted", conflict: false, size: 0 },
+      ],
+      site_only: 1,
+    }),
+    copyMerge: async (_domain, take) => ({ files: 3 + take.length, skipped: 1 - take.length, undo: String(Date.now()) }),
+    copyUndo: async () => 3,
+    copyMergeDatabase: async () => "2026-11-30-2300.sql.gz",
+    copyRemove: async (domain) => {
+      copies = copies.filter((c) => c.domain !== domain);
+    },
+    onCopyProgress: async () => () => {},
     phoneLink: async (domain) => phoneOf(domain),
     setPhoneLink: async (domain, on) => {
       if (on) phones.add(domain);
       else phones.delete(domain);
       return phoneOf(domain);
+    },
+    siteCache: async (domain) => cacheOf(domain),
+    setSiteCache: async (domain, on) => {
+      if (on) cached.add(domain);
+      else cached.delete(domain);
+      return cacheOf(domain);
     },
     serviceUsage: async () =>
       services

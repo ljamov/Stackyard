@@ -50,6 +50,22 @@ impl Http {
         self.get_text_as(url, None)
     }
 
+    /// Like [`Http::get_text`], for a list that a project rewrites while it
+    /// publishes (a checksum list missing the newest files for a few
+    /// minutes): fetches it again, up to twice, until `ready` says it has
+    /// what we need, then gives back the last answer either way.
+    pub fn get_text_until(&self, url: &str, ready: impl Fn(&str) -> bool) -> Result<String> {
+        let mut text = self.get_text(url)?;
+        for wait in [15, 45] {
+            if ready(&text) {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_secs(wait));
+            text = self.get_text(url)?;
+        }
+        Ok(text)
+    }
+
     /// Like [`Http::get_text`], sending `token` as a bearer token when given.
     pub fn get_text_as(&self, url: &str, token: Option<&str>) -> Result<String> {
         let fail = |e: ureq::Error| download_error(url, e);
