@@ -127,7 +127,7 @@ and pull) and a built-in MCP server for AI coding tools.
 <td valign="top">
 
 ### 🗄️ Databases and services
-- **MySQL 8.4**, **MariaDB 11.8**, **PostgreSQL 18**, **MongoDB 9.0**, and Redis 8 when you build for macOS or Linux
+- **MySQL 8.4**, **MariaDB 11.8**, **PostgreSQL 18**, **MongoDB 9.0** and **Redis 8**, with one click to keep a WordPress or Laravel site's cache in Redis
 - **Meilisearch**, **Mailpit**, **SeaweedFS** (S3 storage), **NATS** (queue), and **your own services** from simple files
 - **Databases screen**: tables, a query box that only reads until you tick Allow changes, backups and restore
 - New databases get **their own user and password**, with `.env` / `wp-config.php` lines ready to paste
@@ -332,7 +332,7 @@ See [docs/wordpress.md](docs/wordpress.md).
 | MySQL 8.4 | 3306 | All | On |
 | MariaDB 11.8 | 3306 | Windows, Linux | Off |
 | PostgreSQL 18 | 5432 | All | Off |
-| Redis 8 | 6379 | macOS, Linux (no Windows build exists) | Off |
+| Redis 8 | 6379 | Windows (built with MSYS2), macOS, Linux | Off |
 | Meilisearch 1 | 7700 | All | Off |
 | Mailpit | 1025 (SMTP), 8025 (web) | All | Off |
 | MongoDB 9.0 | 27017 | All | Off |

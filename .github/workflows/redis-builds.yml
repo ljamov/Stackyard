@@ -1,8 +1,11 @@
-# Builds Redis for macOS and Linux from the official source, checked against
-# the SHA-256 Redis publishes in github.com/redis/redis-hashes, and publishes
-# the archives with SHA-256 checksums on the rolling "redis-builds" release,
-# plus a manifest.json that the Stackyard app reads to find them. Redis has
-# no Windows release, so there is no Windows build.
+# Builds Redis for Windows, macOS and Linux from the official source, checked
+# against the SHA-256 Redis publishes in github.com/redis/redis-hashes, and
+# publishes the archives with SHA-256 checksums on the rolling "redis-builds"
+# release, plus a manifest.json that the Stackyard app reads to find them.
+#
+# Redis publishes no Windows release, so the Windows build is made with MSYS2,
+# which gives Redis the POSIX calls it needs; the MSYS2 runtime DLLs it links
+# to are shipped beside redis-server.exe.
 #
 # Each archive ships Redis's license files; the source each one was built
 # from is published next to it.
@@ -38,6 +41,7 @@ jobs:
     runs-on: ubuntu-24.04
     outputs:
       matrix: ${{ steps.plan.outputs.matrix }}
+      versions: ${{ steps.plan.outputs.versions }}
       publish: ${{ steps.plan.outputs.publish }}
     steps:
       - id: plan
@@ -82,6 +86,7 @@ jobs:
           matrix=$(jq -cn --argjson versions "$versions" --argjson platforms "$platforms" \
             '[$versions[] as $v | $platforms[] | . + $v]')
           echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+          echo "versions=$versions" >> "$GITHUB_OUTPUT"
           echo "publish=$publish" >> "$GITHUB_OUTPUT"
 
   build:
@@ -168,9 +173,114 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  build-windows:
+    name: Redis ${{ matrix.version }} (windows-x86_64)
+    needs: plan
+    runs-on: windows-2022
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.versions) }}
+    defaults:
+      run:
+        shell: msys2 {0}
+    env:
+      MAJOR: ${{ matrix.major }}
+      VERSION: ${{ matrix.version }}
+      PLATFORM: windows-x86_64
+      SOURCE_SHA256: ${{ matrix.source_sha256 }}
+    steps:
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: MSYS
+          update: true
+          install: make gcc pkgconf curl tar zip jq
+
+      - name: Download and check the source
+        run: |
+          file="redis-$VERSION.tar.gz"
+          curl -fsSL --retry 3 -o "$file" "https://download.redis.io/releases/$file"
+          actual=$(sha256sum "$file" | cut -d' ' -f1)
+          [ "$actual" = "$SOURCE_SHA256" ] \
+            || { echo "::error::SHA-256 mismatch for $file ($actual, expected $SOURCE_SHA256)"; exit 1; }
+          echo "Checksum OK: $file"
+          tar -xzf "$file"
+          mkdir -p dist
+          mv "$file" "dist/redis-$VERSION-source.tar.gz"
+
+      - name: Build
+        run: |
+          # The same choices as the other platforms: no TLS, src/ only.
+          make -C "redis-$VERSION/src" -j"$(nproc)" BUILD_TLS=no
+
+      - name: Package
+        run: |
+          name="redis-$VERSION-$PLATFORM"
+          echo "NAME=$name" >> "$GITHUB_ENV"
+          src="redis-$VERSION"
+          mkdir -p "dist/$name/bin"
+          cp "$src/src/redis-server.exe" "$src/src/redis-cli.exe" "dist/$name/bin/"
+          strip "dist/$name/bin/"*.exe
+          # The MSYS2 DLLs the programs load, found the way Windows would.
+          for exe in "dist/$name/bin/"*.exe; do
+            ldd "$exe" | awk '$3 ~ "^/usr/bin/" {print $3}'
+          done | sort -u | while read -r dll; do cp "$dll" "dist/$name/bin/"; done
+          ls "dist/$name/bin"
+          cp "$src/redis.conf" "dist/$name/"
+          for f in "$src"/LICENSE* "$src"/*LICENSE* "$src"/AGPL* "$src"/RSAL* "$src"/SSPL* "$src"/COPYING*; do
+            [ -f "$f" ] && cp "$f" "dist/$name/"
+          done
+          cp /usr/share/licenses/msys2-runtime/* "dist/$name/" 2>/dev/null || true
+          {
+            echo "Built from https://download.redis.io/releases/redis-$VERSION.tar.gz, published next to this archive as redis-$VERSION-source.tar.gz."
+            echo "Built with MSYS2 (https://www.msys2.org). The msys-*.dll files in bin are MSYS2's runtime, whose source is at https://github.com/msys2/msys2-runtime."
+          } > "dist/$name/SOURCE.txt"
+          (cd dist && zip -qr "$name.zip" "$name")
+          sha=$(sha256sum "dist/$name.zip" | cut -d' ' -f1)
+          jq -n --arg major "$MAJOR" --arg version "$VERSION" --arg platform "$PLATFORM" \
+            --arg file "$name.zip" --arg sha256 "$sha" --arg source "redis-$VERSION-source.tar.gz" \
+            '{major: $major, version: $version, platform: $platform, file: $file, sha256: $sha256, source: $source}' \
+            > "dist/$name.json"
+          cat "dist/$name.json"
+          du -sh "dist/$name.zip"
+
+      # Unpacked somewhere else and started from Windows' own shell, without
+      # MSYS2 on the PATH, the way Stackyard runs it.
+      - name: Check it runs from another folder
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          New-Item -ItemType Directory -Force elsewhere, data | Out-Null
+          Expand-Archive "dist/$env:NAME.zip" elsewhere
+          $env:PATH = "C:\Windows\System32;C:\Windows"
+          $bin = Join-Path $PWD "elsewhere/$env:NAME/bin"
+          & "$bin/redis-server.exe" --version
+          $data = (Join-Path $PWD data) -replace '\\', '/'
+          $p = Start-Process "$bin/redis-server.exe" -ArgumentList "--bind 127.0.0.1 --port 6390 --dir `"$data`" --save `"`" --logfile `"`"" -PassThru -NoNewWindow
+          $ok = $false
+          foreach ($i in 1..30) {
+            if ((& "$bin/redis-cli.exe" -p 6390 ping 2>$null) -eq "PONG") { $ok = $true; break }
+            Start-Sleep -Milliseconds 500
+          }
+          if (-not $ok) { throw "redis-server did not answer" }
+          & "$bin/redis-cli.exe" -p 6390 set check ok | Out-Null
+          if ((& "$bin/redis-cli.exe" -p 6390 get check) -ne "ok") { throw "get returned the wrong value" }
+          & "$bin/redis-cli.exe" -p 6390 shutdown nosave 2>$null
+          Stop-Process -Id $p.Id -ErrorAction SilentlyContinue
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: redis-${{ matrix.version }}-windows-x86_64
+          path: |
+            dist/*.zip
+            dist/*.json
+          if-no-files-found: error
+          retention-days: 7
+
   publish:
     name: Publish
-    needs: [plan, build]
+    needs: [plan, build, build-windows]
     # Publish whatever built, even if some platforms failed.
     if: ${{ !cancelled() && needs.plan.outputs.publish == 'true' }}
     runs-on: ubuntu-24.04
@@ -194,7 +304,7 @@ jobs:
 
           if ! gh release view "$TAG" -R "$REPO" >/dev/null 2>&1; then
             gh release create "$TAG" -R "$REPO" --latest=false --title "Redis builds" \
-              --notes "Redis for Stackyard, built for macOS and Linux from the official Redis source, which is published here too. Each archive includes Redis's license files. manifest.json lists every build with its SHA-256 checksum."
+              --notes "Redis for Stackyard, built for Windows, macOS and Linux from the official Redis source, which is published here too. Each archive includes Redis's license files. manifest.json lists every build with its SHA-256 checksum."
           fi
 
           mkdir -p old
@@ -214,7 +324,7 @@ jobs:
           cat manifest.json
 
           # Archives first, so the manifest never points at a missing file.
-          gh release upload "$TAG" -R "$REPO" --clobber dist/*.tar.gz
+          gh release upload "$TAG" -R "$REPO" --clobber dist/*.tar.gz dist/*.zip
           gh release upload "$TAG" -R "$REPO" --clobber manifest.json
 
           # Remove archives and sources the manifest no longer lists.

@@ -1,8 +1,9 @@
 //! Redis, for caches and queues. Redis publishes source only, so a CI job
-//! (`.github/workflows/redis-builds.yml`) builds it for macOS and Linux from
-//! the official source, checked against the SHA-256 Redis publishes, and
-//! publishes a manifest with each archive's SHA-256. Redis has no Windows
-//! release, so Stackyard doesn't offer it there.
+//! (`.github/workflows/redis-builds.yml`) builds it for Windows, macOS and
+//! Linux from the official source, checked against the SHA-256 Redis
+//! publishes, and publishes a manifest with each archive's SHA-256. The
+//! Windows build is made with MSYS2 and carries MSYS2's runtime DLLs beside
+//! `redis-server.exe`.
 
 use super::{slash, Context};
 use crate::catalog::ServiceDef;

@@ -256,6 +256,18 @@ export type CopiedSite = { sites: Site[]; domain: string; notes: string[] };
 export type StartupSettings = { available: boolean; with_windows: boolean; start_services: boolean };
 /** The site on a phone on the same Wi-Fi. */
 export type PhoneLink = { on: boolean; url: string | null; qr: string | null };
+
+/** A site's cache in Redis (see stackyard-core sitecache.rs). */
+export type SiteCache = {
+  kind: "wordpress" | "laravel" | "other";
+  on: boolean;
+  prefix: string;
+  /** `.env` lines that reach Redis, to copy. */
+  lines: string[];
+  redis_installed: boolean;
+  redis_running: boolean;
+  port: number;
+};
 /** A running process's memory, CPU time and time up. */
 export type ServiceUsage = { id: string; memory: number; cpu_ms: number; processes: number; uptime_s: number };
 /** A site's .htaccess files as web server rules. */
@@ -1106,6 +1118,8 @@ export interface Api {
   htaccessReport(domain: string): Promise<HtaccessReport>;
   phoneLink(domain: string): Promise<PhoneLink>;
   setPhoneLink(domain: string, on: boolean): Promise<PhoneLink>;
+  siteCache(domain: string): Promise<SiteCache>;
+  setSiteCache(domain: string, on: boolean): Promise<SiteCache>;
   serviceUsage(): Promise<ServiceUsage[]>;
   startupSettings(): Promise<StartupSettings>;
   setStartupSettings(withWindows: boolean, startServices: boolean): Promise<StartupSettings>;
@@ -1502,6 +1516,8 @@ const tauriApi: Api = {
   htaccessReport: (domain) => invoke("htaccess_report", { domain }),
   phoneLink: (domain) => invoke("phone_link", { domain }),
   setPhoneLink: (domain, on) => invoke("set_phone_link", { domain, on }),
+  siteCache: (domain) => invoke("site_cache", { domain }),
+  setSiteCache: (domain, on) => invoke("site_cache_set", { domain, on }),
   serviceUsage: () => invoke("service_usage"),
   startupSettings: () => invoke("startup_settings"),
   setStartupSettings: (withWindows, startServices) => invoke("set_startup_settings", { withWindows, startServices }),
