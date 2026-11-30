@@ -438,6 +438,7 @@ pub async fn import_site(
     let options = ImportOptions {
         name: name.map(|n| n.trim().to_string()),
         path: folder.filter(|f| !f.trim().is_empty()).map(PathBuf::from),
+        ..Default::default()
     };
     let mut progress = pack_progress(&app, path.clone());
     let (site, warning) = blocking(move || {
@@ -709,4 +710,131 @@ pub async fn undo_live_paths(app: AppHandle, domain: String) -> CmdResult<livepa
         livepaths::undo_site(engine.manager(), engine.supervisor(), &domain).map_err(err)
     })
     .await
+}
+
+/// A new site made from another one (duplicate or blueprint).
+#[derive(Serialize)]
+pub struct CopiedView {
+    sites: Vec<SiteView>,
+    domain: String,
+    notes: Vec<String>,
+}
+
+fn copied(app: &AppHandle, made: (Site, Vec<String>)) -> CmdResult<CopiedView> {
+    sites_changed(app);
+    Ok(CopiedView {
+        sites: site_views()?,
+        domain: made.0.domain(),
+        notes: made.1,
+    })
+}
+
+/// A copy of a site under a new name, with its own folder and database.
+#[tauri::command]
+pub async fn duplicate_site(app: AppHandle, domain: String, name: String) -> CmdResult<CopiedView> {
+    require("sitebackups")?;
+    let (site, _) = find_site(&domain)?;
+    let mut progress = pack_progress(&app, domain);
+    let made = blocking(move || {
+        stackyard_core::sitecopy::duplicate(&paths::home(), &site, name.trim(), &mut progress)
+            .map_err(err)
+    })
+    .await?;
+    copied(&app, made)
+}
+
+#[tauri::command]
+pub fn list_blueprints() -> Vec<stackyard_core::sitecopy::Blueprint> {
+    stackyard_core::sitecopy::blueprints(&paths::home())
+}
+
+#[tauri::command]
+pub async fn save_blueprint(
+    app: AppHandle,
+    domain: String,
+    title: String,
+) -> CmdResult<stackyard_core::sitecopy::Blueprint> {
+    require("sitebackups")?;
+    if title.trim().is_empty() {
+        return Err("Give the blueprint a name".into());
+    }
+    let (site, _) = find_site(&domain)?;
+    let mut progress = pack_progress(&app, domain);
+    blocking(move || {
+        stackyard_core::sitecopy::save_blueprint(&paths::home(), &site, &title, &mut progress)
+            .map_err(err)
+    })
+    .await
+}
+
+#[tauri::command]
+pub fn remove_blueprint(id: String) -> CmdResult<Vec<stackyard_core::sitecopy::Blueprint>> {
+    let home = paths::home();
+    stackyard_core::sitecopy::remove_blueprint(&home, &id).map_err(err)?;
+    Ok(stackyard_core::sitecopy::blueprints(&home))
+}
+
+#[tauri::command]
+pub async fn site_from_blueprint(
+    app: AppHandle,
+    id: String,
+    name: String,
+    folder: Option<String>,
+) -> CmdResult<CopiedView> {
+    require("sitebackups")?;
+    let path = folder.filter(|f| !f.trim().is_empty()).map(PathBuf::from);
+    let mut progress = pack_progress(&app, id.clone());
+    let made = blocking(move || {
+        stackyard_core::sitecopy::from_blueprint(
+            &paths::home(),
+            &id,
+            name.trim(),
+            path,
+            &mut progress,
+        )
+        .map_err(err)
+    })
+    .await?;
+    copied(&app, made)
+}
+
+/// A new name for a site; WordPress's database follows.
+#[tauri::command]
+pub async fn change_site_address(
+    app: AppHandle,
+    domain: String,
+    name: String,
+) -> CmdResult<CopiedView> {
+    let (site, parked) = find_site(&domain)?;
+    if parked {
+        return Err(
+            "This site's name comes from its parked folder. Rename the folder instead.".into(),
+        );
+    }
+    let engine = app.state::<Arc<Engine>>().inner().clone();
+    let home = paths::home();
+    let made = blocking(move || {
+        // Its processes carry the old name; the web server starts them again.
+        stop_site_processes(&engine, &site);
+        let _ = share::stop(engine.supervisor(), &site);
+        let made = stackyard_core::sitecopy::change_address(&home, &domain, &name).map_err(err)?;
+        stackyard_core::thumbnails::forget(&home, &domain);
+        Ok(made)
+    })
+    .await?;
+    copied(&app, made)
+}
+
+/// Backs up a WordPress site, then empties its database for a fresh install.
+#[tauri::command]
+pub async fn reset_wordpress(app: AppHandle, domain: String) -> CmdResult<String> {
+    require("sitebackups")?;
+    let (site, _) = find_site(&domain)?;
+    let mut progress = pack_progress(&app, domain);
+    let file = blocking(move || {
+        stackyard_core::sitecopy::reset_wordpress(&paths::home(), &site, &mut progress).map_err(err)
+    })
+    .await?;
+    sites_changed(&app);
+    Ok(file)
 }

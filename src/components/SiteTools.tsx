@@ -25,6 +25,8 @@ import { rovingGroup, rovingKeys } from "../lib/focus";
 import { WordPressTools } from "./wordpress/WordPressTools";
 import { WpPackageTab } from "./WpPackage";
 import { WorkersTab } from "./SiteWorkers";
+import { ProjectFileCard } from "./ProjectFile";
+import { ChangeAddress, SiteCopies } from "./SiteCopies";
 import type { LiveAsk } from "./wordpress/Live";
 import { wp, type WpEnvironment } from "../lib/wordpress";
 import { Keep, useBusy, useRememberedTab } from "../lib/tabLife";
@@ -400,6 +402,7 @@ function SettingsTab({ site, onChanged }: { site: Site; onChanged: Changed }) {
   useBusy(saving);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
+  const [reload, setReload] = useState(0);
 
   useEffect(() => {
     api
@@ -417,7 +420,7 @@ function SettingsTab({ site, onChanged }: { site: Site; onChanged: Changed }) {
         setNoAddress(i.settings.no_address ?? false);
       })
       .catch((e) => setError(errorText(e)));
-  }, [site.domain]);
+  }, [site.domain, reload]);
 
   async function save(e: FormEvent) {
     e.preventDefault();
@@ -458,6 +461,7 @@ function SettingsTab({ site, onChanged }: { site: Site; onChanged: Changed }) {
   return (
     <>
       <ProjectType site={site} onChanged={onChanged} />
+      <ChangeAddress site={site} onChanged={onChanged} />
       <form className="stack form" onSubmit={save} aria-label={`Settings for ${site.domain}`}>
         <div className="form-grid">
           <div className="field">
@@ -599,6 +603,13 @@ function SettingsTab({ site, onChanged }: { site: Site; onChanged: Changed }) {
           </div>
         </div>
       </form>
+      <ProjectFileCard
+        site={site}
+        onApplied={() => {
+          setReload((n) => n + 1);
+          onChanged();
+        }}
+      />
     </>
   );
 }
@@ -795,6 +806,7 @@ function BackupsTab({ site, onChanged }: { site: Site; onChanged: Changed }) {
           </div>
         ))
       )}
+      {isOn("sitebackups") && <SiteCopies site={site} onChanged={onChanged} />}
     </div>
   );
 }

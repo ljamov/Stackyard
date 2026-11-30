@@ -2,7 +2,7 @@
 // them: an empty folder first (or one with files in it already), then the
 // starters Stackyard makes, and for sites the other ways to bring one in.
 
-import type { Category, ProjectKind, Starter } from "./api";
+import type { Blueprint, Category, ProjectKind, Starter } from "./api";
 
 export type Template = { id: string; name: string; description: string; brand: string } & (
   /** An empty or existing folder, with a runtime to pick. */
@@ -15,6 +15,8 @@ export type Template = { id: string; name: string; description: string; brand: s
   | { via: "clone" }
   /** A site from a Stackyard export file or a backup, on the Import backup screen. */
   | { via: "import" }
+  /** A copy of a site the user saved as a blueprint. */
+  | { via: "blueprint"; blueprint: string }
 );
 
 /** Starters' logos, where the starter's own id is not a logo's. */
@@ -30,6 +32,7 @@ export function templatesFor(
   category: Category,
   starters: Starter[],
   can: { clone: boolean; import: boolean },
+  blueprints: Blueprint[] = [],
 ): Template[] {
   const fromStarters = starters
     .filter((s) => s.category === category)
@@ -49,6 +52,16 @@ export function templatesFor(
   };
   return [
     { id: "empty-site", name: "Empty site", description: "A new folder, or one with your site's files in it already; pick what it runs on", brand: "", via: "folder", kind: "website" },
+    ...blueprints.map(
+      (b): Template => ({
+        id: `blueprint:${b.id}`,
+        name: b.name,
+        description: `Your blueprint: ${b.runtime}${b.has_database ? ", with its database" : ""}. The copy gets its own folder and database`,
+        brand: "",
+        via: "blueprint",
+        blueprint: b.id,
+      }),
+    ),
     ...fromStarters.sort((a, b) => rank(a) - rank(b)),
     ...(can.clone
       ? [{ id: "clone", name: "Clone a live WordPress", description: "Copy a WordPress site from its server (FTP or SFTP) with its database", brand: "wordpress", via: "clone" } as Template]
