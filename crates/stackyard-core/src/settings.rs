@@ -48,6 +48,10 @@ pub struct Settings {
     /// Sleep when idle; see [`crate::wake`].
     #[serde(skip_serializing_if = "SleepSettings::is_default")]
     pub sleep: SleepSettings,
+    /// Start the services that were set up when Stackyard opens (with
+    /// Windows, for example).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub start_all_on_open: bool,
 }
 
 /// Which processes sleep when nobody uses them, and after how long.
@@ -115,6 +119,7 @@ impl Default for Settings {
             interface: toml::Table::new(),
             upload_ignore: UploadIgnore::default(),
             sleep: SleepSettings::default(),
+            start_all_on_open: false,
         }
     }
 }

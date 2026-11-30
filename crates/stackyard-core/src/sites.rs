@@ -155,6 +155,15 @@ pub struct SiteSettings {
     /// which makes or unlinks a WordPress; saving settings keeps it.
     #[serde(default, skip_serializing_if = "Project::is_default")]
     pub project: Project,
+    /// Names under the site's address that reach it too, e.g. `api` for
+    /// `api.shop.stack` (WordPress multisite, apps that route by name).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub subdomains: Vec<String>,
+    /// The port that opens the site from other devices on the network (a
+    /// phone on the same Wi-Fi), over plain HTTP. `None`: this computer only.
+    /// Changed only by [`SiteStore::set_lan_port`]; saving settings keeps it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lan_port: Option<u16>,
     /// Commands kept running beside the site, see [`crate::workers`].
     /// Changed only by [`SiteStore::set_workers`]; saving settings keeps them.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -235,6 +244,29 @@ impl SiteSettings {
         {
             return bad("the start command must be one line".into());
         }
+        let mut subdomains: Vec<String> = Vec::new();
+        for raw in &self.subdomains {
+            let name = raw.trim().trim_matches('.').to_ascii_lowercase();
+            if name.is_empty() {
+                continue;
+            }
+            let ok = name.split('.').all(|label| {
+                !label.is_empty()
+                    && label.len() <= 63
+                    && !label.starts_with('-')
+                    && !label.ends_with('-')
+                    && label.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+            });
+            if !ok {
+                return bad(format!(
+                    "{name:?} is not a usable name; use letters, digits and -, like api or admin"
+                ));
+            }
+            if !subdomains.contains(&name) {
+                subdomains.push(name);
+            }
+        }
+        self.subdomains = subdomains;
         if let Some(db) = &self.database {
             if !["mysql", "postgres"].contains(&db.server.as_str()) {
                 return bad(format!("unknown database server {:?}", db.server));
@@ -355,9 +387,27 @@ impl SiteStore {
         site.settings = SiteSettings {
             project: before.settings.project.clone(),
             workers: before.settings.workers.clone(),
+            lan_port: before.settings.lan_port,
             ..settings
         };
         Ok((before, site.clone()))
+    }
+
+    /// Opens the site to other devices on the network on `port`, or closes
+    /// it with `None`. Returns the site as it is now.
+    pub fn set_lan_port(&mut self, name_or_domain: &str, port: Option<u16>) -> Result<Site> {
+        if let Some(port) = port {
+            let taken = self
+                .sites
+                .iter()
+                .any(|s| s.domain() != name_or_domain && s.settings.lan_port == Some(port));
+            if taken {
+                return Err(Error::Shell(format!("another site uses port {port}")));
+            }
+        }
+        let site = self.get_mut(name_or_domain)?;
+        site.settings.lan_port = port;
+        Ok(site.clone())
     }
 
     /// Replaces a site's background workers. Returns the site as it is now.

@@ -39,10 +39,12 @@ mod ai;
 mod aiapps;
 mod applog;
 mod approvals;
+mod autostart;
 mod console;
 mod dbtools;
 mod doctor;
 mod perf;
+mod phone;
 mod phpsettings;
 mod projectfile;
 mod remote;
@@ -711,6 +713,42 @@ fn service_log(id: String, engine: State<'_, Arc<Engine>>) -> CmdResult<Vec<Stri
         return Err(format!("unknown service {id:?}"));
     }
     engine.supervisor().tail_log(&id, 200).map_err(err)
+}
+
+#[derive(Serialize)]
+struct ServiceUsage {
+    id: String,
+    memory: u64,
+    cpu_ms: u64,
+    processes: u32,
+    uptime_s: u64,
+}
+
+/// Memory, CPU time and time up of each running service (and the PHP
+/// processes, which count with the web server). Read only when asked.
+#[tauri::command]
+async fn service_usage(engine: State<'_, Arc<Engine>>) -> CmdResult<Vec<ServiceUsage>> {
+    let engine = engine.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        engine
+            .supervisor()
+            .states()
+            .into_iter()
+            .filter_map(|(id, _)| {
+                let (pid, up) = engine.supervisor().uptime(&id)?;
+                let usage = stackyard_core::usage::of_tree(pid)?;
+                Some(ServiceUsage {
+                    id,
+                    memory: usage.memory,
+                    cpu_ms: usage.cpu_ms,
+                    processes: usage.processes,
+                    uptime_s: up.as_secs(),
+                })
+            })
+            .collect()
+    })
+    .await
+    .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -2675,6 +2713,13 @@ pub fn run() {
             doctor::doctor_fix,
             sleep::sleep_settings,
             workers::site_workers,
+            service_usage,
+            phone::phone_link,
+            phone::set_phone_link,
+            autostart::startup_settings,
+            autostart::set_startup_settings,
+            sitetools::site_running,
+            sitetools::set_site_running,
             sitetools::duplicate_site,
             sitetools::list_blueprints,
             sitetools::save_blueprint,
@@ -2799,6 +2844,22 @@ pub fn run() {
                 let _ = handle.emit("sites-changed", ());
                 tray::changed(&handle);
             });
+            // Opened by Windows at sign-in: the tray only, without the
+            // window and its web view.
+            if std::env::args().any(|a| a == autostart::HIDDEN_ARG) {
+                if let Some(window) = app.get_webview_window("main") {
+                    let _ = window.destroy();
+                }
+            }
+            if Settings::load().is_ok_and(|s| s.start_all_on_open) {
+                let engine = app.state::<Arc<Engine>>().inner().clone();
+                std::thread::spawn(move || {
+                    let (_, problems) = engine.start_all();
+                    for p in problems {
+                        crate::applog::error(&p);
+                    }
+                });
+            }
             perf::mark("setup_done");
             applog::info("tray and control connection ready");
             Ok(())

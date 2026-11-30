@@ -27,6 +27,7 @@ import { WpPackageTab } from "./WpPackage";
 import { WorkersTab } from "./SiteWorkers";
 import { ProjectFileCard } from "./ProjectFile";
 import { ChangeAddress, SiteCopies } from "./SiteCopies";
+import { PhoneCard } from "./PhoneCard";
 import type { LiveAsk } from "./wordpress/Live";
 import { wp, type WpEnvironment } from "../lib/wordpress";
 import { Keep, useBusy, useRememberedTab } from "../lib/tabLife";
@@ -395,6 +396,7 @@ function SettingsTab({ site, onChanged }: { site: Site; onChanged: Changed }) {
   const [env, setEnv] = useState("");
   const [php, setPhp] = useState("");
   const [command, setCommand] = useState("");
+  const [subdomains, setSubdomains] = useState("");
   const [dbName, setDbName] = useState("");
   const [dbServer, setDbServer] = useState<"mysql" | "postgres">("mysql");
   const [noAddress, setNoAddress] = useState(false);
@@ -415,6 +417,7 @@ function SettingsTab({ site, onChanged }: { site: Site; onChanged: Changed }) {
         setEnv(joinLines(i.settings.env, "="));
         setPhp(joinLines(i.settings.php, " = "));
         setCommand(i.settings.command ?? "");
+        setSubdomains((i.settings.subdomains ?? []).join(", "));
         setDbName(i.settings.database?.name ?? "");
         setDbServer(i.settings.database?.server ?? i.detected_database?.server ?? "mysql");
         setNoAddress(i.settings.no_address ?? false);
@@ -440,6 +443,10 @@ function SettingsTab({ site, onChanged }: { site: Site; onChanged: Changed }) {
         env: parseLines(env, "="),
         php: parseLines(php, "="),
         command: command.trim() || null,
+        subdomains: subdomains
+          .split(/[\s,]+/)
+          .map((x) => x.trim())
+          .filter(Boolean),
         database: dbName.trim() ? { server: dbServer, name: dbName.trim() } : null,
       };
       const result = await api.saveSiteSettings(site.domain, cleared ? info!.tld : tld, https, settings);
@@ -550,6 +557,23 @@ function SettingsTab({ site, onChanged }: { site: Site; onChanged: Changed }) {
               {info.port !== null && ` It replaces the usual server and gets port ${info.port} in PORT.`}
             </span>
           </div>
+          {!noAddress && (
+            <div className="field">
+              <label htmlFor={`st-subs-${site.domain}`}>Other names</label>
+              <input
+                id={`st-subs-${site.domain}`}
+                className="mono"
+                value={subdomains}
+                placeholder="e.g. api, admin"
+                onChange={(e) => setSubdomains(e.target.value)}
+                spellCheck={false}
+              />
+              <span className="muted small">
+                Names under the address that reach this site too, like api.{site.domain}, for apps that route by name and
+                WordPress multisite.
+              </span>
+            </div>
+          )}
         </div>
         <div className="form-grid">
           <div className="field">
@@ -939,6 +963,7 @@ function ShareTab({ site }: { site: Site }) {
           </button>
         </p>
       )}
+      <PhoneCard site={site} />
     </div>
   );
 }

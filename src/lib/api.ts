@@ -46,6 +46,8 @@ export type SiteSettings = {
   database?: SiteDatabase | null;
   /** An app with no local address of its own. */
   no_address?: boolean;
+  /** Names under the address that reach the site too, e.g. "api". */
+  subdomains?: string[];
 };
 
 export type SiteSettingsInfo = {
@@ -172,6 +174,12 @@ export type ProjectFileView = { path: string; exists: boolean; changes: string[]
 export type Blueprint = { id: string; name: string; runtime: string; has_database: boolean; size: number; created: number };
 /** A site made from another (a duplicate or a blueprint). */
 export type CopiedSite = { sites: Site[]; domain: string; notes: string[] };
+/** Start with Windows (in the tray) and starting the services on open. */
+export type StartupSettings = { available: boolean; with_windows: boolean; start_services: boolean };
+/** The site on a phone on the same Wi-Fi. */
+export type PhoneLink = { on: boolean; url: string | null; qr: string | null };
+/** A running process's memory, CPU time and time up. */
+export type ServiceUsage = { id: string; memory: number; cpu_ms: number; processes: number; uptime_s: number };
 export type SiteWorkers = { workers: WorkerView[]; suggestions: Worker[]; parked: boolean };
 
 export type Service = {
@@ -969,6 +977,13 @@ export interface Api {
   workerAction(domain: string, name: string, action: "start" | "stop" | "restart"): Promise<SiteWorkers>;
   workerLog(domain: string, name: string): Promise<string[]>;
   projectFile(domain: string): Promise<ProjectFileView>;
+  phoneLink(domain: string): Promise<PhoneLink>;
+  setPhoneLink(domain: string, on: boolean): Promise<PhoneLink>;
+  serviceUsage(): Promise<ServiceUsage[]>;
+  startupSettings(): Promise<StartupSettings>;
+  setStartupSettings(withWindows: boolean, startServices: boolean): Promise<StartupSettings>;
+  siteRunning(domain: string): Promise<boolean>;
+  setSiteRunning(domain: string, on: boolean): Promise<boolean>;
   duplicateSite(domain: string, name: string): Promise<CopiedSite>;
   listBlueprints(): Promise<Blueprint[]>;
   saveBlueprint(domain: string, title: string): Promise<Blueprint>;
@@ -1319,6 +1334,13 @@ const tauriApi: Api = {
   workerAction: (domain, name, action) => invoke("worker_action", { domain, name, action }),
   workerLog: (domain, name) => invoke("worker_log", { domain, name }),
   projectFile: (domain) => invoke("project_file", { domain }),
+  phoneLink: (domain) => invoke("phone_link", { domain }),
+  setPhoneLink: (domain, on) => invoke("set_phone_link", { domain, on }),
+  serviceUsage: () => invoke("service_usage"),
+  startupSettings: () => invoke("startup_settings"),
+  setStartupSettings: (withWindows, startServices) => invoke("set_startup_settings", { withWindows, startServices }),
+  siteRunning: (domain) => invoke("site_running", { domain }),
+  setSiteRunning: (domain, on) => invoke("set_site_running", { domain, on }),
   duplicateSite: (domain, name) => invoke("duplicate_site", { domain, name }),
   listBlueprints: () => invoke("list_blueprints"),
   saveBlueprint: (domain, title) => invoke("save_blueprint", { domain, title }),
@@ -1806,6 +1828,14 @@ function browserApi(): Api {
   ];
   const phpPreview: Record<string, PhpSettings> = {};
   let blueprints: Blueprint[] = [{ id: "shop-starter.zip", name: "Shop starter", runtime: "PHP 8.4", has_database: true, size: 61_400_000, created: Date.now() - 86_400_000 }];
+  let startup: StartupSettings = { available: true, with_windows: false, start_services: false };
+  const runningSites = new Set<string>(["shop.stack"]);
+  const phones = new Set<string>();
+  const phoneOf = (domain: string): PhoneLink => {
+    if (!phones.has(domain)) return { on: false, url: null, qr: null };
+    const cells = Array.from({ length: 25 * 25 }, (_, k) => ((k * 7919) % 11 < 5 ? `M${(k % 25) + 4} ${Math.floor(k / 25) + 4}h1v1h-1z` : "")).join("");
+    return { on: true, url: "http://192.168.1.20:8800", qr: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 33 33"><rect width="33" height="33" fill="white"/><path d="${cells}" fill="black"/></svg>` };
+  };
   const savedFiles = new Set<string>(["blog.stack"]);
   const appliedFiles = new Set<string>();
   const previewProjectFile = (domain: string): ProjectFileView => {
@@ -2317,6 +2347,24 @@ function browserApi(): Api {
     sleepSettings: async () => sleep,
     siteWorkers: async (domain) => workersOf(domain),
     projectFile: async (domain) => previewProjectFile(domain),
+    phoneLink: async (domain) => phoneOf(domain),
+    setPhoneLink: async (domain, on) => {
+      if (on) phones.add(domain);
+      else phones.delete(domain);
+      return phoneOf(domain);
+    },
+    serviceUsage: async () =>
+      services
+        .filter((s) => s.state === "running")
+        .map((s, i) => ({ id: s.id, memory: [212, 48, 96][i % 3] * 1024 * 1024, cpu_ms: Math.round(performance.now() / (8 + i)), processes: s.id === "caddy" ? 1 : 2, uptime_s: 3600 + i * 900 })),
+    startupSettings: async () => startup,
+    setStartupSettings: async (with_windows, start_services) => (startup = { ...startup, with_windows, start_services }),
+    siteRunning: async (domain) => runningSites.has(domain),
+    setSiteRunning: async (domain, on) => {
+      if (on) runningSites.add(domain);
+      else runningSites.delete(domain);
+      return on;
+    },
     duplicateSite: async (domain, name) => {
       if (!/^[a-z0-9-]+$/i.test(name)) throw "use letters, digits and - for the name";
       const from = sites.find((x) => x.domain === domain);

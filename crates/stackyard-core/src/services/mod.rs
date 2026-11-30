@@ -501,7 +501,17 @@ impl ServiceManager {
             .sites()?
             .iter()
             .filter(|s| !s.site.settings.no_address)
-            .map(ServedSite::domain)
+            .flat_map(|s| {
+                let domain = s.domain();
+                let subs: Vec<String> = s
+                    .site
+                    .settings
+                    .subdomains
+                    .iter()
+                    .map(|sub| format!("{sub}.{domain}"))
+                    .collect();
+                std::iter::once(domain).chain(subs)
+            })
             .collect();
         Ok(Wanted::new(
             self.platform.os,

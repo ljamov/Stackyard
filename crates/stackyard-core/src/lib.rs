@@ -53,6 +53,7 @@ pub mod supervisor;
 pub mod system;
 pub mod themes;
 pub mod thumbnails;
+pub mod usage;
 pub mod videos;
 pub mod wake;
 pub mod web;

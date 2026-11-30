@@ -137,6 +137,78 @@ impl Engine {
         self.start(&service)
     }
 
+    /// Everything one site needs: its database server, the web server, and
+    /// its own processes (dev or app server, PHP, workers set to start with
+    /// the web server). Other sites are left as they are.
+    pub fn start_site(&self, domain: &str) -> Result<()> {
+        let sites = self.manager.sites()?;
+        let served = sites
+            .iter()
+            .find(|s| s.domain() == domain)
+            .ok_or_else(|| Error::SiteNotFound(domain.to_string()))?;
+        // A site without a database is fine.
+        if let Err(e) = self.start_site_database(&served.site) {
+            eprintln!("{domain}: {e}");
+        }
+        if !self.is_running("caddy") {
+            // Starting the web server starts every site's own processes.
+            return self.start("caddy");
+        }
+        let one = std::slice::from_ref(served);
+        let home = self.manager.home();
+        let runtimes = crate::runtimes::RuntimeManager::new(home);
+        for spec in crate::web::php_processes(home, one, &runtimes)?
+            .into_iter()
+            .chain(crate::web::dev_servers(home, one))
+        {
+            self.supervisor.start(spec)?;
+        }
+        for w in served.site.settings.workers.iter().filter(|w| w.auto_start) {
+            self.manager
+                .start_worker(&self.supervisor, domain, &w.name, false)?;
+        }
+        Ok(())
+    }
+
+    /// Stops what runs only for this site (its dev or app server, its own
+    /// PHP process and its workers). The web server, shared PHP and the
+    /// databases keep running for the other sites.
+    pub fn stop_site(&self, site: &Site) -> Result<()> {
+        for id in self.site_processes(site) {
+            if self.supervisor.state(&id) != ProcessState::Stopped {
+                self.supervisor.stop(&id)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Processes that run only for `site`, running or not.
+    fn site_processes(&self, site: &Site) -> Vec<String> {
+        let dev = crate::web::dev_server_id(&site.key());
+        let workers = crate::workers::prefix(&site.key());
+        let own = format!("-{}", site.domain());
+        self.supervisor
+            .states()
+            .into_iter()
+            .map(|(id, _)| id)
+            .filter(|id| {
+                *id == dev
+                    || id.starts_with(&workers)
+                    || (id.starts_with("php-") && id.ends_with(&own))
+            })
+            .collect()
+    }
+
+    /// The web server runs and so does each of the site's own processes.
+    pub fn site_running(&self, site: &Site) -> bool {
+        self.is_running("caddy")
+            && self
+                .site_processes(site)
+                .iter()
+                .filter(|id| !id.starts_with("worker-"))
+                .all(|id| self.is_running(id))
+    }
+
     /// After the web server starts: the database servers of the sites set
     /// to start theirs with it. One whose port another server has is left
     /// alone, so a running database is never stopped behind the user's back.

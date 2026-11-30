@@ -8,6 +8,7 @@ import { closeTab, setLayout, siteTab, type TabId } from "../lib/layout";
 import { BrandIcon } from "../components/BrandIcon";
 import { Icon } from "../components/Icon";
 import { LivePaths } from "../components/LivePaths";
+import { SiteRunSwitch } from "../components/SiteRunSwitch";
 import { SiteActions } from "../components/SiteActions";
 import { SiteSizeFacts } from "../components/SiteSize";
 import { SiteThumb } from "../components/SiteThumb";
@@ -79,6 +80,7 @@ export function SitePage({ domain }: { domain: string }) {
               <Icon name="external" />
               {t("Open in browser")}
             </button>
+            <SiteRunSwitch site={site} onError={setError} />
             <SiteActions site={site} onRun={(open) => void run(open)} onRemove={() => setRemoving(true)} />
           </div>
         </div>

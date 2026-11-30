@@ -291,6 +291,16 @@ impl Supervisor {
         states
     }
 
+    /// A running process's id and how long it has been up.
+    pub fn uptime(&self, id: &str) -> Option<(u32, Duration)> {
+        let entries = self.shared.lock();
+        let entry = entries.get(id)?;
+        match entry.state {
+            ProcessState::Running { pid } => Some((pid, entry.started_at.elapsed())),
+            _ => None,
+        }
+    }
+
     pub fn log_path(&self, id: &str) -> PathBuf {
         log_path(&self.shared.log_dir, id)
     }
