@@ -69,27 +69,101 @@ pub fn program() -> Option<PathBuf> {
         .into_iter()
         .map(|dir| dir.join(name))
         .find(|p| p.is_file());
-    on_path.or_else(|| {
-        if !cfg!(windows) {
-            return None;
-        }
-        ["ProgramFiles", "ProgramW6432", "LOCALAPPDATA"]
-            .iter()
-            .filter_map(std::env::var_os)
-            .flat_map(|base| {
-                let base = PathBuf::from(base);
-                [
-                    base.join("Git").join("cmd").join(name),
-                    base.join("Programs").join("Git").join("cmd").join(name),
-                ]
-            })
-            .find(|p| p.is_file())
-    })
+    on_path
+        .or_else(|| {
+            if !cfg!(windows) {
+                return None;
+            }
+            ["ProgramFiles", "ProgramW6432", "LOCALAPPDATA"]
+                .iter()
+                .filter_map(std::env::var_os)
+                .flat_map(|base| {
+                    let base = PathBuf::from(base);
+                    [
+                        base.join("Git").join("cmd").join(name),
+                        base.join("Programs").join("Git").join("cmd").join(name),
+                    ]
+                })
+                .find(|p| p.is_file())
+        })
+        .or_else(|| {
+            let own = own_program(&crate::paths::home());
+            own.is_file().then_some(own)
+        })
+}
+
+/// Where Stackyard keeps the Git it downloads (MinGit, Windows only).
+pub fn own_dir(home: &Path) -> PathBuf {
+    home.join("tools").join("git")
+}
+
+fn own_program(home: &Path) -> PathBuf {
+    let name = if cfg!(windows) { "git.exe" } else { "git" };
+    own_dir(home).join("cmd").join(name)
+}
+
+const GIT_FOR_WINDOWS: &str = "git-for-windows/git";
+
+/// Downloads MinGit (Git for Windows without the installer, about 35 MB
+/// unpacked) from its GitHub release, checked against the SHA-256 GitHub
+/// recorded, into [`own_dir`]. Used when no Git is installed.
+pub fn install(home: &Path, progress: &mut dyn FnMut(crate::install::Step)) -> Result<PathBuf> {
+    if !cfg!(windows) {
+        return Err(Error::Git(
+            "Stackyard downloads Git on Windows only; install it with your system's package manager".into(),
+        ));
+    }
+    let http = crate::download::Http::new();
+    let latest = crate::services::github::latest(&http, GIT_FOR_WINDOWS)?;
+    let asset = latest
+        .assets
+        .iter()
+        .find(|a| {
+            a.name.starts_with("MinGit-")
+                && a.name.ends_with("-64-bit.zip")
+                && !a.name.contains("busybox")
+        })
+        .ok_or_else(|| {
+            Error::Git(format!(
+                "Git for Windows {} has no MinGit download",
+                latest.version()
+            ))
+        })?;
+    let sha = asset.sha256().ok_or_else(|| {
+        Error::Git("GitHub has no checksum for the Git download, so it can't be checked".into())
+    })?;
+    let downloads = home.join("downloads");
+    let zip = downloads.join(&asset.name);
+    http.download(
+        &asset.browser_download_url,
+        &zip,
+        &sha,
+        &mut |done, total| progress(crate::install::Step::Downloading { done, total }),
+    )?;
+    progress(crate::install::Step::Unpacking);
+    let temp = downloads.join("mingit-unpacked");
+    let _ = std::fs::remove_dir_all(&temp);
+    let root = crate::archive::extract(&zip, &temp)?;
+    let dest = own_dir(home);
+    let _ = std::fs::remove_dir_all(&dest);
+    if let Some(parent) = dest.parent() {
+        std::fs::create_dir_all(parent).map_err(|source| Error::Io {
+            path: parent.to_owned(),
+            source,
+        })?;
+    }
+    std::fs::rename(&root, &dest).map_err(|source| Error::Io {
+        path: dest.clone(),
+        source,
+    })?;
+    let _ = std::fs::remove_dir_all(&temp);
+    let _ = std::fs::remove_file(&zip);
+    Ok(own_program(home))
 }
 
 fn git_command(dir: &Path) -> Result<Command> {
     let program = program().ok_or_else(|| {
-        Error::Git("Git is not installed; get it from git-scm.com, then try again".into())
+        Error::Git("Git is not installed; get it in a site's Servers & Git tab or from git-scm.com, then try again".into())
     })?;
     let mut command = Command::new(program);
     command

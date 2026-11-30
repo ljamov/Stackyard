@@ -476,9 +476,10 @@ fn share_view(engine: &Engine) -> CmdResult<ShareView> {
         .into_iter()
         .map(|s| s.site)
         .collect();
+    share::prune(&home, engine.supervisor(), &sites);
     Ok(ShareView {
         cloudflared: share::version(&home),
-        links: share::links(engine.supervisor(), &sites),
+        links: share::links(&home, engine.supervisor(), &sites),
         web_running: matches!(
             engine.state("caddy"),
             stackyard_core::supervisor::ProcessState::Running { .. }
@@ -517,10 +518,34 @@ pub fn share_uninstall(engine: State<'_, Arc<Engine>>) -> CmdResult<ShareView> {
     share_view(&engine)
 }
 
+/// How a new link is made: a password (empty for none), minutes until it
+/// ends (0 for never) and the service it goes through.
+#[derive(serde::Deserialize)]
+pub struct ShareOptions {
+    #[serde(default)]
+    password: String,
+    #[serde(default)]
+    minutes: u64,
+    #[serde(default)]
+    provider: share::Provider,
+}
+
+/// Ports handed out to SSH links, in order.
+const FIRST_SHARE_PORT: u16 = 8900;
+
 /// Makes a public link to a site and waits for its address.
 #[tauri::command]
-pub async fn share_start(app: AppHandle, domain: String) -> CmdResult<share::Link> {
+pub async fn share_start(
+    app: AppHandle,
+    domain: String,
+    options: Option<ShareOptions>,
+) -> CmdResult<share::Link> {
     require("share")?;
+    let options = options.unwrap_or(ShareOptions {
+        password: String::new(),
+        minutes: 0,
+        provider: share::Provider::Cloudflare,
+    });
     let (site, _) = find_site(&domain)?;
     let engine = app.state::<Arc<Engine>>().inner().clone();
     if !matches!(
@@ -532,18 +557,101 @@ pub async fn share_start(app: AppHandle, domain: String) -> CmdResult<share::Lin
                 .into(),
         );
     }
+    let password = options.password.trim().to_string();
+    if password.chars().count() > 72 || password.chars().any(char::is_control) {
+        return Err("Use a password of up to 72 plain characters.".into());
+    }
     blocking(move || {
         let home = paths::home();
-        if share::program(&home).is_none() {
+        if options.provider == share::Provider::Cloudflare && share::program(&home).is_none() {
             share::install(&home, &mut |step| share_progress(&app, &domain, step)).map_err(err)?;
+        }
+        let hash = if password.is_empty() {
+            String::new()
+        } else {
+            let caddy = ServiceManager::open()
+                .get("caddy")
+                .map(|c| {
+                    c.path.join(stackyard_core::services::program(
+                        "caddy",
+                        stackyard_core::platform::Platform::current().os,
+                    ))
+                })
+                .ok_or("the web server is not installed")?;
+            share::hash_password(&caddy, &password).map_err(err)?
+        };
+        let port = if options.provider == share::Provider::Ssh {
+            let taken: Vec<u16> = share::guards(&home)
+                .values()
+                .filter_map(|g| g.port)
+                .collect();
+            Some(
+                (FIRST_SHARE_PORT..FIRST_SHARE_PORT + 100)
+                    .find(|p| !taken.contains(p) && stackyard_core::ports::is_free(*p))
+                    .ok_or("no free port between 8900 and 9000")?,
+            )
+        } else {
+            None
+        };
+        let guard = share::Guard {
+            password,
+            hash,
+            expires: if options.minutes == 0 {
+                0
+            } else {
+                share::now_ms() + options.minutes.min(60 * 24 * 7) * 60_000
+            },
+            provider: options.provider,
+            port,
+        };
+        share::set_guard(&home, &domain, guard.clone()).map_err(err)?;
+        // The web server picks up the password and the SSH port.
+        if let Err(e) = engine.sites_changed() {
+            share::clear_guard(&home, &domain);
+            return Err(err(e));
         }
         let _ = app.emit(
             "share-progress",
             serde_json::json!({ "site": domain, "step": "connecting" }),
         );
-        share::start(&home, engine.supervisor(), &site).map_err(err)
+        match share::start(&home, engine.supervisor(), &site, &guard) {
+            Ok(link) => {
+                if guard.expires > 0 {
+                    watch_expiry(app.clone(), site.clone(), guard.expires);
+                }
+                Ok(link)
+            }
+            Err(e) => {
+                share::clear_guard(&home, &domain);
+                let _ = engine.sites_changed();
+                Err(err(e))
+            }
+        }
     })
     .await
+}
+
+/// Ends a link at its end time, unless it was stopped or made again first.
+fn watch_expiry(app: AppHandle, site: Site, expires: u64) {
+    std::thread::spawn(move || loop {
+        std::thread::sleep(Duration::from_secs(15));
+        let home = paths::home();
+        let current = share::guards(&home).get(&site.domain()).map(|g| g.expires);
+        if current != Some(expires) {
+            return;
+        }
+        if share::now_ms() >= expires {
+            let engine = app.state::<Arc<Engine>>().inner().clone();
+            let _ = share::stop(engine.supervisor(), &site);
+            share::clear_guard(&home, &site.domain());
+            let _ = engine.sites_changed();
+            let _ = app.emit(
+                "share-progress",
+                serde_json::json!({ "site": site.domain(), "step": "ended" }),
+            );
+            return;
+        }
+    });
 }
 
 /// Sends cloudflared's download progress to the window as `share-progress`;
@@ -591,6 +699,14 @@ pub(crate) fn open_with_system(target: &std::ffi::OsStr) -> CmdResult<()> {
 pub fn share_stop(engine: State<'_, Arc<Engine>>, domain: String) -> CmdResult<ShareView> {
     let (site, _) = find_site(&domain)?;
     share::stop(engine.supervisor(), &site).map_err(err)?;
+    if share::clear_guard(&paths::home(), &domain) {
+        let engine = engine.inner().clone();
+        std::thread::spawn(move || {
+            if let Err(e) = engine.sites_changed() {
+                crate::applog::error(&format!("could not restart the web server: {e}"));
+            }
+        });
+    }
     share_view(&engine)
 }
 
@@ -862,4 +978,20 @@ pub async fn set_site_running(app: AppHandle, domain: String, on: bool) -> CmdRe
     .await?;
     crate::tray::changed(&app);
     Ok(running)
+}
+
+/// What the site's `.htaccess` files turn into for the web server, and
+/// the lines that don't convert.
+#[tauri::command]
+pub async fn htaccess_report(domain: String) -> CmdResult<stackyard_core::htaccess::Converted> {
+    blocking(move || {
+        let served = ServiceManager::open()
+            .user_sites()
+            .map_err(err)?
+            .into_iter()
+            .find(|s| s.domain() == domain)
+            .ok_or_else(|| format!("no site named {domain}"))?;
+        Ok(stackyard_core::htaccess::convert_site(&served.root))
+    })
+    .await
 }

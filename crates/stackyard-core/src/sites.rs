@@ -155,6 +155,10 @@ pub struct SiteSettings {
     /// which makes or unlinks a WordPress; saving settings keeps it.
     #[serde(default, skip_serializing_if = "Project::is_default")]
     pub project: Project,
+    /// The web server follows the site's `.htaccess` rules, as far as they
+    /// convert (see [`crate::htaccess`]).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub htaccess: bool,
     /// Names under the site's address that reach it too, e.g. `api` for
     /// `api.shop.stack` (WordPress multisite, apps that route by name).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

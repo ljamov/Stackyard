@@ -46,7 +46,7 @@ export function downloadState(
 
 /** cloudflared's download, then the wait for Cloudflare's address. */
 export function shareState(t: Translate, p: ShareProgress | null): ProgressState {
-  if (p?.step === "connecting") return { text: t("Asking Cloudflare for an address…"), percent: null };
+  if (p?.step === "connecting") return { text: t("Asking for an address…"), percent: null };
   return downloadState(t, p);
 }
 

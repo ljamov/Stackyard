@@ -46,6 +46,8 @@ export type SiteSettings = {
   database?: SiteDatabase | null;
   /** An app with no local address of its own. */
   no_address?: boolean;
+  /** The web server follows the site's .htaccess rules, as far as they convert. */
+  htaccess?: boolean;
   /** Names under the address that reach the site too, e.g. "api". */
   subdomains?: string[];
 };
@@ -83,7 +85,11 @@ export type SiteFile = {
   folder: string;
 };
 
-export type ShareLink = { site: string; url: string | null };
+export type ShareProvider = "cloudflare" | "ssh";
+/** A public link while it is up. `password` is empty for none (user name `guest`); `expires` is ms since 1970, 0 for never. */
+export type ShareLink = { site: string; url: string | null; password: string; expires: number; provider: ShareProvider };
+/** How a new link is made: `minutes` 0 never ends. */
+export type ShareOptions = { password: string; minutes: number; provider: ShareProvider };
 /** What a site backup, export, restore or import is doing. `site` is the domain, or the file being imported. */
 export type PackProgress = { site: string } & (
   | { stage: "database" | "loading" }
@@ -92,7 +98,7 @@ export type PackProgress = { site: string } & (
 /** cloudflared being downloaded, then Cloudflare being asked for an address. `site` is empty for a plain download. */
 export type ShareProgress = {
   site: string;
-  step: "resolving" | "downloading" | "unpacking" | "connecting";
+  step: "resolving" | "downloading" | "unpacking" | "connecting" | "ended";
   done?: number;
   total?: number | null;
 };
@@ -180,6 +186,8 @@ export type StartupSettings = { available: boolean; with_windows: boolean; start
 export type PhoneLink = { on: boolean; url: string | null; qr: string | null };
 /** A running process's memory, CPU time and time up. */
 export type ServiceUsage = { id: string; memory: number; cpu_ms: number; processes: number; uptime_s: number };
+/** A site's .htaccess files as web server rules. */
+export type HtaccessReport = { caddy: string[]; done: string[]; left: string[]; files: string[] };
 export type SiteWorkers = { workers: WorkerView[]; suggestions: Worker[]; parked: boolean };
 
 export type Service = {
@@ -977,6 +985,7 @@ export interface Api {
   workerAction(domain: string, name: string, action: "start" | "stop" | "restart"): Promise<SiteWorkers>;
   workerLog(domain: string, name: string): Promise<string[]>;
   projectFile(domain: string): Promise<ProjectFileView>;
+  htaccessReport(domain: string): Promise<HtaccessReport>;
   phoneLink(domain: string): Promise<PhoneLink>;
   setPhoneLink(domain: string, on: boolean): Promise<PhoneLink>;
   serviceUsage(): Promise<ServiceUsage[]>;
@@ -1200,11 +1209,13 @@ export interface Api {
   shareInstall(): Promise<ShareStatus>;
   shareUninstall(): Promise<ShareStatus>;
   /** Makes a public link (downloading cloudflared first if needed) and waits for its address. */
-  shareStart(domain: string): Promise<ShareLink>;
+  shareStart(domain: string, options?: ShareOptions): Promise<ShareLink>;
   onShareProgress(handler: (p: ShareProgress) => void): Promise<() => void>;
   shareStop(domain: string): Promise<ShareStatus>;
   openShareLink(domain: string): Promise<void>;
   gitStatus(site: string): Promise<GitStatus>;
+  /** Downloads Git for Windows into Stackyard's own tools folder. */
+  installGit(): Promise<string>;
   gitLink(site: string, url: string): Promise<GitStatus>;
   gitFetch(site: string): Promise<GitStatus>;
   gitPull(site: string): Promise<GitStatus>;
@@ -1334,6 +1345,7 @@ const tauriApi: Api = {
   workerAction: (domain, name, action) => invoke("worker_action", { domain, name, action }),
   workerLog: (domain, name) => invoke("worker_log", { domain, name }),
   projectFile: (domain) => invoke("project_file", { domain }),
+  htaccessReport: (domain) => invoke("htaccess_report", { domain }),
   phoneLink: (domain) => invoke("phone_link", { domain }),
   setPhoneLink: (domain, on) => invoke("set_phone_link", { domain, on }),
   serviceUsage: () => invoke("service_usage"),
@@ -1500,11 +1512,12 @@ const tauriApi: Api = {
   shareStatus: () => invoke("share_status"),
   shareInstall: () => invoke("share_install"),
   shareUninstall: () => invoke("share_uninstall"),
-  shareStart: (domain) => invoke("share_start", { domain }),
+  shareStart: (domain, options) => invoke("share_start", { domain, options }),
   onShareProgress: (handler) => listen<ShareProgress>("share-progress", (e) => handler(e.payload)),
   shareStop: (domain) => invoke("share_stop", { domain }),
   openShareLink: (domain) => invoke("open_share_link", { domain }),
   gitStatus: (site) => invoke("git_status", { site }),
+  installGit: () => invoke("install_git"),
   gitLink: (site, url) => invoke("git_link", { site, url }),
   gitFetch: (site) => invoke("git_fetch", { site }),
   gitPull: (site) => invoke("git_pull", { site }),
@@ -2347,6 +2360,12 @@ function browserApi(): Api {
     sleepSettings: async () => sleep,
     siteWorkers: async (domain) => workersOf(domain),
     projectFile: async (domain) => previewProjectFile(domain),
+    htaccessReport: async () => ({
+      caddy: [],
+      files: [".htaccess", "storage/.htaccess"],
+      done: [".htaccess: sending other paths to index.php needs nothing (Caddy's PHP handling does it)", ".htaccess: /old-shop redirects to /shop (301)", "storage/.htaccess: /storage is private (403)"],
+      left: [".htaccess:14: php_value upload_max_filesize 64M"],
+    }),
     phoneLink: async (domain) => phoneOf(domain),
     setPhoneLink: async (domain, on) => {
       if (on) phones.add(domain);
@@ -3103,9 +3122,10 @@ function browserApi(): Api {
       shareHandlers.add(handler);
       return () => shareHandlers.delete(handler);
     },
-    shareStart: async (domain) => {
+    shareStart: async (domain, options) => {
       const send = (p: ShareProgress) => shareHandlers.forEach((h) => h(p));
-      if (!share.cloudflared) {
+      const provider = options?.provider ?? "cloudflare";
+      if (!share.cloudflared && provider === "cloudflare") {
         for (let done = 0; done <= 38_000_000; done += 4_000_000) {
           send({ site: domain, step: "downloading", done, total: 38_000_000 });
           await new Promise((r) => setTimeout(r, 120));
@@ -3113,8 +3133,14 @@ function browserApi(): Api {
       }
       send({ site: domain, step: "connecting" });
       await new Promise((r) => setTimeout(r, 1500));
-      const link = { site: domain, url: "https://seasonal-tiger-hold-example.trycloudflare.com" };
-      share = { ...share, cloudflared: share.cloudflared ?? "2026.10.1", links: [...share.links.filter((l) => l.site !== domain), link] };
+      const link: ShareLink = {
+        site: domain,
+        url: provider === "ssh" ? "https://4f2a9c1be7d3.lhr.life" : "https://seasonal-tiger-hold-example.trycloudflare.com",
+        password: options?.password ?? "",
+        expires: options?.minutes ? Date.now() + options.minutes * 60_000 : 0,
+        provider,
+      };
+      share = { ...share, cloudflared: provider === "cloudflare" ? (share.cloudflared ?? "2026.10.1") : share.cloudflared, links: [...share.links.filter((l) => l.site !== domain), link] };
       return link;
     },
     shareStop: async (domain) => {
@@ -3123,6 +3149,10 @@ function browserApi(): Api {
     },
     openShareLink: async () => {},
     gitStatus: async (site) => git[site] ?? { ...noGit },
+    installGit: async () => {
+      await new Promise((r) => setTimeout(r, 800));
+      return "tools/git/cmd/git.exe";
+    },
     gitLink: async (site, url) => {
       git[site] = { ...noGit, repo: true, branch: "main", upstream: "origin/main", remote: url, identity: false, changes: [{ path: "index.php", kind: "modified" }] };
       return git[site];

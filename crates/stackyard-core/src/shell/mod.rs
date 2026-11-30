@@ -368,6 +368,10 @@ pub fn terminal_path(home: &Path, settings: &Settings, os: Os) -> Vec<PathBuf> {
             _ => node.path.join("bin"),
         });
     }
+    let git = crate::git::own_dir(home).join("cmd");
+    if git.is_dir() {
+        dirs.push(git);
+    }
     dirs
 }
 

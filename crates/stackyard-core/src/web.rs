@@ -396,6 +396,11 @@ pub fn default_version(
 
 /// Caddyfile site blocks for every site.
 pub fn caddy_sites(sites: &[ServedSite]) -> String {
+    caddy_sites_guarded(sites, &crate::share::Guards::new())
+}
+
+/// Caddyfile site blocks, with the rules of each site's public link.
+pub fn caddy_sites_guarded(sites: &[ServedSite], guards: &crate::share::Guards) -> String {
     let mut out = String::new();
     for served in sites {
         let own_port = matches!(served.backend, Backend::Node { .. } | Backend::App { .. });
@@ -431,6 +436,9 @@ pub fn caddy_sites(sites: &[ServedSite]) -> String {
                 served.site.path.display(),
                 addresses.join(", ")
             ));
+            if let Some(guard) = guards.get(&served.domain()) {
+                out.push_str(&crate::share::guard_lines(guard));
+            }
         }
         match &served.backend {
             Backend::Php {
@@ -442,6 +450,7 @@ pub fn caddy_sites(sites: &[ServedSite]) -> String {
             )),
             Backend::Php { port, .. } => {
                 out.push_str(&format!("\troot * {}\n", quote(&slash(&served.root))));
+                out.push_str(&htaccess_rules(served));
                 out.push_str(&empty_folder_page(served));
                 out.push_str("\tencode zstd gzip\n");
                 out.push_str(&format!("\tphp_fastcgi 127.0.0.1:{port}"));
@@ -465,6 +474,7 @@ pub fn caddy_sites(sites: &[ServedSite]) -> String {
             }
             Backend::Static => {
                 out.push_str(&format!("\troot * {}\n", quote(&slash(&served.root))));
+                out.push_str(&htaccess_rules(served));
                 out.push_str(&empty_folder_page(served));
                 out.push_str("\tencode zstd gzip\n");
                 out.push_str("\tfile_server\n");
@@ -473,6 +483,19 @@ pub fn caddy_sites(sites: &[ServedSite]) -> String {
         out.push_str("}\n");
     }
     out
+}
+
+/// The site's `.htaccess` rules as Caddy lines, when it follows them.
+fn htaccess_rules(served: &ServedSite) -> String {
+    if !served.site.settings.htaccess {
+        return String::new();
+    }
+    let converted = crate::htaccess::convert_site(&served.root);
+    converted
+        .caddy
+        .iter()
+        .map(|line| format!("{line}\n"))
+        .collect()
 }
 
 /// Instead of the browser's bare "HTTP ERROR 404", a site whose folder has
