@@ -20,7 +20,7 @@ const OUT = "docs/images";
 
 // Each shot: the side bar entry to open, what to do there first, and what to undo after.
 const SHOTS = {
-  dashboard: { screen: "Dashboard" },
+  dashboard: { screen: "Dashboard", wait: 1500 },
   sites: {
     screen: "Sites",
     // The heading and the site list, with the New project form folded away.
@@ -52,6 +52,87 @@ const SHOTS = {
     },
     after: closeTab,
   },
+  // Live sync: the side-by-side browser of a site's folder and its server.
+  sync: {
+    screen: "Sites",
+    prep: async (page) => {
+      await manage(page, "blog.stack");
+      await page.getByRole("tab", { name: "Servers & Git", exact: true }).click();
+      await sleep(600);
+      await shown(page).getByRole("button", { name: "Browse and compare" }).first().click();
+      await sleep(1500);
+      await scrollTo(page, shown(page).getByRole("button", { name: "Hide files" }).first(), "start");
+    },
+    after: closeTab,
+  },
+  // A site's Preview tab, which reloads on save.
+  preview: {
+    screen: "Sites",
+    prep: async (page) => {
+      await manage(page, "blog.stack");
+      await page.getByRole("tab", { name: "Preview", exact: true }).click();
+      await sleep(600);
+      await shown(page).getByLabel("Width").selectOption("820");
+      await shown(page).getByRole("button", { name: "Notes for AI" }).click();
+      await sleep(400);
+      // The browser preview can't reach https://blog.stack, so the frame gets a sample page.
+      await shown(page).locator(".preview-frame iframe").evaluate((el, html) => {
+        el.removeAttribute("src");
+        el.srcdoc = html;
+      }, SAMPLE_PAGE);
+      await sleep(800);
+      await scrollTo(page, shown(page).getByRole("tab", { name: "Preview", exact: true }), "start");
+    },
+    after: closeTab,
+  },
+  // A site's Checks tab after a run: broken links, slow pages and SEO.
+  checks: {
+    screen: "Sites",
+    prep: async (page) => {
+      await manage(page, "blog.stack");
+      await page.getByRole("tab", { name: "Checks", exact: true }).click();
+      await sleep(600);
+      await shown(page).getByRole("button", { name: "Check links, speed and SEO" }).click();
+      await sleep(2500);
+      await scrollTo(page, shown(page).getByRole("tab", { name: "Checks", exact: true }), "start");
+    },
+    after: closeTab,
+  },
+  // PHP settings for one version: limits, OPcache, extensions, Xdebug.
+  "php-settings": {
+    screen: "Runtimes",
+    prep: async (page) => {
+      const button = shown(page).getByRole("button", { name: /^Settings for PHP/ }).first();
+      await button.click();
+      await sleep(800);
+      await scrollTo(page, button, "center");
+    },
+    after: async (page) => {
+      await shown(page).getByRole("button", { name: /^Settings for PHP/ }).first().click();
+    },
+  },
+  // The webhook catcher with a caught Stripe request opened.
+  webhooks: {
+    screen: "Webhooks",
+    prep: async (page) => {
+      const start = shown(page).getByRole("button", { name: "Start catcher" });
+      if (await start.isVisible()) await start.click();
+      await sleep(800);
+      await shown(page).getByRole("button", { name: /stripe\/webhook/ }).first().click().catch(() => {});
+      await sleep(600);
+    },
+  },
+  mcp: { screen: "MCP server", wait: 800 },
+  // Move in from XAMPP, Laragon, Local and WordPress Studio, under Import backup.
+  "move-in": {
+    screen: "Import backup",
+    prep: async (page) => {
+      const look = shown(page).getByRole("button", { name: "Look for other tools" });
+      await look.click();
+      await sleep(1500);
+      await scrollTo(page, shown(page).getByRole("heading", { name: "Move in from another tool" }), "start");
+    },
+  },
   // Every app and site in one list.
   // Every app and site, with the New project form open on its starters.
   projects: { screen: "Projects", wait: 1200, prep: (page) => fold(page, true), after: (page) => fold(page, false) },
@@ -79,8 +160,9 @@ const SHOTS = {
       await page.locator(".statusbar").getByRole("button", { name: "Terminal" }).click();
       await sleep(1200);
       await dragPanel(page, -170);
-      await page.locator("#terminal-folder").selectOption({ label: "blog.stack" });
-      await sleep(800);
+      await page.getByRole("button", { name: "New terminal in…" }).click();
+      await page.getByRole("menuitem", { name: /blog\.stack/ }).first().click();
+      await sleep(1000);
       await page.locator(".terminal-box").click();
       for (const line of ["stackyard status", "php -v", "node -v"]) {
         await page.keyboard.type(line, { delay: 15 });
@@ -112,6 +194,26 @@ const SHOTS = {
     },
   },
 };
+
+// A small blog home page for the Preview shot.
+const SAMPLE_PAGE = `<!doctype html><html><head><style>
+body{margin:0;font:16px/1.6 system-ui,sans-serif;color:#1d232b;background:#fbfaf7}
+header{display:flex;justify-content:space-between;align-items:center;padding:22px 36px;border-bottom:1px solid #e6e2da}
+header b{font-size:20px}nav a{margin-left:22px;color:#5b6573;text-decoration:none}
+.hero{padding:56px 36px 36px}.hero h1{font-size:40px;line-height:1.15;margin:0 0 12px}.hero p{color:#5b6573;max-width:520px;margin:0}
+.posts{display:grid;grid-template-columns:repeat(2,1fr);gap:22px;padding:12px 36px 40px}
+.post{background:#fff;border:1px solid #e6e2da;border-radius:12px;overflow:hidden}
+.img{display:block;height:120px;background:linear-gradient(135deg,#f2b035,#e0603a)}.post:nth-child(2) .img{background:linear-gradient(135deg,#3a8de0,#7b5ce0)}
+.post:nth-child(3) .img{background:linear-gradient(135deg,#2fb38a,#3a8de0)}.post:nth-child(4) .img{background:linear-gradient(135deg,#7b5ce0,#e05a8d)}
+.post div{padding:14px 18px}.post small{color:#8a929c}.post h3{margin:4px 0 0;font-size:18px}
+</style></head><body><header><b>Field Notes</b><nav><a>Posts</a><a>About</a><a>Contact</a></nav></header>
+<section class="hero"><h1>Small notes on building for the web</h1><p>Short posts about Laravel, local development and shipping without the stress.</p></section>
+<section class="posts">
+<article class="post"><span class="img"></span><div><small>Nov 28</small><h3>Queues that don't keep you up at night</h3></div></article>
+<article class="post"><span class="img"></span><div><small>Nov 21</small><h3>One .env per machine, and why</h3></div></article>
+<article class="post"><span class="img"></span><div><small>Nov 14</small><h3>HTTPS on localhost, the easy way</h3></div></article>
+<article class="post"><span class="img"></span><div><small>Nov 7</small><h3>Speeding up a slow WordPress admin</h3></div></article>
+</section></body></html>`;
 
 const wanted = process.argv.slice(2);
 const names = wanted.length ? wanted : Object.keys(SHOTS);
@@ -217,6 +319,17 @@ async function open(page, screen) {
   await page.locator(`.sidebar [data-screen="${screen}"]`).click();
   // Clicking Settings at the bottom scrolls the side bar; put it back at the top.
   await page.evaluate(() => document.querySelectorAll(".sidebar, .sidebar *").forEach((el) => el.scrollTop && (el.scrollTop = 0)));
+  await sleep(300);
+}
+
+// The visible screen.
+function shown(page) {
+  return page.locator(".content:not([hidden])");
+}
+
+// Scrolls the visible screen so the element sits at the top (or centre).
+async function scrollTo(page, locator, block) {
+  await locator.evaluate((el, block) => el.scrollIntoView({ block }), block);
   await sleep(300);
 }
 

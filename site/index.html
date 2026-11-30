@@ -4,10 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Stackyard: your whole local dev stack in one app</title>
-<meta name="description" content="Fast, native local development. PHP, Node.js, Python, Go, Java, MySQL, MariaDB, PostgreSQL and more, local HTTPS sites, WordPress clone from live, staging, push and pull, and a built-in MCP server for AI coding tools. No containers.">
+<meta name="description" content="Fast, native local development for Windows. PHP, Node.js, Python, Go, Java, Bun, Deno, .NET, MySQL, MariaDB, PostgreSQL and more, local HTTPS sites, live server sync with a side-by-side browser, WordPress clone, staging, push and pull, and one-click MCP setup for AI coding tools. No containers.">
 <meta property="og:title" content="Stackyard">
 <meta property="og:description" content="Your whole local dev stack in one fast desktop app. No containers.">
-<meta property="og:image" content="images/sites.png">
+<meta property="og:image" content="images/dashboard.png">
 <meta name="theme-color" content="#111418">
 <link rel="icon" href="logo.svg" type="image/svg+xml">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -22,6 +22,7 @@
     <a class="brand" href="#top"><img src="logo.svg" alt="" width="28" height="28"> Stackyard</a>
     <nav class="nav-links" aria-label="Main">
       <a href="#features">Features</a>
+      <a href="#sync">Live sync</a>
       <a href="#wordpress">WordPress</a>
       <a href="#tour">Tour</a>
       <a href="#ai">AI tools</a>
@@ -39,7 +40,7 @@
   <div class="wrap hero-inner">
     <p class="eyebrow"><span class="dot"></span> Free and open source · <span data-version>Latest release</span></p>
     <h1>Your whole local dev stack.<br><span class="accent">One fast app.</span> No containers.</h1>
-    <p class="lead">PHP, Node.js, Python, Go, Java, MySQL, MariaDB, PostgreSQL and more, running natively on your computer, with trusted HTTPS sites like <code>https://myapp.stack</code>, a full WordPress workflow from live to local and back, and a built-in MCP server for AI coding tools.</p>
+    <p class="lead">PHP, Node.js, Python, Go, Java, Bun, Deno, .NET, MySQL, MariaDB, PostgreSQL and more, running natively on Windows, with trusted HTTPS sites like <code>https://myapp.stack</code>, live server sync you can see and undo, a full WordPress workflow from live to local and back, and one-click MCP setup for AI coding tools.</p>
     <div class="cta">
       <a class="btn primary big" data-primary href="https://github.com/ljamov/Stackyard/releases/latest">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0-5-5m5 5 5-5M4 19h16" /></svg>
@@ -49,17 +50,17 @@
     </div>
     <p class="fine" data-primary-note>Windows 10 and 11 · x64</p>
     <figure class="shot hero-shot">
-      <img src="images/sites.png" alt="The Sites screen: three local HTTPS sites running Laravel, Vite and WordPress, each with its own runtime version" width="1920" height="1200">
+      <img src="images/dashboard.png" alt="Home: services with memory use, Start all and Stop all, Fix problems and your projects" width="1920" height="1200">
     </figure>
   </div>
 </section>
 
 <section class="why wrap" aria-label="Why Stackyard">
-  <div class="why-item"><h3>Native, not virtual</h3><p>Services run straight on your OS. No Docker, no VM, no waiting for containers to boot.</p></div>
+  <div class="why-item"><h3>Native, not virtual</h3><p>Services run straight on Windows. No Docker, no VM, no waiting for containers to boot.</p></div>
+  <div class="why-item"><h3>Light on memory</h3><p>MySQL, MariaDB and PHP sleep after 20 idle minutes and wake on the next visit. Modules you switch off run nothing.</p></div>
   <div class="why-item"><h3>Per-project versions</h3><p>One project on PHP 8.2, the next on 8.5, a third on Node 22. Browser and terminal always agree.</p></div>
-  <div class="why-item"><h3>Real HTTPS</h3><p>Every project gets <code>https://name.stack</code> with a trusted certificate, set up with one click.</p></div>
+  <div class="why-item"><h3>Live sync you can see</h3><p>Your folder and the server side by side, a diff before you send, and Undo after.</p></div>
   <div class="why-item"><h3>WordPress, both ways</h3><p>Clone a live site, try changes on a staging copy, merge, then push back with backups at every step.</p></div>
-  <div class="why-item"><h3>Small by design</h3><p>Every runtime, service and screen is a module. Off means nothing downloaded, nothing running.</p></div>
 </section>
 
 <section id="features" class="section">
@@ -69,22 +70,42 @@
     <div class="grid">
       <article class="card">
         <div class="icon">📁</div>
-        <h3>Projects, apps and sites</h3>
+        <h3>Projects and sites</h3>
         <ul>
-          <li>One list of everything, split into Apps and Sites</li>
-          <li>Starters: WordPress, WooCommerce, Laravel, Astro, Next.js, React, Vue, Svelte, static HTML</li>
-          <li>Apps: WordPress plugin or theme, PHP package, Node.js server, Python scripts</li>
-          <li>Park a folder and every project in it shows up, in your own order and groups</li>
+          <li>14 starters: WordPress, WooCommerce, Laravel, Symfony, Drupal, Joomla, Astro, Next.js, Nuxt, React, Vue, Svelte, Django, static HTML</li>
+          <li>Start and Stop per site, also from the tray</li>
+          <li>Duplicate, save as a blueprint, change address, reset WordPress</li>
+          <li>Background workers per site: queues, Horizon, schedulers</li>
+        </ul>
+      </article>
+      <article class="card">
+        <div class="icon">👀</div>
+        <h3>Preview and checks</h3>
+        <ul>
+          <li>Preview tab that reloads when you save, at phone and tablet widths</li>
+          <li>Broken links, slow or heavy pages, missing titles and alt text</li>
+          <li>Export a site as plain HTML</li>
+          <li>Open it on your phone with a QR code</li>
         </ul>
       </article>
       <article class="card">
         <div class="icon">🌐</div>
         <h3>Local domains and HTTPS</h3>
         <ul>
-          <li>Local domains ending in <code>.stack</code>, <code>.test</code> or anything you like</li>
+          <li><code>.stack</code>, <code>.test</code> or any ending, plus extra names like <code>api.shop.stack</code></li>
           <li>Trusted HTTPS for every site, powered by Caddy</li>
-          <li>Detects Laravel, Symfony, WordPress, Drupal, Vite, Next.js, Astro and more</li>
-          <li>Django, FastAPI, Flask, Go and Spring Boot apps served over HTTPS too</li>
+          <li><code>.htaccess</code> redirects, rewrites and headers followed</li>
+          <li>Share links with a password and an end time</li>
+        </ul>
+      </article>
+      <article class="card">
+        <div class="icon">🔁</div>
+        <h3>Live servers and sync</h3>
+        <ul>
+          <li>SFTP, FTPS or FTP with a side-by-side browser and a transfer queue</li>
+          <li>Tick-box file tree and a diff before anything is sent</li>
+          <li>Ignore list keeps <code>.git</code>, <code>node_modules</code>, AI folders and <code>.env</code> home</li>
+          <li>Undo an upload, resume big ones, push on save</li>
         </ul>
       </article>
       <article class="card">
@@ -104,17 +125,7 @@
           <li>Staging copies beside the site, merged back at three levels</li>
           <li>Move single posts and pages between copies with their images</li>
           <li>Push to live with backups, maintenance mode and automatic roll-back</li>
-          <li>Pull from live, and put a site made here on a host</li>
-        </ul>
-      </article>
-      <article class="card">
-        <div class="icon">🛠️</div>
-        <h3>WordPress tools</h3>
-        <ul>
-          <li>Plugins, themes and users as in wp-admin; log in as anyone</li>
-          <li>Debug switches, live <code>debug.log</code>, search and replace</li>
-          <li>Change table prefix, check and repair the database</li>
-          <li>WooCommerce tools; theme and plugin <code>.zip</code> builds</li>
+          <li>Plugins, themes, users, debug log, search and replace, WooCommerce tools</li>
         </ul>
       </article>
       <article class="card">
@@ -122,39 +133,29 @@
         <h3>Runtimes</h3>
         <ul>
           <li>PHP 7.4 to 8.5 and Node.js 20 to 26, side by side</li>
-          <li>Python, Go and Java when you want them</li>
-          <li>Pick a version per site, or keep it in <code>.stackyard</code>, <code>.nvmrc</code> or <code>.tool-versions</code></li>
-          <li><code>php</code>, <code>node</code>, <code>python</code>, <code>go</code> pick the right version in any terminal</li>
+          <li>Python, Go, Java, Bun, Deno and .NET when you want them</li>
+          <li>PHP settings per version: limits, OPcache, extensions, Xdebug</li>
+          <li><code>stackyard.toml</code> gives a teammate the same setup</li>
         </ul>
       </article>
       <article class="card">
         <div class="icon">🗄️</div>
         <h3>Databases and services</h3>
         <ul>
-          <li>MySQL 8.4, MariaDB 11.8, PostgreSQL 18, MongoDB 9</li>
-          <li>Meilisearch, Mailpit, SeaweedFS for S3 storage, NATS for queues</li>
-          <li>Databases screen and phpMyAdmin, already logged in</li>
-          <li>Port taken by another app? It moves to the next free one</li>
+          <li>MySQL 8.4, MariaDB 11.8, PostgreSQL 18, MongoDB 9, Meilisearch, Mailpit, S3 storage, NATS</li>
+          <li>Each new database gets its own user, with <code>.env</code> lines ready</li>
+          <li>Read-only query box, CSV export and import, nightly backups</li>
+          <li>Your own services from simple files</li>
         </ul>
       </article>
       <article class="card">
-        <div class="icon">🧳</div>
-        <h3>Site tools</h3>
+        <div class="icon">⚡</div>
+        <h3>Fast and light</h3>
         <ul>
-          <li>Per-site settings: folder served, HTTPS, environment, PHP settings</li>
-          <li>Backups, export and import as one file, public links</li>
-          <li>Move a site to another drive; see how much room it takes</li>
-          <li>Servers and Git: SFTP, FTPS, FTP, pull, commit and push</li>
-        </ul>
-      </article>
-      <article class="card">
-        <div class="icon">🧰</div>
-        <h3>Built-in tools</h3>
-        <ul>
-          <li>Image and video optimizers: WebP, AVIF, MP4, WebM and GIF</li>
-          <li>Live logs, a Terminal in each site's folder, task scheduler</li>
-          <li>Open in VS Code, Cursor, Windsurf, PhpStorm, Zed and more</li>
-          <li>Signed auto-updates with release notes</li>
+          <li>Databases and PHP sleep when idle and wake on the next visit</li>
+          <li>Memory and CPU shown on every running service</li>
+          <li>Start with Windows in the tray, Start all and Stop all</li>
+          <li>Switch off any module: it downloads and runs nothing</li>
         </ul>
       </article>
       <article class="card">
@@ -162,36 +163,47 @@
         <h3>AI coding tools</h3>
         <ul>
           <li>Claude Code, Codex, Gemini CLI and more in one click</li>
-          <li>Kept up to date, no separate Node.js needed</li>
-          <li>Open one in any site's folder</li>
-          <li>Built-in MCP server so they can see your stack</li>
+          <li>One-click MCP setup for Claude, Cursor, Windsurf and VS Code</li>
+          <li>Approval cards: risky actions wait for you</li>
+          <li>Notes for AI and an <code>AGENTS.md</code> with the site's setup</li>
         </ul>
       </article>
       <article class="card">
-        <div class="icon">🗂️</div>
-        <h3>A real workspace</h3>
+        <div class="icon">🧰</div>
+        <h3>Built-in tools</h3>
         <ul>
-          <li>Tabs that keep working in the background</li>
-          <li>Problems, Logs and Terminal in a panel below</li>
-          <li>Command palette, quick open and keys you can change</li>
-          <li>A full <code>stackyard</code> CLI on the same engine</li>
+          <li>Webhook catcher with replay and a public address</li>
+          <li>Image and video optimizers: WebP, AVIF, MP4, WebM and GIF</li>
+          <li>Terminal with tabs and shells, live logs, task scheduler</li>
+          <li>Fix problems with one click, and a debug bundle</li>
         </ul>
       </article>
       <article class="card">
-        <div class="icon">🎨</div>
-        <h3>Make it yours</h3>
+        <div class="icon">🧳</div>
+        <h3>Move in, move on</h3>
         <ul>
-          <li>Dark, light, high contrast or your own VS Code theme, any accent color</li>
-          <li>English, Deutsch, Español, Français, Italiano, Македонски and Português</li>
-          <li>Add your own language with one file</li>
-          <li>Switch off any module you don't use: it downloads and runs nothing</li>
+          <li>Move in from XAMPP, Laragon, Local and WordPress Studio</li>
+          <li>Move to another computer with one workspace file</li>
+          <li>Beta versions and Roll back to the last version</li>
+          <li>Your own VS Code theme, any accent color, seven languages</li>
         </ul>
       </article>
     </div>
   </div>
 </section>
 
-<section id="wordpress" class="section alt">
+<section id="sync" class="section alt">
+  <div class="wrap">
+    <p class="kicker">Live servers</p>
+    <h2>See what goes to the server, and take it back</h2>
+    <p class="muted">Open a server on a site and your folder and the server sit side by side, each file marked Same, Newer here or Only on server. Tick what goes, look at what changed inside a file first, and Undo an upload if you need to. The ignore list keeps <code>.git</code>, <code>node_modules</code>, AI tool folders like <code>.claude</code> and <code>CLAUDE.md</code>, and <code>.env</code> files at home, and push on save sends your changes a few seconds after you save.</p>
+    <figure class="shot">
+      <img src="images/sync.png" alt="Side-by-side browser: the site folder on the left, the server on the right, each file marked Same, Different size, Only on server or Ignored" width="1920" height="1200" loading="lazy">
+    </figure>
+  </div>
+</section>
+
+<section id="wordpress" class="section">
   <div class="wrap split">
     <div>
       <p class="kicker">WordPress</p>
@@ -215,7 +227,7 @@
   </div>
 </section>
 
-<section id="pro" class="section">
+<section id="pro" class="section alt">
   <div class="wrap">
     <div class="pro">
       <div>
@@ -233,40 +245,47 @@
   </div>
 </section>
 
-<section id="tour" class="section alt">
+<section id="tour" class="section">
   <div class="wrap">
     <p class="kicker">A quick look</p>
     <h2>Built to stay out of your way</h2>
     <div class="tabs" role="tablist" aria-label="Screens">
-      <button role="tab" aria-selected="true" data-shot="dashboard">Dashboard</button>
+      <button role="tab" aria-selected="true" data-shot="dashboard">Home</button>
       <button role="tab" aria-selected="false" data-shot="projects">Projects</button>
       <button role="tab" aria-selected="false" data-shot="sites">Sites</button>
-      <button role="tab" aria-selected="false" data-shot="services">Services</button>
-      <button role="tab" aria-selected="false" data-shot="runtimes">Runtimes</button>
-      <button role="tab" aria-selected="false" data-shot="servers">Servers</button>
+      <button role="tab" aria-selected="false" data-shot="preview">Preview</button>
+      <button role="tab" aria-selected="false" data-shot="checks">Checks</button>
+      <button role="tab" aria-selected="false" data-shot="sync">Live sync</button>
+      <button role="tab" aria-selected="false" data-shot="servers">Ignore list</button>
       <button role="tab" aria-selected="false" data-shot="wordpress">WordPress</button>
       <button role="tab" aria-selected="false" data-shot="import">Import backup</button>
+      <button role="tab" aria-selected="false" data-shot="move-in">Move in</button>
+      <button role="tab" aria-selected="false" data-shot="services">Services</button>
+      <button role="tab" aria-selected="false" data-shot="runtimes">Runtimes</button>
+      <button role="tab" aria-selected="false" data-shot="php-settings">PHP settings</button>
       <button role="tab" aria-selected="false" data-shot="databases">Databases</button>
-      <button role="tab" aria-selected="false" data-shot="logs">Logs</button>
+      <button role="tab" aria-selected="false" data-shot="webhooks">Webhooks</button>
+      <button role="tab" aria-selected="false" data-shot="mcp">MCP setup</button>
+      <button role="tab" aria-selected="false" data-shot="ai-tools">AI tools</button>
       <button role="tab" aria-selected="false" data-shot="terminal">Terminal</button>
+      <button role="tab" aria-selected="false" data-shot="logs">Logs</button>
       <button role="tab" aria-selected="false" data-shot="images">Images</button>
       <button role="tab" aria-selected="false" data-shot="videos">Videos</button>
-      <button role="tab" aria-selected="false" data-shot="ai-tools">AI tools</button>
       <button role="tab" aria-selected="false" data-shot="settings">Settings</button>
       <button role="tab" aria-selected="false" data-shot="light">Light theme</button>
     </div>
     <figure class="shot">
-      <img id="tour-img" src="images/dashboard.png" alt="Dashboard with running services, projects and runtimes" width="1920" height="1200" loading="lazy">
+      <img id="tour-img" src="images/dashboard.png" alt="Home: services with memory use, Start all and Stop all, Fix problems and your projects" width="1920" height="1200" loading="lazy">
     </figure>
   </div>
 </section>
 
-<section class="section">
+<section class="section alt">
   <div class="wrap split">
     <div>
       <p class="kicker">Out of the box</p>
       <h2>Services, ready when you are</h2>
-      <p class="muted">Everything listens on <code>127.0.0.1</code> only. Databases start with user <code>root</code> (or <code>postgres</code>) and no password, and their data is kept if you remove them.</p>
+      <p class="muted">Everything listens on <code>127.0.0.1</code> only. Databases start with user <code>root</code> (or <code>postgres</code>) and no password, each new database gets its own user, and data is kept if you remove a service. MySQL, MariaDB and PHP go to sleep when idle and wake up on the next visit.</p>
     </div>
     <div class="table-wrap">
       <table>
@@ -282,6 +301,7 @@
           <tr><td>Mailpit</td><td>1025, 8025</td><td>All</td></tr>
           <tr><td>SeaweedFS 4 (S3)</td><td>8333</td><td>All</td></tr>
           <tr><td>NATS 2 (queue)</td><td>4222</td><td>All</td></tr>
+          <tr><td>Your own services</td><td>Any</td><td>From <code>services.d</code></td></tr>
           <tr><td>phpMyAdmin</td><td>phpmyadmin.stack</td><td>All</td></tr>
         </tbody>
       </table>
@@ -289,16 +309,16 @@
   </div>
 </section>
 
-<section id="ai" class="section alt">
+<section id="ai" class="section">
   <div class="wrap split">
     <div>
       <p class="kicker">AI-ready</p>
       <h2>Let your AI coding tool see your stack</h2>
-      <p class="muted">Stackyard has a built-in MCP server for Claude Code, Cursor, Claude Desktop, Windsurf and others. AI tools can list sites, services, runtimes and databases and read logs. Starting and restarting services, creating sites, changing versions and running SQL stay off until you allow them, and deleting sites, whole databases or files is never offered. Every call is logged.</p>
+      <p class="muted">One click adds Stackyard's MCP server to Claude Desktop, Claude Code, Cursor, Windsurf or VS Code. AI tools can list sites, services and databases, read logs and project files (passwords hidden) and check a site's health. Database changes, staging merges, WP-CLI and tests show an approval card and wait for you, and deleting sites, whole databases or files is never offered. Notes for AI and a generated <code>AGENTS.md</code> tell your tool how the site runs locally. Every call is logged.</p>
     </div>
     <div class="terminal" aria-label="Terminal example">
       <div class="term-bar"><i></i><i></i><i></i></div>
-<pre><span class="c"># connect Claude Code to Stackyard</span>
+<pre><span class="c"># or click Add on the MCP server screen</span>
 <span class="p">$</span> claude mcp add --scope user stackyard -- stackyard mcp
 
 <span class="c"># allow one action</span>
@@ -310,7 +330,7 @@
   </div>
 </section>
 
-<section class="section">
+<section class="section alt">
   <div class="wrap split">
     <div class="terminal" aria-label="Terminal example">
       <div class="term-bar"><i></i><i></i><i></i></div>
@@ -318,7 +338,8 @@
 <span class="p">$</span> stackyard sites park ~/Code   <span class="c"># every folder is a site</span>
 <span class="p">$</span> stackyard runtimes install php 8.4
 <span class="p">$</span> stackyard use php 8.3         <span class="c"># pin this project</span>
-<span class="p">$</span> stackyard start               <span class="c"># run it all</span></pre>
+<span class="p">$</span> stackyard start               <span class="c"># run it all</span>
+<span class="p">$</span> stackyard doctor              <span class="c"># what needs fixing?</span></pre>
     </div>
     <div>
       <p class="kicker">App or terminal</p>
