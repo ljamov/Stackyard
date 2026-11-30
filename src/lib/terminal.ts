@@ -15,6 +15,9 @@ import { api, errorText, type BrokenTool, type ShellChoice } from "./api";
 import { setLayout } from "./layout";
 import { keyOf, keysFor } from "./keybindings";
 import { onPaint, paintedColors, terminalTheme } from "./theme";
+import { agentForCommand, agentForOutput, QUIET_MS, TypedLine, type AgentRun } from "./agentRuns";
+
+export type { AgentRun };
 
 /** Commands that still work while typing in the terminal; every other key goes to the shell. */
 export const TERMINAL_COMMANDS = [
@@ -53,6 +56,8 @@ export type TerminalSession = {
   poppedOut: boolean;
   /** Scrolled up from the newest line. */
   scrolledUp: boolean;
+  /** The AI coding agent running in it, if any. */
+  agent: AgentRun | null;
 };
 
 export type TerminalState = {
@@ -331,12 +336,15 @@ function start(): Promise<void> {
   started ??= (async () => {
     void api.onConsoleOutput((id, data, seq) => {
       const s = byId(id);
-      if (s && seq > (skipUpTo.get(id) ?? 0)) s.screen.term.write(data);
+      if (s && seq > (skipUpTo.get(id) ?? 0)) {
+        s.screen.term.write(data);
+        noteOutput(s.key, data);
+      }
     });
     void api.onConsoleExit((id) => {
       const s = byId(id);
       if (!s) return;
-      update(s.key, { id: null, running: false, poppedOut: false });
+      update(s.key, { id: null, running: false, poppedOut: false, agent: null });
       s.screen.term.write("\r\n\x1b[2m[The shell ended. Press Enter to start a new one.]\x1b[0m\r\n");
     });
     void api.onConsoleDocked((id) => {
@@ -347,6 +355,7 @@ function start(): Promise<void> {
       const { term } = s.screen;
       void api.consoleResize(id, term.cols, term.rows).catch(() => {});
     });
+    setInterval(watchAgents, 1000);
     shells = await api.consoleShells().catch(() => []);
     const open = await api.consoleList().catch(() => []);
     for (const info of open) {
@@ -371,6 +380,7 @@ async function addSession(folder: string | null, label: string | null, shell: st
     onData: (data) => {
       const s = byKey(key);
       if (!s) return;
+      noteTyped(key, data);
       if (s.id !== null) void api.consoleWrite(s.id, data).catch(() => {});
       // After the shell ended, Enter starts a new one in the same folder.
       else if (data === "\r") void run(key);
@@ -396,6 +406,7 @@ async function addSession(folder: string | null, label: string | null, shell: st
     broken: [],
     poppedOut: false,
     scrolledUp: false,
+    agent: null,
     screen,
   };
   sessions = [...sessions, live];
@@ -488,9 +499,94 @@ export function ensureTerminal(): Promise<void> {
 }
 
 export function selectTerminal(key: number) {
-  if (!byKey(key)) return;
+  const s = byKey(key);
+  if (!s) return;
   active = key;
-  publish();
+  if (s.agent?.attention) update(key, { agent: { ...s.agent, attention: false } });
+  else publish();
+}
+
+// --- AI agents in the shells ---
+
+const typedLines = new Map<number, TypedLine>();
+const lastOutput = new Map<number, number>();
+let agentTicks = 0;
+
+function noteTyped(key: number, data: string) {
+  let typed = typedLines.get(key);
+  if (!typed) typedLines.set(key, (typed = new TypedLine()));
+  const line = typed.feed(data);
+  const s = byKey(key);
+  if (!s) return;
+  if (line !== null && !s.agent) {
+    const tool = agentForCommand(line);
+    if (tool) startRun(key, tool.tool, tool.name);
+  } else if (s.agent?.attention) {
+    update(key, { agent: { ...s.agent, attention: false } });
+  }
+}
+
+function noteOutput(key: number, data: string) {
+  lastOutput.set(key, Date.now());
+  const s = byKey(key);
+  if (!s) return;
+  if (!s.agent) {
+    const tool = agentForOutput(data);
+    if (tool) startRun(key, tool.tool, tool.name);
+  } else if (s.agent.state !== "working") {
+    update(key, { agent: { ...s.agent, state: "working" } });
+  }
+}
+
+function startRun(key: number, tool: string, name: string) {
+  lastOutput.set(key, Date.now());
+  update(key, { agent: { tool, name, state: "working", since: Date.now(), attention: false } });
+}
+
+/** Once a second: agents gone quiet are waiting; every few seconds, agents that ended are dropped. */
+function watchAgents() {
+  agentTicks += 1;
+  const now = Date.now();
+  for (const s of sessions) {
+    if (!s.agent) continue;
+    if (s.agent.state === "working" && now - (lastOutput.get(s.key) ?? 0) > QUIET_MS) {
+      const unseen = s.key !== active || document.hidden;
+      update(s.key, { agent: { ...s.agent, state: "waiting", attention: unseen } });
+    }
+    // A program takes a moment to start after its command is typed.
+    if (agentTicks % 3 === 0 && s.id !== null && now - s.agent.since > 6000) {
+      const key = s.key;
+      void api
+        .consoleBusy(s.id)
+        .then((program) => {
+          const now = byKey(key);
+          if (!program && now?.agent) update(key, { agent: null });
+        })
+        .catch(() => {});
+    }
+  }
+}
+
+/**
+ * Starts an AI agent in a new terminal in `folder`, with `prompt` as its
+ * first request when given. `command` is the agent's command, e.g. `claude`.
+ */
+export async function startAgent(folder: string, label: string, command: string, prompt: string) {
+  showTerminal();
+  await newTerminal(folder, label);
+  const key = active;
+  if (key === null) return;
+  // Double quotes would end the argument in every Windows shell.
+  const request = prompt.trim().replace(/"/g, "'").replace(/\r?\n/g, " ");
+  typeInto(key, request ? `${command} "${request}"\r` : `${command}\r`);
+  const tool = agentForCommand(command);
+  if (tool) startRun(key, tool.tool, tool.name);
+}
+
+/** Shows the terminal with the shell `key`. */
+export function showSession(key: number) {
+  showTerminal();
+  selectTerminal(key);
 }
 
 /** Starts the shell again in its folder. */
