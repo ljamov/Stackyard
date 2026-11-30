@@ -215,7 +215,9 @@ jobs:
           # where glibc's don't; the warnings stay, they just don't stop it.
           sed -i 's/-Werror //' "redis-$VERSION/deps/hiredis/Makefile"
           # The same choices as the other platforms: no TLS, src/ only.
-          make -C "redis-$VERSION/src" -j"$(nproc)" BUILD_TLS=no
+          # _GNU_SOURCE makes MSYS2's headers declare dladdr, which Redis's
+          # crash report uses, as glibc's do.
+          make -C "redis-$VERSION/src" -j"$(nproc)" BUILD_TLS=no CFLAGS="-D_GNU_SOURCE"
 
       - name: Package
         run: |
