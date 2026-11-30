@@ -9,6 +9,12 @@
 //! then says so with a system notification, a tray menu item and a notice
 //! in the window, and the person installs it from there or from Settings.
 //!
+//! Two channels: stable reads the newest release's `latest.json`; beta
+//! reads the one on the moving `beta` release, which the release workflow
+//! updates for every version, beta or stable. Roll back installs the
+//! version that ran before the last update, from that release's own
+//! `latest.json`, so it is checked against the same key.
+//!
 //! What a release brings comes from `CHANGELOG.md`: the release workflow
 //! puts the new version's section in `latest.json`, and the section for
 //! this build's own version is built in, shown once after an update.
@@ -27,6 +33,7 @@ const EVERY: Duration = Duration::from_secs(30 * 60);
 /// A window coming forward checks again at most this often.
 const ON_FOCUS: Duration = Duration::from_secs(10 * 60);
 const CHANGELOG: &str = include_str!("../../CHANGELOG.md");
+const RELEASES: &str = "https://github.com/ljamov/Stackyard/releases";
 
 #[derive(Default)]
 pub struct Updates(Mutex<State>);
@@ -77,6 +84,11 @@ pub struct UpdateView {
     pub whats_new: Option<String>,
     /// Stackyard has just restarted into this version after an update.
     pub just_updated: bool,
+    /// Updates come from the beta channel.
+    pub beta: bool,
+    /// The version that ran before the last update, which Roll back
+    /// goes back to.
+    pub previous: Option<String>,
 }
 
 #[derive(Clone, Serialize)]
@@ -113,7 +125,80 @@ pub fn view<R: Runtime>(app: &AppHandle<R>) -> UpdateView {
         }),
         checked_at: state.checked_at,
         problem: state.problem.clone(),
+        beta: beta(),
+        previous: previous_version().filter(|v| *v != app.package_info().version.to_string()),
     }
+}
+
+fn beta() -> bool {
+    Settings::load().is_ok_and(|s| s.beta_updates)
+}
+
+/// The updater for the chosen channel: beta reads the `beta` release's
+/// `latest.json` instead of the newest release's.
+fn updater<R: Runtime>(
+    app: &AppHandle<R>,
+) -> tauri_plugin_updater::Result<tauri_plugin_updater::Updater> {
+    if !beta() {
+        return app.updater();
+    }
+    let url = format!("{RELEASES}/download/beta/latest.json")
+        .parse()
+        .expect("a valid address");
+    app.updater_builder().endpoints(vec![url])?.build()
+}
+
+/// Switches between the stable and beta channels and checks again.
+pub async fn set_beta<R: Runtime>(app: &AppHandle<R>, on: bool) -> Result<UpdateView, String> {
+    let mut settings = Settings::load().map_err(|e| e.to_string())?;
+    settings.beta_updates = on;
+    settings.save().map_err(|e| e.to_string())?;
+    app.state::<Updates>().0.lock().unwrap().found = None;
+    Ok(check(app).await)
+}
+
+/// A version number as releases are tagged: digits, dots, and an
+/// optional `-beta.1` style ending.
+fn plain_version(v: &str) -> bool {
+    !v.is_empty()
+        && v.len() < 40
+        && v.chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-')
+        && v.starts_with(|c: char| c.is_ascii_digit())
+}
+
+/// Installs the version that ran before the last update. It comes from
+/// that release's own signed `latest.json`, so the key check still holds.
+pub async fn roll_back<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
+    let current = app.package_info().version.to_string();
+    let Some(version) = previous_version().filter(|v| *v != current && plain_version(v)) else {
+        return Err("There is no earlier version to go back to.".into());
+    };
+    let url = format!("{RELEASES}/download/v{version}/latest.json")
+        .parse()
+        .map_err(|_| "That version number can't be used.".to_string())?;
+    let wanted = version.clone();
+    let found = app
+        .updater_builder()
+        .endpoints(vec![url])
+        .and_then(|b| {
+            b.version_comparator(move |_, remote| remote.version.to_string() == wanted)
+                .build()
+        })
+        .map_err(|e| explain(&e))?
+        .check()
+        .await
+        .map_err(|e| explain(&e))?
+        .ok_or_else(|| format!("Stackyard {version} is no longer published for this system."))?;
+    {
+        let state = app.state::<Updates>();
+        let mut state = state.0.lock().unwrap();
+        if state.installing {
+            return Err("An update is already being installed.".into());
+        }
+        state.found = Some(found);
+    }
+    install(app).await
 }
 
 /// Looks for a newer version and remembers what it found.
@@ -131,7 +216,7 @@ pub async fn check<R: Runtime>(app: &AppHandle<R>) -> UpdateView {
         state.checking = true;
         state.started_at = Some(std::time::Instant::now());
     }
-    let result = match app.updater() {
+    let result = match updater(app) {
         Ok(updater) => updater.check().await,
         Err(e) => Err(e),
     };
@@ -224,7 +309,9 @@ pub async fn install<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
         let engine = app.state::<Arc<Engine>>();
         crate::wordpress::set_quitting(true);
         remember_running(&engine.running());
-        let _ = std::fs::write(updated_file(), app.package_info().version.to_string());
+        let current = app.package_info().version.to_string();
+        let _ = std::fs::write(updated_file(), &current);
+        let _ = std::fs::write(previous_file(), &current);
         engine.shutdown();
         update.install(bytes).map_err(|e| {
             crate::wordpress::set_quitting(false);
@@ -249,6 +336,21 @@ fn resume_file() -> std::path::PathBuf {
     stackyard_core::paths::home()
         .join("run")
         .join("resume-after-update.json")
+}
+
+/// The version that ran before the last update; kept, unlike
+/// `updated-from.txt`, so Roll back can be offered later.
+fn previous_file() -> std::path::PathBuf {
+    stackyard_core::paths::home()
+        .join("run")
+        .join("previous-version.txt")
+}
+
+fn previous_version() -> Option<String> {
+    std::fs::read_to_string(previous_file())
+        .ok()
+        .map(|v| v.trim().to_string())
+        .filter(|v| !v.is_empty())
 }
 
 fn updated_file() -> std::path::PathBuf {
@@ -375,6 +477,15 @@ mod tests {
     use super::*;
 
     const LOG: &str = "# What's new\n\nIntro.\n\n## 0.3.10\n\n- Ten.\n\n## 0.3.1 (2026-10-16)\n\n- One.\n- Two.\n\n## 0.3.0\n\n## 0.2.0\n- Old.\n";
+
+    #[test]
+    fn takes_only_plain_versions() {
+        assert!(plain_version("0.25.0"));
+        assert!(plain_version("0.26.0-beta.1"));
+        assert!(!plain_version("../x"));
+        assert!(!plain_version("v0.25.0"));
+        assert!(!plain_version(""));
+    }
 
     #[test]
     fn finds_a_version_section() {

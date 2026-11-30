@@ -579,6 +579,10 @@ export type UpdateStatus = {
   whats_new: string | null;
   /** Stackyard has just restarted into this version after an update. */
   just_updated: boolean;
+  /** Updates come from the beta channel. */
+  beta: boolean;
+  /** The version that ran before the last update, for Roll back. */
+  previous: string | null;
 };
 
 export type UpdateProgress = { done: number; total: number | null };
@@ -1162,6 +1166,9 @@ export interface Api {
   installUpdate(): Promise<void>;
   /** The person has seen what this version brought. */
   seenWhatsNew(): Promise<UpdateStatus>;
+  setBetaUpdates(on: boolean): Promise<UpdateStatus>;
+  /** Installs the version that ran before the last update, then restarts. */
+  rollBackUpdate(): Promise<void>;
   onUpdateAvailable(handler: (s: UpdateStatus) => void): Promise<() => void>;
   onUpdateProgress(handler: (p: UpdateProgress) => void): Promise<() => void>;
   listLogs(): Promise<LogFile[]>;
@@ -1536,6 +1543,8 @@ const tauriApi: Api = {
   checkForUpdate: () => invoke("check_for_update"),
   installUpdate: () => invoke("install_update"),
   seenWhatsNew: () => invoke("seen_whats_new"),
+  setBetaUpdates: (on) => invoke("set_beta_updates", { on }),
+  rollBackUpdate: () => invoke("roll_back_update"),
   onUpdateAvailable: (handler) => listen<UpdateStatus>("update-available", (e) => handler(e.payload)),
   onUpdateProgress: (handler) => listen<UpdateProgress>("update-progress", (e) => handler(e.payload)),
   listLogs: () => invoke("list_logs"),
@@ -2900,6 +2909,13 @@ const savedFiles = new Set<string>(["blog.stack"]);
       update = { ...update, just_updated: false };
       return update;
     },
+    setBetaUpdates: async (on) => {
+      update = { ...update, beta: on, checked_at: Date.now() };
+      return update;
+    },
+    rollBackUpdate: async () => {
+      update = { ...update, installing: true };
+    },
     onUpdateAvailable: async () => () => {},
     onUpdateProgress: async () => () => {},
     listLogs: async () => [
@@ -3645,6 +3661,8 @@ let update: UpdateStatus = {
   problem: null,
   whats_new: "- First release.",
   just_updated: false,
+  beta: false,
+  previous: "0.24.0",
 };
 
 let cleanup: CleanupItem[] = [

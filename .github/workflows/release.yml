@@ -461,6 +461,9 @@ jobs:
           hint=()
           [ "$MAC_NOTARIZING" = true ] || hint+=("macOS: right-click the app and choose Open the first time.")
           [ "$WINDOWS_SIGNING" = true ] || hint+=("Windows: choose More info, then Run anyway.")
+          # A version like 0.26.0-beta.1 is a pre-release: it never becomes
+          # "latest", so only the beta channel offers it (see beta-channel.yml).
+          case "$TAG" in *-*) target+=(--prerelease) ;; esac
           gh release create "$TAG" out/* --repo "$RELEASES_REPO" --draft "${target[@]}" \
             --title "Stackyard $TAG" \
             --notes-file <(cat notes.md; if [ ${#hint[@]} -gt 0 ]; then [ -s notes.md ] && echo; echo "Unsigned installers. ${hint[*]}"; fi)

@@ -1,0 +1,61 @@
+name: Beta channel
+
+# The app's beta channel reads latest.json from the release tagged "beta".
+# Whenever a release is published, beta or stable, its latest.json is
+# copied there, unless the beta channel already offers a newer version.
+# The stable channel reads the newest non-pre-release, so a beta never
+# reaches it.
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+jobs:
+  copy:
+    if: github.event.release.tag_name != 'beta'
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      TAG: ${{ github.event.release.tag_name }}
+    steps:
+      - name: Copy latest.json to the beta release
+        run: |
+          set -euo pipefail
+          mkdir new old
+          if ! gh release download "$TAG" --repo "$REPO" -p latest.json -D new; then
+            echo "$TAG has no latest.json (no signed update), nothing to copy."
+            exit 0
+          fi
+          new=$(jq -r .version new/latest.json)
+          if ! gh release view beta --repo "$REPO" >/dev/null 2>&1; then
+            gh release create beta --repo "$REPO" --prerelease --target "$GITHUB_SHA" \
+              --title "Beta channel" \
+              --notes "Not an installer release: Stackyard's beta channel reads latest.json from here."
+          fi
+          old=""
+          if gh release download beta --repo "$REPO" -p latest.json -D old 2>/dev/null; then
+            old=$(jq -r .version old/latest.json)
+          fi
+          # Newer by semver: 0.26.0 is newer than 0.26.0-beta.2.
+          newer() {
+            [ -z "$2" ] && return 0
+            local a="${1%%-*}" b="${2%%-*}"
+            if [ "$a" != "$b" ]; then
+              [ "$(printf '%s\n%s\n' "$a" "$b" | sort -V | tail -n1)" = "$a" ]
+            elif [ "$1" = "$a" ]; then
+              [ "$2" != "$b" ]
+            elif [ "$2" = "$b" ]; then
+              return 1
+            else
+              [ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | tail -n1)" = "$1" ] && [ "$1" != "$2" ]
+            fi
+          }
+          if newer "$new" "$old"; then
+            gh release upload beta new/latest.json --repo "$REPO" --clobber
+            echo "Beta channel now offers $new (was ${old:-nothing})."
+          else
+            echo "Beta channel keeps $old, newer than $new."
+          fi

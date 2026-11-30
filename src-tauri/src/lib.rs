@@ -1029,6 +1029,16 @@ fn seen_whats_new(app: AppHandle) -> updates::UpdateView {
     updates::seen_whats_new(&app)
 }
 
+#[tauri::command]
+async fn set_beta_updates(app: AppHandle, on: bool) -> CmdResult<updates::UpdateView> {
+    updates::set_beta(&app, on).await
+}
+
+#[tauri::command]
+async fn roll_back_update(app: AppHandle) -> CmdResult<()> {
+    updates::roll_back(&app).await
+}
+
 /// Translation files the user put in the languages folder.
 #[tauri::command]
 fn language_files() -> languages::LanguageFiles {
@@ -2812,6 +2822,8 @@ pub fn run() {
             check_for_update,
             install_update,
             seen_whats_new,
+            set_beta_updates,
+            roll_back_update,
             ai::ai_tools,
             ai::ai_tools_check,
             ai::ai_tool_install,
