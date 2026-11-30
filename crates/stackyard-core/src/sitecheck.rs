@@ -222,11 +222,37 @@ pub fn seo_notes(html: &str) -> (Option<String>, Vec<String>) {
     (title, notes)
 }
 
-fn agent() -> ureq::Agent {
+/// The agent for the site itself. Local `https://` sites carry
+/// certificates from the web server's own authority, so its root
+/// certificate (`local_root`) is what they are checked against.
+fn site_agent(local_root: Option<&Path>) -> ureq::Agent {
+    use ureq::tls::{Certificate, RootCerts};
+    let roots = local_root
+        .and_then(|path| std::fs::read(path).ok())
+        .and_then(|pem| Certificate::from_pem(&pem).ok())
+        .map_or(RootCerts::PlatformVerifier, |cert| {
+            RootCerts::new_with_certs(&[cert])
+        });
+    agent(roots)
+}
+
+/// The agent for links to other sites, checked against the system's own
+/// trusted certificates.
+fn outside_agent() -> ureq::Agent {
+    agent(ureq::tls::RootCerts::PlatformVerifier)
+}
+
+fn agent(roots: ureq::tls::RootCerts) -> ureq::Agent {
     ureq::Agent::config_builder()
+        .tls_config(ureq::tls::TlsConfig::builder().root_certs(roots).build())
         .http_status_as_error(false)
         .timeout_global(Some(Duration::from_secs(20)))
         .max_redirects(5)
+        .user_agent(concat!(
+            "Stackyard/",
+            env!("CARGO_PKG_VERSION"),
+            " site check"
+        ))
         .build()
         .into()
 }
@@ -241,12 +267,18 @@ struct NoVisit;
 impl Visit for NoVisit {}
 
 /// Walks the site from `start`. `progress` gets each page as it is checked.
-pub fn check(start: &str, progress: &mut dyn FnMut(&str, usize)) -> Result<Report> {
-    walk(start, false, &mut NoVisit, progress)
+/// `local_root` is the web server's root certificate, for `https://` sites.
+pub fn check(
+    start: &str,
+    local_root: Option<&Path>,
+    progress: &mut dyn FnMut(&str, usize),
+) -> Result<Report> {
+    walk(start, local_root, false, &mut NoVisit, progress)
 }
 
 fn walk(
     start: &str,
+    local_root: Option<&Path>,
     assets: bool,
     visit: &mut dyn Visit,
     progress: &mut dyn FnMut(&str, usize),
@@ -254,7 +286,7 @@ fn walk(
     if !(start.starts_with("http://") || start.starts_with("https://")) {
         return Err(Error::Shell(format!("{start} is not a web address")));
     }
-    let agent = agent();
+    let agent = site_agent(local_root);
     let home = origin(start);
     let mut report = Report {
         start: start.to_string(),
@@ -275,6 +307,12 @@ fn walk(
         let ms = started.elapsed().as_millis() as u64;
         let mut response = match answer {
             Ok(r) => r,
+            // Not even the start page answered: nothing to report on.
+            Err(e) if from_page.is_empty() => {
+                return Err(Error::Shell(format!(
+                    "could not open {url}: {e}. Is the web server running?"
+                )));
+            }
             Err(e) => {
                 report.broken.push(BrokenLink {
                     url: url.clone(),
@@ -348,6 +386,7 @@ fn walk(
         }
     }
     // Links to other sites, once each, at most 100 of them.
+    let agent = outside_agent();
     for (target, pages) in outside.into_iter().take(100) {
         let answer = agent.head(&target).call();
         let (status, error) = match answer {
@@ -497,7 +536,12 @@ impl Visit for Export {
 
 /// Saves the site at `start` as plain files in `dir` (which must be new or
 /// empty), following its own links and fetching its own files.
-pub fn export(start: &str, dir: &Path, progress: &mut dyn FnMut(&str, usize)) -> Result<Report> {
+pub fn export(
+    start: &str,
+    local_root: Option<&Path>,
+    dir: &Path,
+    progress: &mut dyn FnMut(&str, usize),
+) -> Result<Report> {
     let has_files = dir.read_dir().is_ok_and(|mut e| e.next().is_some());
     if has_files {
         return Err(Error::Shell(format!(
@@ -515,7 +559,7 @@ pub fn export(start: &str, dir: &Path, progress: &mut dyn FnMut(&str, usize)) ->
         files: 0,
         error: None,
     };
-    let mut report = walk(start, true, &mut visit, progress)?;
+    let mut report = walk(start, local_root, true, &mut visit, progress)?;
     if let Some(e) = visit.error {
         return Err(e);
     }
@@ -635,7 +679,7 @@ mod tests {
     #[test]
     fn walks_a_site_and_exports_it() {
         let start = serve();
-        let report = check(&start, &mut |_, _| {}).unwrap();
+        let report = check(&start, None, &mut |_, _| {}).unwrap();
         assert_eq!(report.pages.len(), 2, "{report:?}");
         assert_eq!(report.broken.len(), 1, "{report:?}");
         assert!(report.broken[0].url.ends_with("/gone"));
@@ -643,14 +687,14 @@ mod tests {
 
         let start = serve();
         let dir = crate::testutil::tempdir().join("out");
-        let report = export(&start, &dir, &mut |_, _| {}).unwrap();
+        let report = export(&start, None, &dir, &mut |_, _| {}).unwrap();
         assert_eq!(report.files, 3, "{report:?}");
         let home = std::fs::read_to_string(dir.join("index.html")).unwrap();
         assert!(home.contains("href=\"./about\""), "{home}");
         assert!(dir.join("about/index.html").is_file());
         assert!(dir.join("p.png").is_file());
         assert!(
-            export(&start, &dir, &mut |_, _| {}).is_err(),
+            export(&start, None, &dir, &mut |_, _| {}).is_err(),
             "not over files"
         );
     }

@@ -416,6 +416,8 @@ pub fn caddy_sites_guarded(sites: &[ServedSite], guards: &crate::share::Guards) 
     let mut out = String::new();
     for served in sites {
         let own_port = matches!(served.backend, Backend::Node { .. } | Backend::App { .. });
+        // Where this site's directives start, for its phone block below.
+        let mut body_at = None;
         if served.site.settings.no_address {
             // An app with its own server is opened on its port; one served
             // by PHP or as plain files only at its `.localhost` name.
@@ -438,16 +440,13 @@ pub fn caddy_sites_guarded(sites: &[ServedSite], guards: &crate::share::Guards) 
                     .iter()
                     .map(|sub| format!("{sub}.{}", served.domain())),
             );
-            let mut addresses: Vec<String> = names.iter().map(|n| format!("{scheme}{n}")).collect();
-            // Other devices on the network (a phone) reach it on its own port.
-            if let Some(port) = served.site.settings.lan_port {
-                addresses.push(format!("http://:{port}"));
-            }
+            let addresses: Vec<String> = names.iter().map(|n| format!("{scheme}{n}")).collect();
             out.push_str(&format!(
                 "\n# {}\n{} {{\n",
                 served.site.path.display(),
                 addresses.join(", ")
             ));
+            body_at = Some(out.len());
             if let Some(guard) = guards.get(&served.domain()) {
                 out.push_str(&crate::share::guard_lines(guard));
             }
@@ -493,6 +492,17 @@ pub fn caddy_sites_guarded(sites: &[ServedSite], guards: &crate::share::Guards) 
             }
         }
         out.push_str("}\n");
+        // Other devices on the network (a phone) reach the site on a port
+        // of its own. Every other address listens on 127.0.0.1 only
+        // (`default_bind`), so this one is a block of its own that listens
+        // on the network too, with the same directives.
+        if let (Some(at), Some(port)) = (body_at, served.site.settings.lan_port) {
+            let body = out[at..].to_string();
+            out.push_str(&format!(
+                "\n# {} on phones and tablets\nhttp://:{port} {{\n\tbind 0.0.0.0\n{body}",
+                served.domain()
+            ));
+        }
     }
     out
 }
@@ -1449,9 +1459,17 @@ mod tests {
         node.site.settings.lan_port = Some(8800);
         let text = caddy_sites(std::slice::from_ref(&node));
         assert!(
-            text.contains(
-                "http://app.stack, http://app.localhost, http://api.app.stack, http://:8800 {"
-            ),
+            text.contains("http://app.stack, http://app.localhost, http://api.app.stack {"),
+            "{text}"
+        );
+        // The phone port listens on the network, not only on 127.0.0.1.
+        assert!(
+            text.contains("http://:8800 {\n\tbind 0.0.0.0\n\treverse_proxy localhost:5173"),
+            "{text}"
+        );
+        assert_eq!(
+            text.matches("reverse_proxy localhost:5173").count(),
+            2,
             "{text}"
         );
         node.site.settings.subdomains.clear();

@@ -4,9 +4,11 @@
 use std::collections::HashMap;
 use std::sync::Mutex;
 
+use stackyard_core::services::ServiceManager;
 use stackyard_core::settings::Settings;
 use stackyard_core::sitecheck::{self, Report};
 use stackyard_core::watch::{self, Watch};
+use stackyard_core::web::Ports;
 use tauri::{AppHandle, Emitter};
 
 use crate::sitetools::find_site;
@@ -49,6 +51,15 @@ pub fn shutdown() {
     WATCHES.lock().unwrap_or_else(|e| e.into_inner()).take();
 }
 
+/// The site's address with the web server's real port (it moves off
+/// 80/443 when another program has them), and the web server's root
+/// certificate, which local `https://` addresses are signed by.
+fn target(site: &stackyard_core::sites::Site) -> (String, std::path::PathBuf) {
+    let home = stackyard_core::paths::home();
+    let url = Ports::current(&home).url(&site.domain(), site.https);
+    (url, ServiceManager::new(&home).root_certificate())
+}
+
 fn progress(app: &AppHandle, domain: &str) -> impl FnMut(&str, usize) + Send + 'static {
     let app = app.clone();
     let domain = domain.to_string();
@@ -64,9 +75,10 @@ fn progress(app: &AppHandle, domain: &str) -> impl FnMut(&str, usize) + Send + '
 pub async fn site_check(app: AppHandle, domain: String) -> CmdResult<Report> {
     require()?;
     let (site, _) = find_site(&domain)?;
+    let (url, root) = target(&site);
     let mut report = progress(&app, &domain);
     tauri::async_runtime::spawn_blocking(move || {
-        sitecheck::check(&site.url(), &mut report).map_err(err)
+        sitecheck::check(&url, Some(&root), &mut report).map_err(err)
     })
     .await
     .map_err(|e| e.to_string())?
@@ -76,9 +88,10 @@ pub async fn site_check(app: AppHandle, domain: String) -> CmdResult<Report> {
 pub async fn site_export_static(app: AppHandle, domain: String, dest: String) -> CmdResult<Report> {
     require()?;
     let (site, _) = find_site(&domain)?;
+    let (url, root) = target(&site);
     let mut report = progress(&app, &domain);
     tauri::async_runtime::spawn_blocking(move || {
-        sitecheck::export(&site.url(), std::path::Path::new(&dest), &mut report).map_err(err)
+        sitecheck::export(&url, Some(&root), std::path::Path::new(&dest), &mut report).map_err(err)
     })
     .await
     .map_err(|e| e.to_string())?
