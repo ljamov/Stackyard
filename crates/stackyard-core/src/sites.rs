@@ -14,15 +14,41 @@ use crate::{domain, paths, Error, Result};
 #[serde(rename_all = "lowercase", tag = "kind")]
 pub enum SiteRuntime {
     /// Served through PHP-FPM (or php-cgi on Windows).
-    Php { version: String },
+    Php {
+        version: String,
+    },
     /// Proxied to the app's own dev server.
-    Node { version: String, port: u16 },
+    Node {
+        version: String,
+        port: u16,
+    },
     /// Proxied to the app's server (Django, FastAPI, Flask), which Stackyard runs.
-    Python { version: String, port: u16 },
+    Python {
+        version: String,
+        port: u16,
+    },
     /// Proxied to the app's server (`go run`), which Stackyard runs.
-    Go { version: String, port: u16 },
+    Go {
+        version: String,
+        port: u16,
+    },
     /// Proxied to the app's server (Spring Boot, Quarkus, Micronaut), which Stackyard runs.
-    Java { version: String, port: u16 },
+    Java {
+        version: String,
+        port: u16,
+    },
+    Bun {
+        version: String,
+        port: u16,
+    },
+    Deno {
+        version: String,
+        port: u16,
+    },
+    Dotnet {
+        version: String,
+        port: u16,
+    },
     /// Plain files from the project folder.
     Static,
 }
@@ -36,6 +62,9 @@ impl SiteRuntime {
             RuntimeKind::Python => SiteRuntime::Python { version, port },
             RuntimeKind::Go => SiteRuntime::Go { version, port },
             RuntimeKind::Java => SiteRuntime::Java { version, port },
+            RuntimeKind::Bun => SiteRuntime::Bun { version, port },
+            RuntimeKind::Deno => SiteRuntime::Deno { version, port },
+            RuntimeKind::Dotnet => SiteRuntime::Dotnet { version, port },
         }
     }
 
@@ -46,6 +75,9 @@ impl SiteRuntime {
             SiteRuntime::Python { .. } => Some(RuntimeKind::Python),
             SiteRuntime::Go { .. } => Some(RuntimeKind::Go),
             SiteRuntime::Java { .. } => Some(RuntimeKind::Java),
+            SiteRuntime::Bun { .. } => Some(RuntimeKind::Bun),
+            SiteRuntime::Deno { .. } => Some(RuntimeKind::Deno),
+            SiteRuntime::Dotnet { .. } => Some(RuntimeKind::Dotnet),
             SiteRuntime::Static => None,
         }
     }
@@ -56,7 +88,10 @@ impl SiteRuntime {
             | SiteRuntime::Node { version, .. }
             | SiteRuntime::Python { version, .. }
             | SiteRuntime::Go { version, .. }
-            | SiteRuntime::Java { version, .. } => Some(version),
+            | SiteRuntime::Java { version, .. }
+            | SiteRuntime::Bun { version, .. }
+            | SiteRuntime::Deno { version, .. }
+            | SiteRuntime::Dotnet { version, .. } => Some(version),
             SiteRuntime::Static => None,
         }
     }
@@ -67,7 +102,10 @@ impl SiteRuntime {
             | SiteRuntime::Node { version, .. }
             | SiteRuntime::Python { version, .. }
             | SiteRuntime::Go { version, .. }
-            | SiteRuntime::Java { version, .. } => *version = new.to_string(),
+            | SiteRuntime::Java { version, .. }
+            | SiteRuntime::Bun { version, .. }
+            | SiteRuntime::Deno { version, .. }
+            | SiteRuntime::Dotnet { version, .. } => *version = new.to_string(),
             SiteRuntime::Static => {}
         }
     }
@@ -78,7 +116,10 @@ impl SiteRuntime {
             SiteRuntime::Node { port, .. }
             | SiteRuntime::Python { port, .. }
             | SiteRuntime::Go { port, .. }
-            | SiteRuntime::Java { port, .. } => Some(*port),
+            | SiteRuntime::Java { port, .. }
+            | SiteRuntime::Bun { port, .. }
+            | SiteRuntime::Deno { port, .. }
+            | SiteRuntime::Dotnet { port, .. } => Some(*port),
             SiteRuntime::Php { .. } | SiteRuntime::Static => None,
         }
     }
@@ -88,7 +129,10 @@ impl SiteRuntime {
             SiteRuntime::Node { port, .. }
             | SiteRuntime::Python { port, .. }
             | SiteRuntime::Go { port, .. }
-            | SiteRuntime::Java { port, .. } => Some(port),
+            | SiteRuntime::Java { port, .. }
+            | SiteRuntime::Bun { port, .. }
+            | SiteRuntime::Deno { port, .. }
+            | SiteRuntime::Dotnet { port, .. } => Some(port),
             SiteRuntime::Php { .. } | SiteRuntime::Static => None,
         }
     }
@@ -98,7 +142,12 @@ impl SiteRuntime {
     pub fn runs_own_server(&self) -> bool {
         matches!(
             self,
-            SiteRuntime::Python { .. } | SiteRuntime::Go { .. } | SiteRuntime::Java { .. }
+            SiteRuntime::Python { .. }
+                | SiteRuntime::Go { .. }
+                | SiteRuntime::Java { .. }
+                | SiteRuntime::Bun { .. }
+                | SiteRuntime::Deno { .. }
+                | SiteRuntime::Dotnet { .. }
         )
     }
 }

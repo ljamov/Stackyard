@@ -1,4 +1,5 @@
-//! Installs and removes runtime versions (PHP, Node.js, Python, Go, Java).
+//! Installs and removes runtime versions (PHP, Node.js, Python, Go, Java,
+//! Bun, Deno and .NET).
 //!
 //! Each version lives in its own folder, `runtimes/<kind>/<version>/`, e.g.
 //! `runtimes/php/8.4/`, so versions sit side by side and removing one is a
@@ -7,6 +8,7 @@
 
 mod go;
 mod java;
+mod more;
 mod node;
 mod php;
 mod python;
@@ -30,6 +32,7 @@ const PHP_MANIFEST: &str =
 const PYTHON_LATEST: &str = "https://raw.githubusercontent.com/astral-sh/python-build-standalone/latest-release/latest-release.json";
 const GO_DL: &str = "https://go.dev/dl";
 const ADOPTIUM_API: &str = "https://api.adoptium.net/v3";
+const DOTNET_META: &str = "https://builds.dotnet.microsoft.com/dotnet/release-metadata";
 
 /// Where downloads come from. Each can be pointed at a mirror with an
 /// environment variable, which also lets tests use a local server.
@@ -41,6 +44,7 @@ pub struct Sources {
     pub python_latest: String,
     pub go_dl: String,
     pub adoptium_api: String,
+    pub dotnet_meta: String,
 }
 
 impl Default for Sources {
@@ -54,6 +58,7 @@ impl Default for Sources {
             python_latest: env("STACKYARD_PYTHON_MIRROR", PYTHON_LATEST),
             go_dl: env("STACKYARD_GO_MIRROR", GO_DL),
             adoptium_api: env("STACKYARD_JAVA_MIRROR", ADOPTIUM_API),
+            dotnet_meta: env("STACKYARD_DOTNET_MIRROR", DOTNET_META),
         }
     }
 }
@@ -167,6 +172,14 @@ impl RuntimeManager {
                 version,
                 self.platform,
             ),
+            RuntimeKind::Bun => more::bun(&self.http, version, self.platform),
+            RuntimeKind::Deno => more::deno(&self.http, version, self.platform),
+            RuntimeKind::Dotnet => more::dotnet(
+                &self.http,
+                self.sources.dotnet_meta.trim_end_matches('/'),
+                version,
+                self.platform,
+            ),
         }
     }
 
@@ -274,6 +287,12 @@ pub fn binary_path(kind: RuntimeKind, os: Os) -> &'static str {
         // macOS JDKs are app bundles.
         (RuntimeKind::Java, Os::Macos) => "Contents/Home/bin/java",
         (RuntimeKind::Java, Os::Linux) => "bin/java",
+        (RuntimeKind::Bun, Os::Windows) => "bun.exe",
+        (RuntimeKind::Bun, _) => "bun",
+        (RuntimeKind::Deno, Os::Windows) => "deno.exe",
+        (RuntimeKind::Deno, _) => "deno",
+        (RuntimeKind::Dotnet, Os::Windows) => "dotnet.exe",
+        (RuntimeKind::Dotnet, _) => "dotnet",
     }
 }
 

@@ -7,6 +7,7 @@ pub mod archive;
 pub mod catalog;
 pub mod cleanup;
 pub mod control;
+pub mod customsvc;
 pub mod databases;
 pub mod defender;
 pub mod detect;

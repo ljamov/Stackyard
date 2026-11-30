@@ -72,6 +72,9 @@ fn version_files(kind: RuntimeKind) -> &'static [&'static str] {
         RuntimeKind::Python => &[".python-version", ".tool-versions"],
         RuntimeKind::Go => &[".go-version", ".tool-versions"],
         RuntimeKind::Java => &[".java-version", ".sdkmanrc", ".tool-versions"],
+        RuntimeKind::Bun => &[".bun-version", ".tool-versions"],
+        RuntimeKind::Deno => &[".dvmrc", ".deno-version", ".tool-versions"],
+        RuntimeKind::Dotnet => &[".tool-versions"],
     }
 }
 
@@ -83,6 +86,9 @@ fn tool_versions_entry(text: &str, kind: RuntimeKind) -> Option<&str> {
         RuntimeKind::Python => &["python"],
         RuntimeKind::Go => &["golang", "go"],
         RuntimeKind::Java => &["java"],
+        RuntimeKind::Bun => &["bun"],
+        RuntimeKind::Deno => &["deno"],
+        RuntimeKind::Dotnet => &["dotnet", "dotnet-core"],
     };
     text.lines().find_map(|line| {
         let line = line.split('#').next()?;

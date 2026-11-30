@@ -13,10 +13,22 @@ pub enum RuntimeKind {
     Python,
     Go,
     Java,
+    Bun,
+    Deno,
+    Dotnet,
 }
 
 impl RuntimeKind {
-    pub const ALL: [RuntimeKind; 5] = [Self::Php, Self::Node, Self::Python, Self::Go, Self::Java];
+    pub const ALL: [RuntimeKind; 8] = [
+        Self::Php,
+        Self::Node,
+        Self::Python,
+        Self::Go,
+        Self::Java,
+        Self::Bun,
+        Self::Deno,
+        Self::Dotnet,
+    ];
 
     /// Lowercase id used in settings, folder names and commands.
     pub fn id(self) -> &'static str {
@@ -26,6 +38,9 @@ impl RuntimeKind {
             Self::Python => "python",
             Self::Go => "go",
             Self::Java => "java",
+            Self::Bun => "bun",
+            Self::Deno => "deno",
+            Self::Dotnet => "dotnet",
         }
     }
 
@@ -81,6 +96,27 @@ pub const RUNTIMES: &[RuntimeFamily] = &[
         kind: RuntimeKind::Java,
         name: "Java",
         versions: &["25", "21", "17", "11"],
+        available: true,
+        windows_only: &[],
+    },
+    RuntimeFamily {
+        kind: RuntimeKind::Bun,
+        name: "Bun",
+        versions: &["1"],
+        available: true,
+        windows_only: &[],
+    },
+    RuntimeFamily {
+        kind: RuntimeKind::Deno,
+        name: "Deno",
+        versions: &["2"],
+        available: true,
+        windows_only: &[],
+    },
+    RuntimeFamily {
+        kind: RuntimeKind::Dotnet,
+        name: ".NET",
+        versions: &["10", "9", "8"],
         available: true,
         windows_only: &[],
     },

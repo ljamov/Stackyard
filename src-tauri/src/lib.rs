@@ -41,6 +41,7 @@ mod applog;
 mod approvals;
 mod autostart;
 mod console;
+mod customsvc;
 mod dbtools;
 mod doctor;
 mod movein;
@@ -2750,6 +2751,10 @@ pub fn run() {
             workspace::import_workspace,
             movein::movein_find,
             movein::movein_bring,
+            customsvc::custom_services,
+            customsvc::custom_service_action,
+            customsvc::custom_service_log,
+            customsvc::open_custom_services_folder,
             sleep::set_sleep_settings,
             add_defender_exclusions,
             terminal_status,

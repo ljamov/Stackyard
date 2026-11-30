@@ -256,6 +256,18 @@ fn from_site(site: Site, parked: bool, runtimes: &RuntimeManager) -> ServedSite 
         | SiteRuntime::Java {
             version: saved,
             port,
+        }
+        | SiteRuntime::Bun {
+            version: saved,
+            port,
+        }
+        | SiteRuntime::Deno {
+            version: saved,
+            port,
+        }
+        | SiteRuntime::Dotnet {
+            version: saved,
+            port,
         } => {
             let runtime = site.runtime.kind().expect("an app runtime");
             Backend::App {
@@ -646,6 +658,9 @@ pub fn shell_spec(
             RuntimeKind::Python => Tool::Python,
             RuntimeKind::Go => Tool::Go,
             RuntimeKind::Java => Tool::Java,
+            RuntimeKind::Bun => Tool::Bun,
+            RuntimeKind::Deno => Tool::Deno,
+            RuntimeKind::Dotnet => Tool::Dotnet,
         };
         // A runtime that is not installed is left out; the command says
         // what it is missing in its log.

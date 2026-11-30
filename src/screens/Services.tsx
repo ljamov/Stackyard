@@ -6,6 +6,7 @@ import { useServiceUsage } from "../lib/useUsage";
 import { ServiceCard } from "../components/ServiceCard";
 import { BrandIcon } from "../components/BrandIcon";
 import { StartAllButtons } from "../components/StartAllButtons";
+import { CustomServices } from "../components/CustomServices";
 import { useT } from "../lib/i18n";
 import { useBusy } from "../lib/tabLife";
 
@@ -54,6 +55,8 @@ export function Services() {
           </div>
         </section>
       )}
+
+      {isOn("customservices") && <CustomServices />}
 
       {logService && <ServiceLog id={logService.id} name={logService.name} onClose={() => setLogFor(null)} />}
     </>

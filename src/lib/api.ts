@@ -85,6 +85,16 @@ export type SiteFile = {
   folder: string;
 };
 
+export type CustomService = {
+  id: string;
+  file: string;
+  name: string;
+  role: string;
+  ports: number[];
+  web: string | null;
+  error: string | null;
+  state: { state: "stopped" } | { state: "running"; pid: number } | { state: string };
+};
 export type MoveInTool = "xampp" | "laragon" | "local" | "studio";
 export type MoveInServer = { mysqld: string; data: string; passwords: string[] };
 export type MoveInSite = {
@@ -179,7 +189,7 @@ export type SetupStatus = {
   offers: SetupOffer[];
 };
 
-export type RuntimeKind = "php" | "node" | "python" | "go" | "java";
+export type RuntimeKind = "php" | "node" | "python" | "go" | "java" | "bun" | "deno" | "dotnet";
 
 export type RuntimeVersion = {
   version: string;
@@ -1025,6 +1035,10 @@ export interface Api {
   saveSiteWorkers(domain: string, workers: Worker[]): Promise<SiteWorkers>;
   workerAction(domain: string, name: string, action: "start" | "stop" | "restart"): Promise<SiteWorkers>;
   workerLog(domain: string, name: string): Promise<string[]>;
+  customServices(): Promise<CustomService[]>;
+  customServiceAction(id: string, action: "start" | "stop" | "restart"): Promise<CustomService[]>;
+  customServiceLog(id: string): Promise<string[]>;
+  openCustomServicesFolder(): Promise<string>;
   moveInFind(): Promise<MoveInFound[]>;
   moveInBring(sites: { name: string; path: string; database: string | null; server: MoveInServer | null }[]): Promise<MoveInResult>;
   onMoveInProgress(handler: (database: string) => void): Promise<() => void>;
@@ -1401,6 +1415,10 @@ const tauriApi: Api = {
   saveSiteWorkers: (domain, workers) => invoke("save_site_workers", { domain, workers }),
   workerAction: (domain, name, action) => invoke("worker_action", { domain, name, action }),
   workerLog: (domain, name) => invoke("worker_log", { domain, name }),
+  customServices: () => invoke("custom_services"),
+  customServiceAction: (id, action) => invoke("custom_service_action", { id, action }),
+  customServiceLog: (id) => invoke("custom_service_log", { id }),
+  openCustomServicesFolder: () => invoke("open_custom_services_folder"),
   moveInFind: () => invoke("movein_find"),
   moveInBring: (sites) => invoke("movein_bring", { sites }),
   onMoveInProgress: (handler) => listen<string>("movein-progress", (e) => handler(e.payload)),
@@ -1621,6 +1639,9 @@ function browserApi(): Api {
     family("python", "Python", ["3.15", "3.14", "3.13", "3.12", "3.11"], true),
     family("go", "Go", ["1.27", "1.26", "1.25"], true),
     family("java", "Java", ["25", "21", "17", "11"], true),
+    family("bun", "Bun", ["1"], true),
+    family("deno", "Deno", ["2"], true),
+    family("dotnet", ".NET", ["10", "9", "8"], true),
   ];
   // Sample state so previews show both installed and missing versions.
   runtimes[0].versions[1] = { version: "8.4", installed: "8.4.26", default: true, installing: false };
@@ -1741,6 +1762,9 @@ function browserApi(): Api {
     mod("python", "Python", "runtime", "Python versions for Django, Flask and FastAPI sites and the shell", false, true),
     mod("go", "Go", "runtime", "Go toolchains for Go sites and the shell", false, true),
     mod("java", "Java", "runtime", "Java JDKs (Eclipse Temurin) for Spring Boot, Quarkus and Micronaut sites and the shell", false, true),
+    mod("bun", "Bun", "runtime", "Bun for Bun apps (Hono, Elysia) and the shell", false, true),
+    mod("deno", "Deno", "runtime", "Deno for Deno apps (Fresh) and the shell", false, true),
+    mod("dotnet", ".NET", "runtime", ".NET SDKs for ASP.NET Core sites and the shell", false, true),
     mod("caddy", "Caddy", "service", "Web server for local sites, with automatic HTTPS", true, true),
     mod("mysql", "MySQL", "service", "MySQL database server", true, true),
     mod("mariadb", "MariaDB", "service", "MySQL-compatible database (Windows and Linux)", false, true),
@@ -1770,6 +1794,7 @@ function browserApi(): Api {
     mod("videos", "Video optimizer", "feature", "Make web-ready MP4, WebM and GIF copies of videos with FFmpeg (downloaded when you first use it)", true, true),
     mod("sleep", "Sleep when idle", "feature", "Stop MySQL, MariaDB and PHP after a while without use to free memory; the next visit starts them again", true, true),
     mod("workers", "Background workers", "feature", "Keep queue workers, schedulers and other commands running beside a site, with logs and restart on crash", true, true),
+    mod("customservices", "Your own services", "feature", "Run programs of your own as services, described in a file in services.d (start, stop, restart on crash, log)", true, true),
     mod("webhooks", "Webhook inspector", "feature", "Catch webhooks from payment providers and Git hosts, read them, pass them on to a site and send them again; runs only while switched on", true, true),
   ];
   let dbs: Database[] = [
@@ -1853,7 +1878,7 @@ function browserApi(): Api {
   /** What the app reports for a site: its own runtime, then Node.js. */
   const withVersions = (site: Site): Site => {
     const [label, version] = site.runtime.split(" ");
-    const labels: Record<string, RuntimeKind> = { PHP: "php", Node: "node", Python: "python", Go: "go", Java: "java" };
+    const labels: Record<string, RuntimeKind> = { PHP: "php", Node: "node", Python: "python", Go: "go", Java: "java", Bun: "bun", Deno: "deno", ".NET": "dotnet" };
     const main: RuntimeKind | null = labels[label] ?? null;
     const own = main && {
       kind: main,
@@ -1923,6 +1948,18 @@ function browserApi(): Api {
     const cells = Array.from({ length: 25 * 25 }, (_, k) => ((k * 7919) % 11 < 5 ? `M${(k % 25) + 4} ${Math.floor(k / 25) + 4}h1v1h-1z` : "")).join("");
     return { on: true, url: "http://192.168.1.20:8800", qr: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 33 33"><rect width="33" height="33" fill="white"/><path d="${cells}" fill="black"/></svg>` };
   };
+  let customServices: CustomService[] = [
+    {
+      id: "minio",
+      file: "C:\\Users\\you\\AppData\\Roaming\\Stackyard\\services.d\\minio.toml",
+      name: "MinIO",
+      role: "Object storage",
+      ports: [9000, 9001],
+      web: "http://127.0.0.1:9001",
+      error: null,
+      state: { state: "stopped" },
+    },
+  ];
   const PREVIEW_WORKSPACE: WorkspaceContents = {
     format: 1,
     created: Date.now() - 3_600_000,
@@ -2191,7 +2228,7 @@ const savedFiles = new Set<string>(["blog.stack"]);
         const own = site.runtime.toLowerCase().startsWith(kind);
         if (own && version) {
           const rest = site.runtime.split(" ").slice(2).join(" ");
-          const name = { php: "PHP", node: "Node", python: "Python", go: "Go", java: "Java" }[kind];
+          const name = { php: "PHP", node: "Node", python: "Python", go: "Go", java: "Java", bun: "Bun", deno: "Deno", dotnet: ".NET" }[kind];
           return withVersions({ ...site, runtime: [name, version, rest].filter(Boolean).join(" "), problem: null });
         }
         const pinned: SiteVersion[] = version
@@ -2530,6 +2567,15 @@ const savedFiles = new Set<string>(["blog.stack"]);
       );
       return workersOf(domain);
     },
+    customServices: async () => customServices,
+    customServiceAction: async (id, action) => {
+      customServices = customServices.map((c) =>
+        c.id === id ? { ...c, state: action === "stop" ? { state: "stopped" } : { state: "running", pid: 4242 } } : c,
+      );
+      return customServices;
+    },
+    customServiceLog: async () => ["MinIO Object Storage Server", "API: http://127.0.0.1:9000", "WebUI: http://127.0.0.1:9001"],
+    openCustomServicesFolder: async () => "C:\\Users\\you\\AppData\\Roaming\\Stackyard\\services.d",
     moveInFind: async () => {
       const server = { mysqld: "C:\\xampp\\mysql\\bin\\mysqld.exe", data: "C:\\xampp\\mysql\\data", passwords: [""] };
       return [
