@@ -29,6 +29,7 @@ import { WorkersTab } from "./SiteWorkers";
 import { ProjectFileCard } from "./ProjectFile";
 import { ChangeAddress, SiteCopies } from "./SiteCopies";
 import { PhoneCard } from "./PhoneCard";
+import { WorkCopies } from "./WorkCopies";
 import { SitePreview } from "./SitePreview";
 import { SiteChecks } from "./SiteChecks";
 import { HtaccessRules } from "./HtaccessRules";
@@ -105,6 +106,7 @@ export function SiteTools({ site, onChanged }: { site: Site; onChanged: Changed 
     isOn("sitechecks") && { id: "Checks", label: t("Checks"), icon: "search" },
     isOn("sitesettings") && { id: "Settings", label: t("Settings"), icon: "manage" },
     isOn("workers") && { id: "Workers", label: t("Workers"), icon: "restart" },
+    isOn("sitebackups") && { id: "Copies", label: t("Copies"), icon: "projects" },
     (isOn("sitebackups") || isOn("sitetransfer")) && { id: "Backups", label: t("Backups"), icon: "archive" },
     isOn("share") && { id: "Public link", label: t("Public link"), icon: "link" },
     (isOn("remote") || isOn("git") || live) && { id: "Servers & Git", label: t("Servers & Git"), icon: "git" },
@@ -186,6 +188,11 @@ export function SiteTools({ site, onChanged }: { site: Site; onChanged: Changed 
         {has("Workers") && (
           <Keep shown={shown === "Workers"}>
             <WorkersTab site={site} />
+          </Keep>
+        )}
+        {has("Copies") && (
+          <Keep shown={shown === "Copies"}>
+            <WorkCopies site={site} onChanged={onChanged} />
           </Keep>
         )}
         {has("Backups") && (

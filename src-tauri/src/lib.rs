@@ -42,6 +42,7 @@ mod applog;
 mod approvals;
 mod autostart;
 mod console;
+mod copies;
 mod customsvc;
 mod dbtools;
 mod doctor;
@@ -2739,6 +2740,14 @@ pub fn run() {
             sitetools::site_running,
             sitetools::set_site_running,
             sitetools::duplicate_site,
+            copies::copies_list,
+            copies::copy_of,
+            copies::copy_create,
+            copies::copy_changes,
+            copies::copy_merge,
+            copies::copy_undo,
+            copies::copy_merge_database,
+            copies::copy_remove,
             sitetools::list_blueprints,
             sitetools::save_blueprint,
             sitetools::remove_blueprint,
