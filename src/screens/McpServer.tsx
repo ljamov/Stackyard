@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { McpPermissions } from "../components/McpPermissions";
 import { api, errorText, type AiApp, type McpActivity, type McpStatus, type McpTool } from "../lib/api";
 import { useT } from "../lib/i18n";
-import { useShown } from "../lib/tabLife";
+import { useActive } from "../lib/tabLife";
 
 export function McpServer() {
   const t = useT();
@@ -20,7 +20,7 @@ export function McpServer() {
   }, []);
 
   // AI tools work while this screen is open; show what they do as they do it.
-  const shown = useShown();
+  const shown = useActive();
   useEffect(() => {
     if (!shown) return;
     reload();

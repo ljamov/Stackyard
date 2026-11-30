@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api, errorText, type ServiceState, type Site, type SiteWorkers, type Worker } from "../lib/api";
 import { useT } from "../lib/i18n";
 import { Icon } from "./Icon";
-import { useShown } from "../lib/tabLife";
+import { useActive } from "../lib/tabLife";
 
 function tone(s: ServiceState) {
   return s.state === "running" ? "ok" : s.state === "crashed" ? "error" : s.state === "restarting" ? "warn" : "";
@@ -17,7 +17,7 @@ export function WorkersTab({ site }: { site: Site }) {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [log, setLog] = useState<{ name: string; lines: string[] } | null>(null);
-  const shown = useShown();
+  const shown = useActive();
 
   const load = useCallback(() => {
     api

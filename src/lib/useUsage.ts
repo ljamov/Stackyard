@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "./api";
-import { useShown } from "./tabLife";
+import { useActive } from "./tabLife";
 
 /** What a service uses now: memory, CPU (share of one core) and time up. */
 export type LiveUsage = { memory: number; cpu: number | null; uptime: number };
@@ -11,7 +11,7 @@ export type LiveUsage = { memory: number; cpu: number | null; uptime: number };
  * server's figures include the PHP processes it uses.
  */
 export function useServiceUsage(): Record<string, LiveUsage> {
-  const shown = useShown();
+  const shown = useActive();
   const [usage, setUsage] = useState<Record<string, LiveUsage>>({});
   const last = useRef<{ at: number; cpu: Record<string, number> } | null>(null);
   useEffect(() => {

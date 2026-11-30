@@ -234,8 +234,54 @@ pub fn find(home: &Path) -> Option<Client> {
         pid: file.pid,
         owner: file.owner,
     };
-    // A file left behind by a crash points at a dead port.
+    // A file left behind by a crash (or a shutdown that cut Stackyard off)
+    // points at a dead port. On Windows a refused local connection waits
+    // the whole timeout, which every start used to pay, so a file whose
+    // process is gone is set aside without trying.
+    if !process_alive(client.pid) {
+        return None;
+    }
     client.connect(CONNECT_TIMEOUT).ok().map(|_| client)
+}
+
+/// Whether a process with this id is running (it may be another program
+/// that reused the id; the connection that follows tells them apart).
+fn process_alive(pid: u32) -> bool {
+    if pid == 0 {
+        return false;
+    }
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::Foundation::{CloseHandle, STILL_ACTIVE};
+        use windows_sys::Win32::System::Threading::{
+            GetExitCodeProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
+        };
+        // SAFETY: the handle is checked before use and closed once.
+        unsafe {
+            let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+            if handle.is_null() {
+                // Gone, or not ours to look at: let the connection decide.
+                return std::io::Error::last_os_error().raw_os_error() == Some(5);
+            }
+            let mut code = 0u32;
+            let ok = GetExitCodeProcess(handle, &mut code);
+            CloseHandle(handle);
+            ok == 0 || code == STILL_ACTIVE as u32
+        }
+    }
+    #[cfg(unix)]
+    {
+        let Ok(pid) = i32::try_from(pid) else {
+            return false;
+        };
+        // SAFETY: signal 0 only checks that the process exists.
+        let r = unsafe { libc::kill(pid, 0) };
+        r == 0 || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
+    }
+    #[cfg(not(any(windows, unix)))]
+    {
+        true
+    }
 }
 
 /// The process that runs services, starting `program daemon` in the
@@ -427,6 +473,23 @@ fn constant_time_eq(a: &str, b: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tells_running_processes() {
+        assert!(process_alive(std::process::id()));
+        assert!(!process_alive(0));
+        let mut child = std::process::Command::new(if cfg!(windows) { "cmd" } else { "true" })
+            .args(if cfg!(windows) {
+                &["/C", "exit"][..]
+            } else {
+                &[][..]
+            })
+            .spawn()
+            .unwrap();
+        let pid = child.id();
+        child.wait().unwrap();
+        assert!(!process_alive(pid));
+    }
 
     #[test]
     fn answers_requests_with_the_token_only() {
