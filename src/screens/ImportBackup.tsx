@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { api, errorText, type PackProgress, type SiteFile } from "../lib/api";
 import { useT } from "../lib/i18n";
+import { WorkspaceMove } from "../components/WorkspaceMove";
+import { MoveIn } from "../components/MoveIn";
 import { useModules } from "../lib/modules";
 import { openTab, showScreen, siteTab } from "../lib/layout";
 import { isSiteBackup, newClone, useClones } from "../lib/clones";
@@ -199,6 +201,8 @@ export function ImportBackup() {
       {clones.map((c) => (
         <CloneSite key={c.id} id={c.id} onCloned={(domain) => openTab(siteTab(domain))} />
       ))}
+      <WorkspaceMove />
+      <MoveIn />
     </>
   );
 }

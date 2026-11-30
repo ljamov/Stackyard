@@ -1138,7 +1138,7 @@ fn portable(input: &Path, output: &Path) -> Result<()> {
     Ok(())
 }
 
-fn portable_line(line: &str) -> String {
+pub(crate) fn portable_line(line: &str) -> String {
     let mut out = line.to_string();
     for (family, to) in [
         ("utf8mb4_uca1400_", "utf8mb4_unicode_ci"),

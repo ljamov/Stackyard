@@ -43,6 +43,7 @@ mod autostart;
 mod console;
 mod dbtools;
 mod doctor;
+mod movein;
 mod perf;
 mod phone;
 mod phpsettings;
@@ -53,8 +54,10 @@ mod sitetools;
 mod sleep;
 mod tray;
 mod updates;
+mod webhooks;
 mod wordpress;
 mod workers;
+mod workspace;
 
 pub(crate) type CmdResult<T> = Result<T, String>;
 
@@ -2281,7 +2284,7 @@ fn site_label(kind: RuntimeKind) -> &'static str {
 /// Accepts the labels the Sites screen offers: `Auto`, `PHP 8.3`,
 /// `Node 22`, `Python 3.13`, `Go 1.26`, `Java 21`, `Static`. `Auto` looks at
 /// the project folder.
-fn parse_runtime(
+pub(crate) fn parse_runtime(
     label: &str,
     path: &std::path::Path,
     settings: &Settings,
@@ -2734,6 +2737,19 @@ pub fn run() {
             workers::save_site_workers,
             workers::worker_action,
             workers::worker_log,
+            webhooks::webhook_status,
+            webhooks::webhook_switch,
+            webhooks::webhook_set_forward,
+            webhooks::webhook_request,
+            webhooks::webhook_replay,
+            webhooks::webhook_clear,
+            webhooks::webhook_public,
+            workspace::workspace_default_name,
+            workspace::export_workspace,
+            workspace::inspect_workspace,
+            workspace::import_workspace,
+            movein::movein_find,
+            movein::movein_bring,
             sleep::set_sleep_settings,
             add_defender_exclusions,
             terminal_status,
@@ -2880,6 +2896,7 @@ pub fn run() {
         RunEvent::Reopen { .. } => show_window(handle),
         // Never leave services running after Stackyard quits.
         RunEvent::Exit => {
+            webhooks::shutdown();
             applog::info("quitting");
             wordpress::set_quitting(true);
             handle.state::<Control>().0.lock().unwrap().take();

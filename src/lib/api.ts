@@ -85,6 +85,47 @@ export type SiteFile = {
   folder: string;
 };
 
+export type MoveInTool = "xampp" | "laragon" | "local" | "studio";
+export type MoveInServer = { mysqld: string; data: string; passwords: string[] };
+export type MoveInSite = {
+  tool: MoveInTool;
+  name: string;
+  path: string;
+  database: string | null;
+  server: MoveInServer | null;
+  sqlite: boolean;
+};
+/** One install of another tool, with its sites; `taken[i]` says why site i can't be added. */
+export type MoveInFound = { tool: MoveInTool; root: string; sites: MoveInSite[]; taken: (string | null)[] };
+export type MoveInResult = {
+  added: string[];
+  databases: { from: string; name: string; tables: number; rows: number; mismatched: [string, number, number][] }[];
+  problems: string[];
+};
+export type WorkspaceSite = { name: string; domain: string; file: string; has_database: boolean; size: number };
+export type WorkspaceContents = {
+  format: number;
+  created: number;
+  made_by: string;
+  sites: WorkspaceSite[];
+  has_settings: boolean;
+  left_out: [string, string][];
+};
+export type WorkspaceSummary = { added: string[]; skipped: [string, string][]; notes: string[]; settings_replaced: boolean };
+/** Which site a workspace export or import is on, and what it is doing. */
+export type WorkspaceProgress = { site: string; index: number; total: number } & Partial<PackProgress>;
+export type WebhookReply = { status: number; body: string; error: string | null };
+export type Webhook = {
+  id: number;
+  at: number;
+  method: string;
+  path: string;
+  headers: [string, string][];
+  body: string;
+  size: number;
+  reply: WebhookReply | null;
+};
+export type WebhookStatus = { on: boolean; url: string | null; public_url: string | null; forward: string; requests: Webhook[] };
 export type ShareProvider = "cloudflare" | "ssh";
 /** A public link while it is up. `password` is empty for none (user name `guest`); `expires` is ms since 1970, 0 for never. */
 export type ShareLink = { site: string; url: string | null; password: string; expires: number; provider: ShareProvider };
@@ -984,6 +1025,22 @@ export interface Api {
   saveSiteWorkers(domain: string, workers: Worker[]): Promise<SiteWorkers>;
   workerAction(domain: string, name: string, action: "start" | "stop" | "restart"): Promise<SiteWorkers>;
   workerLog(domain: string, name: string): Promise<string[]>;
+  moveInFind(): Promise<MoveInFound[]>;
+  moveInBring(sites: { name: string; path: string; database: string | null; server: MoveInServer | null }[]): Promise<MoveInResult>;
+  onMoveInProgress(handler: (database: string) => void): Promise<() => void>;
+  workspaceDefaultName(): Promise<string>;
+  exportWorkspace(dest: string): Promise<WorkspaceContents>;
+  inspectWorkspace(path: string): Promise<WorkspaceContents>;
+  importWorkspace(path: string, choice: { sites: string[]; settings: boolean }): Promise<WorkspaceSummary>;
+  onWorkspaceProgress(handler: (p: WorkspaceProgress) => void): Promise<() => void>;
+  webhookStatus(): Promise<WebhookStatus>;
+  webhookSwitch(on: boolean): Promise<WebhookStatus>;
+  webhookSetForward(forward: string): Promise<WebhookStatus>;
+  webhookRequest(id: number): Promise<Webhook>;
+  webhookReplay(id: number): Promise<WebhookReply>;
+  webhookClear(): Promise<WebhookStatus>;
+  webhookPublic(on: boolean): Promise<WebhookStatus>;
+  onWebhooksChanged(handler: () => void): Promise<() => void>;
   projectFile(domain: string): Promise<ProjectFileView>;
   htaccessReport(domain: string): Promise<HtaccessReport>;
   phoneLink(domain: string): Promise<PhoneLink>;
@@ -1344,6 +1401,22 @@ const tauriApi: Api = {
   saveSiteWorkers: (domain, workers) => invoke("save_site_workers", { domain, workers }),
   workerAction: (domain, name, action) => invoke("worker_action", { domain, name, action }),
   workerLog: (domain, name) => invoke("worker_log", { domain, name }),
+  moveInFind: () => invoke("movein_find"),
+  moveInBring: (sites) => invoke("movein_bring", { sites }),
+  onMoveInProgress: (handler) => listen<string>("movein-progress", (e) => handler(e.payload)),
+  workspaceDefaultName: () => invoke("workspace_default_name"),
+  exportWorkspace: (dest) => invoke("export_workspace", { dest }),
+  inspectWorkspace: (path) => invoke("inspect_workspace", { path }),
+  importWorkspace: (path, choice) => invoke("import_workspace", { path, choice }),
+  onWorkspaceProgress: (handler) => listen<WorkspaceProgress>("workspace-progress", (e) => handler(e.payload)),
+  webhookStatus: () => invoke("webhook_status"),
+  webhookSwitch: (on) => invoke("webhook_switch", { on }),
+  webhookSetForward: (forward) => invoke("webhook_set_forward", { forward }),
+  webhookRequest: (id) => invoke("webhook_request", { id }),
+  webhookReplay: (id) => invoke("webhook_replay", { id }),
+  webhookClear: () => invoke("webhook_clear"),
+  webhookPublic: (on) => invoke("webhook_public", { on }),
+  onWebhooksChanged: (handler) => listen("webhooks-changed", () => handler()),
   projectFile: (domain) => invoke("project_file", { domain }),
   htaccessReport: (domain) => invoke("htaccess_report", { domain }),
   phoneLink: (domain) => invoke("phone_link", { domain }),
@@ -1697,6 +1770,7 @@ function browserApi(): Api {
     mod("videos", "Video optimizer", "feature", "Make web-ready MP4, WebM and GIF copies of videos with FFmpeg (downloaded when you first use it)", true, true),
     mod("sleep", "Sleep when idle", "feature", "Stop MySQL, MariaDB and PHP after a while without use to free memory; the next visit starts them again", true, true),
     mod("workers", "Background workers", "feature", "Keep queue workers, schedulers and other commands running beside a site, with logs and restart on crash", true, true),
+    mod("webhooks", "Webhook inspector", "feature", "Catch webhooks from payment providers and Git hosts, read them, pass them on to a site and send them again; runs only while switched on", true, true),
   ];
   let dbs: Database[] = [
     { name: "blog", tables: 3, size: 360448 },
@@ -1849,7 +1923,20 @@ function browserApi(): Api {
     const cells = Array.from({ length: 25 * 25 }, (_, k) => ((k * 7919) % 11 < 5 ? `M${(k % 25) + 4} ${Math.floor(k / 25) + 4}h1v1h-1z` : "")).join("");
     return { on: true, url: "http://192.168.1.20:8800", qr: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 33 33"><rect width="33" height="33" fill="white"/><path d="${cells}" fill="black"/></svg>` };
   };
-  const savedFiles = new Set<string>(["blog.stack"]);
+  const PREVIEW_WORKSPACE: WorkspaceContents = {
+    format: 1,
+    created: Date.now() - 3_600_000,
+    made_by: "0.25.0",
+    sites: [
+      { name: "blog", domain: "blog.stack", file: "sites/blog.zip", has_database: true, size: 48_000_000 },
+      { name: "shop", domain: "shop.stack", file: "sites/shop.zip", has_database: true, size: 310_000_000 },
+      { name: "landing", domain: "landing.stack", file: "sites/landing.zip", has_database: false, size: 2_400_000 },
+    ],
+    has_settings: true,
+    left_out: [],
+  };
+  let hooks: WebhookStatus = { on: false, url: null, public_url: null, forward: "", requests: [] };
+const savedFiles = new Set<string>(["blog.stack"]);
   const appliedFiles = new Set<string>();
   const previewProjectFile = (domain: string): ProjectFileView => {
     const exists = savedFiles.has(domain);
@@ -2443,6 +2530,102 @@ function browserApi(): Api {
       );
       return workersOf(domain);
     },
+    moveInFind: async () => {
+      const server = { mysqld: "C:\\xampp\\mysql\\bin\\mysqld.exe", data: "C:\\xampp\\mysql\\data", passwords: [""] };
+      return [
+        {
+          tool: "xampp",
+          root: "C:\\xampp",
+          sites: [
+            { tool: "xampp", name: "old-shop", path: "C:\\xampp\\htdocs\\old-shop", database: "old_shop", server, sqlite: false },
+            { tool: "xampp", name: "blog", path: "C:\\xampp\\htdocs\\blog", database: "blog", server, sqlite: false },
+          ],
+          taken: [null, "blog.stack is taken"],
+        },
+        {
+          tool: "studio",
+          root: "C:\\Users\\you\\Studio",
+          sites: [{ tool: "studio", name: "notes", path: "C:\\Users\\you\\Studio\\notes", database: null, server: null, sqlite: true }],
+          taken: [null],
+        },
+      ];
+    },
+    moveInBring: async (list) => {
+      await new Promise((r) => setTimeout(r, 1200));
+      return {
+        added: list.map((x) => `${x.name}.stack`),
+        databases: list.filter((x) => x.database).map((x) => ({ from: x.database!, name: x.database!, tables: 12, rows: 4_812, mismatched: [] })),
+        problems: [],
+      };
+    },
+    onMoveInProgress: async () => () => {},
+    workspaceDefaultName: async () => "stackyard-workspace-2026-11-30.zip",
+    exportWorkspace: async () => {
+      await new Promise((r) => setTimeout(r, 1200));
+      return PREVIEW_WORKSPACE;
+    },
+    inspectWorkspace: async () => PREVIEW_WORKSPACE,
+    importWorkspace: async (_path, choice) => {
+      await new Promise((r) => setTimeout(r, 1200));
+      const here = new Set(sites.map((x) => x.domain));
+      return {
+        added: choice.sites.filter((d) => !here.has(d)),
+        skipped: choice.sites.filter((d) => here.has(d)).map((d) => [d, "a site with this address is here already"] as [string, string]),
+        notes: [],
+        settings_replaced: choice.settings,
+      };
+    },
+    onWorkspaceProgress: async () => () => {},
+    webhookStatus: async () => hooks,
+    webhookSwitch: async (on) => {
+      hooks = { ...hooks, on, url: on ? "http://127.0.0.1:8787" : null, public_url: on ? hooks.public_url : null };
+      if (on && hooks.requests.length === 0) {
+        hooks = {
+          ...hooks,
+          requests: [
+            {
+              id: 1,
+              at: Date.now() - 90_000,
+              method: "POST",
+              path: "/stripe/webhook",
+              headers: [
+                ["Content-Type", "application/json"],
+                ["Stripe-Signature", "t=1764460800,v1=5257a869e7ecebeda32affa62cdca3fa51cad7e77a0e56ff536d0ce8e108d8bd"],
+              ],
+              body: '{"id":"evt_1","type":"checkout.session.completed","data":{"object":{"amount_total":2500}}}',
+              size: 88,
+              reply: { status: 200, body: "ok", error: null },
+            },
+          ],
+        };
+      }
+      return hooks;
+    },
+    webhookSetForward: async (forward) => {
+      hooks = { ...hooks, forward: forward.trim().replace(/\/+$/, "") };
+      return hooks;
+    },
+    webhookRequest: async (id) => {
+      const found = hooks.requests.find((h) => h.id === id);
+      if (!found) throw new Error(`no request #${id}`);
+      return found;
+    },
+    webhookReplay: async (id) => {
+      if (!hooks.forward) throw new Error("set a forward address first, e.g. https://shop.stack");
+      const reply = { status: 200, body: "ok", error: null };
+      hooks = { ...hooks, requests: hooks.requests.map((h) => (h.id === id ? { ...h, reply } : h)) };
+      return reply;
+    },
+    webhookClear: async () => {
+      hooks = { ...hooks, requests: [] };
+      return hooks;
+    },
+    webhookPublic: async (on) => {
+      await new Promise((r) => setTimeout(r, 900));
+      hooks = { ...hooks, public_url: on ? "https://quiet-river-hooks-example.trycloudflare.com" : null };
+      return hooks;
+    },
+    onWebhooksChanged: async () => () => {},
     workerLog: async (_domain, name) =>
       name === "Queue"
         ? ["   INFO  Processing jobs from the [default] queue.", "  2026-11-29 23:04:11 App\\Jobs\\SendInvoice ........ RUNNING", "  2026-11-29 23:04:12 App\\Jobs\\SendInvoice ........ 412.08ms DONE"]
