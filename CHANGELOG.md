@@ -4,6 +4,102 @@ Each release has a section headed `## <version>`. The Installers workflow puts t
 version it builds into the release notes and into `latest.json`, so the app shows it next to the
 Update button, and the app shows its own version's section after it updates.
 
+## 0.26.0
+
+### Servers and live sites
+
+- **An ignore list for every transfer.** Uploads, downloads, live push and pull and putting a site
+  on a host now leave out version control, `node_modules` and caches, AI tool folders (`.claude`,
+  `.skills`, `.cursor`, `CLAUDE.md`, `AGENTS.md`…), editor folders, secrets (`.env`, keys) and
+  logs. Change the list for every site in Settings › Ignore list, or per site in Servers & Git,
+  where you can also add lines from the site's `.gitignore`.
+
+- **Pick files from a tree.** Upload/Download and live push/pull show changes as a folder tree with
+  tick boxes, a filter and New/Changed/Delete toggles. Only ticked files are sent, and files you
+  untick stay unticked next time.
+
+- **Browse and compare, side by side.** The site folder and the server sit next to each other, each
+  name marked Same, Only here, Newer on server and so on. Drag names across or right-click them;
+  transfers go to a queue with progress, Stop and Retry.
+
+- **See what changed inside a file** before sending it, line by line.
+
+- **Undo an upload.** The server's copies are kept before an upload or delete (last 10 per server),
+  so Undo puts the server back.
+
+- **Big uploads resume** where they stopped instead of starting from zero.
+
+- **Push on save.** A switch per server uploads files a few seconds after you save them. It never
+  deletes on the server and holds back files that look like secrets.
+
+- **Secrets check.** Sending a `.env`, key or SQL dump first asks whether you really mean to.
+
+### Speed and memory
+
+- **Sleep when idle.** MySQL, MariaDB and PHP stop after 20 minutes unused and start again on the
+  next visit, saving several hundred MB on small computers. Settings › Sleep when idle sets the
+  minutes or keeps them running.
+
+- **Faster start.** After a crash or forced quit, starts no longer wait half a second, the window
+  script is 30% smaller, and screens stop polling while the window is minimized.
+
+- **Start with Windows**, in the tray only, and optionally start the services too.
+
+### Sites
+
+- **Start and Stop per site**, in the site's tab and the tray, which now has a menu per site.
+- **Preview tab** that reloads on save, with phone and tablet widths.
+- **Checks tab** for broken links, slow or heavy pages and missing titles, descriptions and alt
+  text, plus **Export as plain HTML**.
+- **Duplicate as**, **Save as blueprint**, **Change address** and **Reset WordPress** to a fresh
+  install, with database addresses updated for copies and renames.
+- **stackyard.toml** in a project folder keeps its versions, variables, workers and services, so a
+  second computer sets up the same way.
+- **Background workers** per site (queue workers, schedulers, `npm run worker`) with logs and
+  restart on crash.
+- **Open on my phone** with a QR code, and **other names** such as `api.shop.stack`.
+- **.htaccess rules** can be followed: redirects, rewrites, headers and denies become Caddy lines.
+- **Share links** get a password and an end time by default, never serve `.env` or `.git`, and can
+  use the SSH built into Windows instead of Cloudflare.
+- **New starters**: Symfony, Drupal, Joomla, Nuxt and Django.
+
+### Databases
+
+- New databases get **their own user and password**.
+- The query box only reads unless "Allow changes" is ticked, and changes run in a transaction.
+- `.sql` imports are cleaned of unsafe commands, tables export to and import from **CSV**, and
+  **Back up every night** keeps the last 14 backups.
+
+### Runtimes and services
+
+- **PHP settings** per version: limits, OPcache, extensions and Xdebug, without editing php.ini.
+- **Bun, Deno and .NET** runtimes (off by default), with terminal commands and app detection.
+- **Your own services** from `services.d/*.toml` files.
+- **Service usage**: memory, CPU and time up on running services.
+- **Get Git** installs Git for Windows in one click when it is missing.
+- **Webhooks** screen catches requests, passes them on to a site, replays them, and can get a public
+  address.
+
+### AI tools
+
+- **One-click setup** adds Stackyard's MCP server to Claude Desktop, Claude Code, Cursor, Windsurf
+  and VS Code.
+- New MCP tools: site health, project files (secrets hidden), run tests, and the ignore list.
+- **Approval cards**: risky AI actions wait for you to allow them in the app.
+- **Notes for AI** beside the site preview, and **Write AGENTS.md** with the site's local setup.
+
+### Moving and troubleshooting
+
+- **Fix problems** on Home (and `stackyard doctor`) checks the web server, services, names, HTTPS,
+  missing PHP versions, databases and disk space, with fix buttons.
+- **Move to another computer**: save every site and your settings in one workspace file.
+- **Move in from XAMPP, Laragon, Local and WordPress Studio**, databases included. Nothing in the
+  other tool changes.
+- **Debug bundle**: one zip of logs and system details with passwords blanked out.
+- **Fold similar log lines** into one with a count.
+- **Beta versions** and **Roll back** to the version before the last update (Settings › Updates).
+- **Git panel** with branches, New branch and a commit graph.
+
 ## 0.25.0
 
 - **The terminal's own window no longer hangs.** Popping the terminal out into its own window
