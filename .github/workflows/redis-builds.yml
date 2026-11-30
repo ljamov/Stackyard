@@ -217,7 +217,9 @@ jobs:
           # The same choices as the other platforms: no TLS, src/ only.
           # _GNU_SOURCE makes MSYS2's headers declare dladdr, which Redis's
           # crash report uses, as glibc's do.
-          make -C "redis-$VERSION/src" -j"$(nproc)" BUILD_TLS=no CFLAGS="-D_GNU_SOURCE"
+          # Only the two programs: Redis's test modules are shared libraries
+          # that don't link the same way on Windows.
+          make -C "redis-$VERSION/src" -j"$(nproc)" BUILD_TLS=no CFLAGS="-D_GNU_SOURCE" redis-server redis-cli
 
       - name: Package
         run: |
