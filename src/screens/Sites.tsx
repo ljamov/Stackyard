@@ -104,10 +104,16 @@ export function Sites({ list }: { list: ListKind }) {
   const [settingUp, setSettingUp] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const starters = useLoad(api.listStarters, []);
-  const templates = templatesFor(category, starters.data, {
-    clone: isOn("wordpress") && isOn("remote"),
-    import: isOn("sitetransfer") || (isOn("wordpress") && isOn("remote")),
-  });
+  const blueprints = useLoad(api.listBlueprints, []);
+  const templates = templatesFor(
+    category,
+    starters.data,
+    {
+      clone: isOn("wordpress") && isOn("remote"),
+      import: isOn("sitetransfer") || (isOn("wordpress") && isOn("remote")),
+    },
+    isOn("sitebackups") ? blueprints.data : [],
+  );
   const [templateIds, setTemplateIds] = useState<Record<Category, string>>({ app: "", site: "" });
   const template = templates.find((x) => x.id === templateIds[category]) ?? templates[0];
   const kind: ProjectKind = template.via === "folder" || template.via === "wordpress" ? template.kind : "website";
@@ -208,7 +214,19 @@ export function Sites({ list }: { list: ListKind }) {
     const domain = name + tldDraft;
     setMakingDomain(address ? domain : name);
     let ok: boolean;
-    if (template.via === "wordpress") {
+    if (template.via === "blueprint") {
+      setMaking(t("Making {name} from the blueprint…", { name }));
+      let domainMade = "";
+      let notes: string[] = [];
+      ok = await attempt(async () => {
+        const result = await api.siteFromBlueprint(template.blueprint, name, path.trim());
+        domainMade = result.domain;
+        notes = result.notes;
+      });
+      setMaking(null);
+      if (ok && notes.length) setError(notes.join(" "));
+      if (ok) setMade((await api.listSites()).find((s) => s.domain === domainMade) ?? null);
+    } else if (template.via === "wordpress") {
       setMaking(t("Making {name}…", { name }));
       let list: Site[] = [];
       ok = await attempt(async () => {
@@ -459,7 +477,7 @@ export function Sites({ list }: { list: ListKind }) {
                     title={t(x.description)}
                     onClick={() => setTemplateIds((ids) => ({ ...ids, [category]: x.id }))}
                   >
-                    <BrandIcon id={x.brand} fallback={x.via === "import" ? "archive" : CATEGORY_ICON[category]} />
+                    <BrandIcon id={x.brand} fallback={x.via === "import" || x.via === "blueprint" ? "archive" : CATEGORY_ICON[category]} />
                     <span className="template-name">{t(x.name)}</span>
                   </button>
                 ))}

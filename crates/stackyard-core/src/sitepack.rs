@@ -627,6 +627,10 @@ pub struct ImportOptions {
     /// The project folder, which must be new or empty; a new folder in the
     /// sites folder when `None`.
     pub path: Option<PathBuf>,
+    /// Load the database under this name instead of the one in the file,
+    /// e.g. for a copy beside the original.
+    #[serde(default)]
+    pub database: Option<String>,
 }
 
 /// Brings in a site file made by [`pack`] (or a backup): unpacks its
@@ -660,6 +664,17 @@ pub fn import(
         )));
     }
     let mut store = SiteStore::load_from(&home.join("sites.toml"))?;
+    let into = options.database.filter(|d| !d.trim().is_empty());
+    if let Some(name) = &into {
+        databases::check_name(name)?;
+    }
+    let mut settings = manifest.site.settings.clone();
+    if let (Some(name), Some(db)) = (&into, &manifest.database) {
+        settings.database = Some(crate::sites::SiteDatabase {
+            server: db.server.clone(),
+            name: name.clone(),
+        });
+    }
     let site = Site {
         name,
         tld: manifest.site.tld.clone(),
@@ -667,7 +682,7 @@ pub fn import(
         runtime: manifest.site.runtime.clone(),
         https: manifest.site.https,
         dev_server: manifest.site.dev_server,
-        settings: manifest.site.settings.clone(),
+        settings,
     };
     if store.list().iter().any(|s| s.domain() == site.domain()) {
         return Err(Error::SiteExists(site.domain()));
@@ -681,7 +696,7 @@ pub fn import(
     store.save()?;
     let warning = manifest.database.as_ref().and_then(|db| {
         progress(PackStep::Loading);
-        restore_database(home, pack, db, None).err().map(|e| {
+        restore_database(home, pack, db, into.as_deref()).err().map(|e| {
             format!(
                 "the files are in place, but the database {} could not be loaded ({e}); start the database server and restore it from the site's backups",
                 db.name
@@ -841,6 +856,7 @@ mod tests {
             ImportOptions {
                 name: Some("blog-copy".into()),
                 path: Some(home.join("Code/blog-copy")),
+                ..Default::default()
             },
             &mut |_| {},
         )
@@ -860,6 +876,7 @@ mod tests {
                 ImportOptions {
                     name: Some(name.into()),
                     path: Some(home.join("Code/blog-copy")),
+                    ..Default::default()
                 },
                 &mut |_| {},
             )
@@ -872,6 +889,7 @@ mod tests {
                 ImportOptions {
                     name: Some("blog-copy".into()),
                     path: Some(home.join("Code/empty")),
+                    ..Default::default()
                 },
                 &mut |_| {},
             ),

@@ -386,3 +386,12 @@ span.file-tree-toggle {
 .worker-edit input:first-child { width: 11em; }
 .worker-log { max-height: 240px; margin-top: 4px; padding: 8px; background: var(--surface-2); border-radius: 6px; }
 .worker-suggestions { padding-top: 8px; border-top: 1px solid var(--border); }
+
+/* stackyard.toml card under a site's settings */
+.project-file { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--border); }
+.project-file-changes { margin: 0; padding-left: 1.2em; }
+
+/* Duplicate, blueprints and WordPress reset under a site's backups */
+.site-copies { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--border); }
+.site-copies label { min-width: 9em; }
+.change-address { margin: 4px 0 12px; }

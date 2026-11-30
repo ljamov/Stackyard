@@ -44,6 +44,7 @@ mod dbtools;
 mod doctor;
 mod perf;
 mod phpsettings;
+mod projectfile;
 mod remote;
 mod sitepics;
 mod sitetools;
@@ -1529,6 +1530,7 @@ fn add_site(
     std::fs::create_dir_all(&path)
         .map_err(|e| format!("could not create {}: {e}", path.display()))?;
     let runtime = parse_runtime(&runtime, &path, &settings)?;
+    let folder = path.clone();
     let mut store = SiteStore::load().map_err(err)?;
     store
         .add(Site {
@@ -1550,6 +1552,20 @@ fn add_site(
         })
         .map_err(err)?;
     store.save().map_err(err)?;
+    // A folder that brings its own stackyard.toml gets its settings now.
+    if stackyard_core::projectfile::path(&folder).is_file() {
+        let domain = store
+            .list()
+            .iter()
+            .find(|s| s.path == folder)
+            .map(|s| s.domain());
+        if let Some(domain) = domain {
+            let engine = app.state::<Arc<Engine>>().inner().clone();
+            if let Err(e) = projectfile::apply_to(&engine, &domain) {
+                eprintln!("{e}");
+            }
+        }
+    }
     sites_changed(&app);
     site_views()
 }
@@ -2659,6 +2675,16 @@ pub fn run() {
             doctor::doctor_fix,
             sleep::sleep_settings,
             workers::site_workers,
+            sitetools::duplicate_site,
+            sitetools::list_blueprints,
+            sitetools::save_blueprint,
+            sitetools::remove_blueprint,
+            sitetools::site_from_blueprint,
+            sitetools::change_site_address,
+            sitetools::reset_wordpress,
+            projectfile::project_file,
+            projectfile::apply_project_file,
+            projectfile::save_project_file,
             workers::save_site_workers,
             workers::worker_action,
             workers::worker_log,

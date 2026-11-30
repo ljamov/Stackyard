@@ -2146,7 +2146,11 @@ fn site_pack_action(action: SitesCommand) -> stackyard_core::Result<()> {
             let (site, warning) = sitepack::import(
                 &home,
                 &file,
-                sitepack::ImportOptions { name, path },
+                sitepack::ImportOptions {
+                    name,
+                    path,
+                    ..Default::default()
+                },
                 &mut |_| {},
             )?;
             notify(Request::SitesChanged);

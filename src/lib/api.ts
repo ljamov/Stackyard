@@ -166,6 +166,12 @@ export type ServiceState =
 /** A command kept running beside a site, e.g. `php artisan queue:work`. */
 export type Worker = { name: string; command: string; auto_start: boolean };
 export type WorkerView = Worker & { id: string; state: ServiceState };
+/** stackyard.toml in a project folder, and what applying it would change. */
+export type ProjectFileView = { path: string; exists: boolean; changes: string[]; services: string[]; problem: string | null; parked: boolean };
+/** A site saved as a starting point for new sites. */
+export type Blueprint = { id: string; name: string; runtime: string; has_database: boolean; size: number; created: number };
+/** A site made from another (a duplicate or a blueprint). */
+export type CopiedSite = { sites: Site[]; domain: string; notes: string[] };
 export type SiteWorkers = { workers: WorkerView[]; suggestions: Worker[]; parked: boolean };
 
 export type Service = {
@@ -962,6 +968,17 @@ export interface Api {
   saveSiteWorkers(domain: string, workers: Worker[]): Promise<SiteWorkers>;
   workerAction(domain: string, name: string, action: "start" | "stop" | "restart"): Promise<SiteWorkers>;
   workerLog(domain: string, name: string): Promise<string[]>;
+  projectFile(domain: string): Promise<ProjectFileView>;
+  duplicateSite(domain: string, name: string): Promise<CopiedSite>;
+  listBlueprints(): Promise<Blueprint[]>;
+  saveBlueprint(domain: string, title: string): Promise<Blueprint>;
+  removeBlueprint(id: string): Promise<Blueprint[]>;
+  siteFromBlueprint(id: string, name: string, folder: string): Promise<CopiedSite>;
+  changeSiteAddress(domain: string, name: string): Promise<CopiedSite>;
+  /** Backs up the site, then empties its WordPress database; returns the backup's file name. */
+  resetWordpress(domain: string): Promise<string>;
+  applyProjectFile(domain: string): Promise<string[]>;
+  saveProjectFile(domain: string): Promise<ProjectFileView>;
   doctorCheck(): Promise<DoctorCheck[]>;
   aiApps(): Promise<AiApp[]>;
   addToAiApp(id: string): Promise<AiApp>;
@@ -1301,6 +1318,16 @@ const tauriApi: Api = {
   saveSiteWorkers: (domain, workers) => invoke("save_site_workers", { domain, workers }),
   workerAction: (domain, name, action) => invoke("worker_action", { domain, name, action }),
   workerLog: (domain, name) => invoke("worker_log", { domain, name }),
+  projectFile: (domain) => invoke("project_file", { domain }),
+  duplicateSite: (domain, name) => invoke("duplicate_site", { domain, name }),
+  listBlueprints: () => invoke("list_blueprints"),
+  saveBlueprint: (domain, title) => invoke("save_blueprint", { domain, title }),
+  removeBlueprint: (id) => invoke("remove_blueprint", { id }),
+  siteFromBlueprint: (id, name, folder) => invoke("site_from_blueprint", { id, name, folder }),
+  changeSiteAddress: (domain, name) => invoke("change_site_address", { domain, name }),
+  resetWordpress: (domain) => invoke("reset_wordpress", { domain }),
+  applyProjectFile: (domain) => invoke("apply_project_file", { domain }),
+  saveProjectFile: (domain) => invoke("save_project_file", { domain }),
   doctorCheck: () => invoke("doctor_check"),
   aiApps: () => invoke("ai_apps"),
   addToAiApp: (id) => invoke("add_to_ai_app", { id }),
@@ -1778,6 +1805,21 @@ function browserApi(): Api {
     { area: "disk", level: "ok", title: "41.2 GB free on the disk", detail: "", fix: null },
   ];
   const phpPreview: Record<string, PhpSettings> = {};
+  let blueprints: Blueprint[] = [{ id: "shop-starter.zip", name: "Shop starter", runtime: "PHP 8.4", has_database: true, size: 61_400_000, created: Date.now() - 86_400_000 }];
+  const savedFiles = new Set<string>(["blog.stack"]);
+  const appliedFiles = new Set<string>();
+  const previewProjectFile = (domain: string): ProjectFileView => {
+    const exists = savedFiles.has(domain);
+    const pending = exists && !appliedFiles.has(domain);
+    return {
+      path: `C:\\Users\\you\\Code\\${domain.split(".")[0]}\\stackyard.toml`,
+      exists,
+      changes: pending ? ["PHP 8.3 → 8.4", "variable APP_ENV", "worker Queue"] : [],
+      services: pending ? ["redis"] : [],
+      problem: null,
+      parked: false,
+    };
+  };
   const previewWorkers: Record<string, WorkerView[]> = {
     "shop.stack": [
       { name: "Queue", command: "php artisan queue:work --tries=3", auto_start: true, id: "worker-shop-queue", state: { state: "running", pid: 5120 } },
@@ -2274,6 +2316,42 @@ function browserApi(): Api {
     defenderStatus: async () => defender,
     sleepSettings: async () => sleep,
     siteWorkers: async (domain) => workersOf(domain),
+    projectFile: async (domain) => previewProjectFile(domain),
+    duplicateSite: async (domain, name) => {
+      if (!/^[a-z0-9-]+$/i.test(name)) throw "use letters, digits and - for the name";
+      const from = sites.find((x) => x.domain === domain);
+      const tld = from ? from.domain.slice(from.name.length) : ".stack";
+      if (sites.some((x) => x.domain === name + tld)) throw `${name}${tld} already exists`;
+      if (from) sites = [...sites, { ...from, name, domain: name + tld, url: `https://${name}${tld}`, path: from.path.replace(/[^\\/]+$/, name) }];
+      return { sites, domain: name + tld, notes: [] };
+    },
+    listBlueprints: async () => blueprints,
+    saveBlueprint: async (domain, title) => {
+      const b: Blueprint = { id: `${title.toLowerCase().replace(/[^a-z0-9]+/g, "-")}.zip`, name: title, runtime: sites.find((x) => x.domain === domain)?.runtime ?? "PHP 8.4", has_database: true, size: 48_200_000, created: Date.now() };
+      blueprints = [b, ...blueprints.filter((x) => x.id !== b.id)];
+      return b;
+    },
+    removeBlueprint: async (id) => (blueprints = blueprints.filter((b) => b.id !== id)),
+    siteFromBlueprint: async (_id, name) => ({ sites, domain: `${name}.stack`, notes: [] }),
+    changeSiteAddress: async (domain, name) => {
+      const from = sites.find((x) => x.domain === domain);
+      if (!from) throw `no site named ${domain}`;
+      const next = name + from.domain.slice(from.name.length);
+      if (sites.some((x) => x.domain === next)) throw `${next} already exists`;
+      sites = sites.map((x) => (x.domain === domain ? { ...x, name, domain: next, url: `https://${next}` } : x));
+      return { sites, domain: next, notes: [] };
+    },
+    resetWordpress: async (domain) => `${domain}-2026-11-30-0210.zip`,
+    applyProjectFile: async (domain) => {
+      const done = [...previewProjectFile(domain).changes, ...previewProjectFile(domain).services.map((s) => `started ${s}`)];
+      appliedFiles.add(domain);
+      return done;
+    },
+    saveProjectFile: async (domain) => {
+      savedFiles.add(domain);
+      appliedFiles.add(domain);
+      return previewProjectFile(domain);
+    },
     saveSiteWorkers: async (domain, list) => {
       const names = new Set<string>();
       for (const w of list) {
