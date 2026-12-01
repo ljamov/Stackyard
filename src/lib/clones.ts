@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from "react";
 import { errorText } from "./api";
 import { wp, type WpCloned, type WpCloneOptions, type WpCloneProgress, type WpCloneSource } from "./wordpress";
+import { PRO_INCLUDED } from "../pro";
 
 /**
  * Every "Clone from a live server" in the window: forms still being filled
@@ -83,7 +84,8 @@ let restored = false;
  * failed one for Try again.
  */
 export async function restoreClones() {
-  if (restored) return;
+  // Clones from live sites and imports both need the Pro module's clone engine.
+  if (restored || !PRO_INCLUDED) return;
   restored = true;
   let saved;
   try {

@@ -9,9 +9,10 @@
 pub mod activity;
 pub mod approval;
 pub mod clients;
+pub mod pro;
 mod project;
 pub mod sql;
-mod tools;
+pub mod tools;
 mod wordpress;
 
 use std::io::{BufRead, Write};

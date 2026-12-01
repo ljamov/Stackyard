@@ -598,7 +598,7 @@ fn portable_copy(from: &Path, to: &Path) -> Result<()> {
         if line.starts_with(b"INSERT") {
             out.write_all(&line).map_err(io(to))?;
         } else {
-            let text = crate::wordpress::sync::portable_line(&String::from_utf8_lossy(&line));
+            let text = crate::wordpress::portable_line(&String::from_utf8_lossy(&line));
             out.write_all(text.as_bytes()).map_err(io(to))?;
         }
         out.write_all(b"\n").map_err(io(to))?;

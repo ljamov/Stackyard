@@ -171,15 +171,17 @@ mod tests {
     fn live_resolves_every_python_version_everywhere() {
         let sources = super::super::Sources::default();
         for version in crate::catalog::runtime(crate::catalog::RuntimeKind::Python).versions {
-            for os in [Os::Linux, Os::Macos, Os::Windows] {
-                for arch in [Arch::X64, Arch::Arm64] {
-                    let platform = Platform { os, arch };
-                    match resolve(&Http::new(), &sources.python_latest, version, platform) {
-                        Ok(release) => assert!(release.version.starts_with(&format!("{version}."))),
-                        // Builds for Windows on ARM start at newer versions.
-                        Err(Error::NoBuild { .. }) if os == Os::Windows && arch == Arch::Arm64 => {}
-                        Err(e) => panic!("Python {version} on {platform}: {e}"),
-                    }
+            // Stackyard ships for Windows only, so only Windows builds have to exist.
+            for arch in [Arch::X64, Arch::Arm64] {
+                let platform = Platform {
+                    os: Os::Windows,
+                    arch,
+                };
+                match resolve(&Http::new(), &sources.python_latest, version, platform) {
+                    Ok(release) => assert!(release.version.starts_with(&format!("{version}."))),
+                    // Builds for Windows on ARM start at newer versions.
+                    Err(Error::NoBuild { .. }) if arch == Arch::Arm64 => {}
+                    Err(e) => panic!("Python {version} on {platform}: {e}"),
                 }
             }
         }

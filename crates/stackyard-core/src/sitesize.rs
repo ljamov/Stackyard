@@ -80,7 +80,7 @@ pub fn measure(
         complete: true,
         ..Sizes::default()
     };
-    let skip: Vec<String> = crate::wordpress::live::SKIP
+    let skip: Vec<String> = crate::wordpress::SKIP
         .iter()
         .map(|s| s.to_string())
         .collect();

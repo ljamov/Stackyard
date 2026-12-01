@@ -723,9 +723,9 @@ fn tells_the_ai_tool_when_tools_change() {
 fn wordpress_tools_follow_their_module() {
     let home = home();
     let mut server = server(&home);
-    let listed = ok(&mut server, "list_wordpress_environments", json!({}));
-    assert_eq!(listed["sites"], json!([]));
-    assert!(listed["note"].as_str().unwrap().contains("live site"));
+    // Stagings are Stackyard Pro's; this build has no Pro module.
+    let message = failed(&mut server, "list_wordpress_environments", json!({}));
+    assert!(message.contains("part of Stackyard Pro"), "{message}");
 
     change_settings(&home, |s| set_allowed(s, "run_wp_cli", true).unwrap());
     let message = failed(
@@ -746,7 +746,7 @@ fn wordpress_tools_follow_their_module() {
     assert!(!names
         .iter()
         .any(|n| n.contains("wordpress") || n == "run_wp_cli"));
-    let message = failed(&mut server, "list_wordpress_environments", json!({}));
+    let message = failed(&mut server, "read_wordpress_log", json!({ "site": "x" }));
     assert!(
         message.contains("WordPress tools module, which is switched off"),
         "{message}"
@@ -776,9 +776,6 @@ fn wordpress_tools_find_sites_in_parked_folders() {
     let home = home();
     let blog = parked_wordpress(&home);
     let mut server = server(&home);
-    let listed = ok(&mut server, "list_wordpress_environments", json!({}));
-    assert_eq!(listed["sites"][0]["site"], "blog.stack");
-
     let log = ok(
         &mut server,
         "read_wordpress_log",

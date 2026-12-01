@@ -34,6 +34,21 @@ on:
         description: Put the installers on a draft release (master only)
         type: boolean
         default: false
+  # Stackyard Pro's private repository calls this workflow to build the
+  # official installer with its Pro module in place of crates/stackyard-pro
+  # and src/pro. The run then belongs to that repository, so its own token
+  # can read the Pro code; nothing here needs a secret for it, and runs of
+  # this repository (and pull requests from forks) build the free app only.
+  workflow_call:
+    inputs:
+      pro:
+        description: Build with the calling repository's Pro module
+        type: boolean
+        default: false
+      stackyard_ref:
+        description: Branch, tag or commit of ljamov/Stackyard to build
+        type: string
+        default: master
   pull_request:
     paths:
       - .github/workflows/release.yml
@@ -84,6 +99,14 @@ jobs:
       MAC_NOTARIZING: ${{ secrets.APPLE_CERTIFICATE != '' && secrets.APPLE_ID != '' && secrets.APPLE_PASSWORD != '' && secrets.APPLE_TEAM_ID != '' }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          repository: ${{ inputs.pro && 'ljamov/Stackyard' || github.repository }}
+          ref: ${{ inputs.pro && inputs.stackyard_ref || '' }}
+      - name: Check out the Pro module
+        if: inputs.pro
+        uses: actions/checkout@v4
+        with:
+          path: .pro
       - name: Install Linux libraries
         if: runner.os == 'Linux'
         run: |
@@ -98,7 +121,11 @@ jobs:
           targets: ${{ matrix.target }}
       - uses: Swatinem/rust-cache@v2
         with:
-          key: ${{ matrix.target }}
+          key: ${{ matrix.target }}${{ inputs.pro && '-pro' || '' }}
+      - name: Put the Pro module in place
+        if: inputs.pro
+        shell: bash
+        run: bash .pro/scripts/overlay.sh . && rm -rf .pro
       - run: npm ci
       - name: Build the stackyard command to ship next to the app
         shell: bash
@@ -359,7 +386,8 @@ jobs:
 
   release:
     name: Draft release
-    if: startsWith(github.ref, 'refs/tags/v') || (inputs.release && github.ref == 'refs/heads/master')
+    # Pro builds go on the Pro repository's own test release instead.
+    if: (!inputs.pro) && (startsWith(github.ref, 'refs/tags/v') || (inputs.release && github.ref == 'refs/heads/master'))
     needs: bundle
     runs-on: ubuntu-24.04
     permissions:

@@ -34,6 +34,9 @@ import { ChangeTree, rememberUnticked, startTicked, type TreeItem } from "./Chan
 import { RemoteBrowser } from "./RemoteBrowser";
 import { FileDiff } from "./FileDiff";
 import { UndoButton, UploadHistory, historyChanged } from "./UploadUndo";
+import { PRO_INCLUDED } from "../pro";
+import { useProActive } from "../lib/licence";
+import { ProBadge, ProLocked } from "./ProSlot";
 
 type WpLive = NonNullable<WpEnvironment["live"]>;
 
@@ -75,7 +78,8 @@ export function SiteRemote({
   const { isOn } = useModules();
   const t = useT();
   const wordpress = site.framework === "WordPress" || site.framework === "WooCommerce";
-  const tabs = [(live || wordpress) && isOn("wordpress") && "Live site", isOn("remote") && "Servers", isOn("git") && "Git"].filter(Boolean) as string[];
+  const tabs = [(live || wordpress) && isOn("wordpress") && PRO_INCLUDED && "Live site", isOn("remote") && "Servers", isOn("git") && "Git"].filter(Boolean) as string[];
+  const proLive = useProActive("wordpress-live");
   const [tab, setTab] = useRememberedTab(`remote:${site.domain}`, liveAsk ? "Live site" : "");
   const [ignoreOpen, setIgnoreOpen] = useState(false);
   const editIgnore = () => setIgnoreOpen(true);
@@ -109,12 +113,17 @@ export function SiteRemote({
       {(shown === "Servers" || (shown === "Live site" && live)) && (
         <SiteIgnoreList site={site.domain} open={ignoreOpen} onOpen={setIgnoreOpen} />
       )}
-      {tabs.includes("Live site") && live && (
+      {tabs.includes("Live site") && !proLive && (
+        <Keep shown={shown === "Live site"}>
+          <ProLocked title={t("Live site")} />
+        </Keep>
+      )}
+      {tabs.includes("Live site") && proLive && live && (
         <Keep shown={shown === "Live site"}>
           <LiveSiteTab domain={site.domain} live={live} ask={liveAsk} onEditIgnore={editIgnore} />
         </Keep>
       )}
-      {tabs.includes("Live site") && !live && (
+      {tabs.includes("Live site") && proLive && !live && (
         <Keep shown={shown === "Live site"}>
           <InstallOnHost site={site} onInstalled={() => onLinked?.()} />
         </Keep>
@@ -134,6 +143,7 @@ export function SiteRemote({
 }
 
 function Servers({ site, onEditIgnore }: { site: Site; onEditIgnore: () => void }) {
+  const proSync = useProActive("sync");
   const [data, setData] = useState<RemoteConnections | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState<RemoteConnection | "new" | null>(null);
@@ -199,10 +209,17 @@ function Servers({ site, onEditIgnore }: { site: Site; onEditIgnore: () => void 
           onCancel={() => setEditing(null)}
         />
       ) : (
-        <div>
-          <button type="button" className="btn" onClick={() => setEditing("new")}>
+        <div className="row wrap centered">
+          <button
+            type="button"
+            className="btn"
+            disabled={data.connections.length > 0 && !proSync}
+            title={data.connections.length > 0 && !proSync ? "More than one server per site is part of Stackyard Pro" : undefined}
+            onClick={() => setEditing("new")}
+          >
             Add a server
           </button>
+          {data.connections.length > 0 && !proSync && PRO_INCLUDED && <ProBadge />}
         </div>
       )}
     </div>
@@ -537,6 +554,7 @@ function ConnectionCard({
   onChanged: (d: RemoteConnections) => void;
   onError: (e: string | null) => void;
 }) {
+  const proSync = useProActive("sync");
   const [test, setTest] = useState<RemoteTest | "testing" | null>(null);
   const [job, setJob] = useState<Job | null>(null);
   useBusy(job !== null || test === "testing");
@@ -648,9 +666,11 @@ function ConnectionCard({
           >
             Download changes
           </button>
+{proSync && (
           <button type="button" className="btn small" aria-pressed={browsing} disabled={queueBusy} onClick={() => setBrowsing(!browsing)}>
             {browsing ? "Hide files" : "Browse and compare"}
           </button>
+          )}
           <button type="button" className="btn small ghost" disabled={test === "testing"} onClick={runTest}>
             {test === "testing" ? "Testing…" : "Test"}
           </button>
@@ -669,7 +689,7 @@ function ConnectionCard({
         </div>
       </div>
 
-      <WatchPush connectionId={c.id} serverName={c.name} disabled={busy || queueBusy} onBusy={setWatchBusy} />
+      {proSync && <WatchPush connectionId={c.id} serverName={c.name} disabled={busy || queueBusy} onBusy={setWatchBusy} />}
 
       {test && test !== "testing" && (
         <TestResult id={c.id} test={test} onTrust={(fp) => trust(fp)} onForgetKey={() => trust(null)} />
@@ -728,9 +748,9 @@ function ConnectionCard({
       {job?.kind === "done" && (
         <OutcomeView connectionId={c.id} outcome={job.outcome} direction={job.direction} onClose={() => setJob(null)} />
       )}
-      <UploadHistory connectionId={c.id} disabled={busy || queueBusy || watchBusy} />
+      {proSync && <UploadHistory connectionId={c.id} disabled={busy || queueBusy || watchBusy} />}
 
-      {browsing && <RemoteBrowser connection={c} disabled={busy || watchBusy} onBusy={setQueueBusy} />}
+      {proSync && browsing && <RemoteBrowser connection={c} disabled={busy || watchBusy} onBusy={setQueueBusy} />}
     </section>
   );
 }
@@ -852,6 +872,7 @@ function PlanView({
   onRun: (files: PlannedFile[]) => void;
   onCancel: () => void;
 }) {
+  const proSync = useProActive("sync");
   const upload = plan.direction === "upload";
   // Unticked files are remembered per server and direction.
   const remember = `${connectionId}:${plan.direction}`;
@@ -944,7 +965,7 @@ function PlanView({
             picked={picked}
             onChange={setPicked}
             onIgnore={ignoring ? undefined : ignore}
-            onOpen={setDiffOf}
+            onOpen={proSync ? setDiffOf : undefined}
             label={upload ? "Files to upload" : "Files to download"}
           />
           {diffOf && <FileDiff connectionId={connectionId} path={diffOf} onClose={() => setDiffOf(null)} />}
