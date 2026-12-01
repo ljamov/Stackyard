@@ -4,6 +4,46 @@ Each release has a section headed `## <version>`. The Installers workflow puts t
 version it builds into the release notes and into `latest.json`, so the app shows it next to the
 Update button, and the app shows its own version's section after it updates.
 
+## 0.27.0
+
+### Free and Pro
+
+- **Stackyard is now free, with an optional Pro licence.** Settings › Stackyard Pro takes a licence
+  key and shows its plan and expiry. The WordPress live workflow (clone from a live server,
+  stagings, merge, push and pull), site copies, site checks with HTML export, the side-by-side
+  server browser extras, the Agents board and share link visits are Pro. Without an active licence
+  these parts are not shown at all and everything else works as before.
+
+### New
+
+- **Redis on Windows**, plus a **Cache** switch on PHP sites: one click keeps a WordPress or Laravel
+  site's cache in Redis, each site with its own key prefix.
+- **Dumps panel**: `dump()` and `dd()` from any PHP site show up live in the bottom panel instead of
+  in the page. Laravel sites get a **Tinker** button.
+- **AI agents in the terminal**: a terminal running Claude Code, Codex, Gemini CLI or another agent
+  shows its logo and whether it is working or waiting for you.
+- **Copies of a site** to try changes on, with Review and merge back into the site (Pro).
+- **Agents screen**: several AI agents side by side, each on its own copy of a site (Pro).
+- **Share link visits**: every visit through a public link, live, with Send again (Pro).
+- **Tabs in terminal windows**: popped-out terminal windows have tabs, new tab or new window, and
+  tabs can be dragged between windows.
+
+### Look
+
+- A new logo and app icon that stay sharp at small sizes in the taskbar, and new fonts: Outfit for
+  headings, Onest for text and Geist Mono for code and the terminal.
+
+### Fixes
+
+- **Windows Defender no longer flags `node.exe` and the other commands as a trojan.** The commands
+  in Stackyard's `bin` folder were copies of the whole 14 MB program; they are now a small helper
+  that starts it. The Defender exclusions card shows the command to paste into an administrator
+  Terminal instead of changing Defender settings itself.
+- **Open on my phone works on Windows.** The phone address now listens on the network instead of
+  this computer only.
+- Caddy, FFmpeg and Python downloads retry when their checksum list is still being updated after a
+  new release upstream.
+
 ## 0.26.0
 
 ### Servers and live sites
