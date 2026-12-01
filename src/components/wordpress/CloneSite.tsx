@@ -21,7 +21,6 @@ import { ConnectionCheck } from "../ConnectionCheck";
 import { useBusy } from "../../lib/tabLife";
 import { FileTree } from "./FileTree";
 import { useProActive } from "../../lib/licence";
-import { ProBadge } from "../ProSlot";
 
 type T = ReturnType<typeof useT>;
 type From = "saved" | "new" | "files" | "code";
@@ -402,28 +401,25 @@ export function CloneSite({ id, onCloned }: { id: string; onCloned: (domain: str
             )}
       </p>
       <form className="stack form" onSubmit={look}>
-        {!fromImport && (
+        {!fromImport && proLive && (
         <div className="row wrap" role="radiogroup" aria-label={t("Where is the live site?")}>
           {saved.length > 0 && (
             <label className="row centered small">
-              <input type="radio" checked={from === "saved"} disabled={!proLive} onChange={() => setFrom("saved")} />
+              <input type="radio" checked={from === "saved"} onChange={() => setFrom("saved")} />
               {t("A saved server")}
-            {!proLive && <ProBadge />}
             </label>
           )}
           <label className="row centered small">
-            <input type="radio" checked={from === "new"} disabled={!proLive} onChange={() => setFrom("new")} />
+            <input type="radio" checked={from === "new"} onChange={() => setFrom("new")} />
             {t("A server (SFTP or FTP)")}
-            {!proLive && <ProBadge />}
           </label>
           <label className="row centered small">
             <input type="radio" checked={from === "files"} onChange={() => setFrom("files")} />
             {t("Backup files")}
           </label>
           <label className="row centered small">
-            <input type="radio" checked={from === "code"} disabled={!proLive} onChange={() => setFrom("code")} />
+            <input type="radio" checked={from === "code"} onChange={() => setFrom("code")} />
             {t("A connection code (no FTP)")}
-            {!proLive && <ProBadge />}
           </label>
         </div>
         )}
