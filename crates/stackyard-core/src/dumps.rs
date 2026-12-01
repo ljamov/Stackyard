@@ -337,7 +337,9 @@ mod tests {
         .unwrap();
         let out = std::process::Command::new("php-cgi")
             .args(["-n", "-q", "-d"])
-            .arg(format!("auto_prepend_file={}", prepend.display()))
+            // Quoted: a short Windows path such as C:\Users\RUNNER~1 has a
+            // `~`, which php.ini syntax reads as an operator.
+            .arg(format!("auto_prepend_file=\"{}\"", prepend.display()))
             .arg(&page)
             .env("REDIRECT_STATUS", "1")
             .env("HTTP_HOST", "shop.stack")
