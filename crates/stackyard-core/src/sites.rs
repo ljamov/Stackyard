@@ -124,7 +124,7 @@ impl SiteRuntime {
         }
     }
 
-    pub(crate) fn port_mut(&mut self) -> Option<&mut u16> {
+    pub fn port_mut(&mut self) -> Option<&mut u16> {
         match self {
             SiteRuntime::Node { port, .. }
             | SiteRuntime::Python { port, .. }

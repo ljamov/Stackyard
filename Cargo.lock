@@ -5432,6 +5432,7 @@ dependencies = [
  "serde",
  "serde_json",
  "stackyard-core",
+ "stackyard-pro",
  "tauri",
  "tauri-build",
  "tauri-plugin-dialog",
@@ -5447,6 +5448,7 @@ dependencies = [
  "clap",
  "ctrlc",
  "stackyard-core",
+ "stackyard-pro",
 ]
 
 [[package]]
@@ -5455,6 +5457,7 @@ version = "0.26.0"
 dependencies = [
  "base64 0.22.1",
  "dirs 6.0.0",
+ "ed25519-dalek",
  "flate2",
  "getrandom 0.3.4",
  "image",
@@ -5479,6 +5482,15 @@ dependencies = [
  "webp",
  "windows-sys 0.61.2",
  "zip 2.4.2",
+]
+
+[[package]]
+name = "stackyard-pro"
+version = "0.26.0"
+dependencies = [
+ "serde_json",
+ "stackyard-core",
+ "tauri",
 ]
 
 [[package]]

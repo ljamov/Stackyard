@@ -13,16 +13,10 @@ pub mod connect;
 pub mod copy;
 pub mod env;
 pub mod helper;
-pub mod live;
-pub mod merge;
 pub mod muplugin;
 pub mod php;
-pub mod posts;
 pub mod repair;
 pub mod replace;
-pub mod snapshot;
-pub mod staging;
-pub mod sync;
 pub mod woo;
 
 use std::io::{BufReader, Read, Seek, SeekFrom};
@@ -89,16 +83,16 @@ impl KeptApart {
     /// is one of those files.
     pub fn keeps(&self, rel: &str) -> bool {
         let in_root = rel.strip_prefix(self.root.as_str()).unwrap_or(rel);
-        merge::kept_apart(rel, &self.content)
-            || merge::kept_apart(in_root, &self.content)
+        kept_apart(rel, &self.content)
+            || kept_apart(in_root, &self.content)
             || one_side_only(in_root, &self.content)
     }
 }
 
-/// Besides [`merge::kept_apart`], what neither a push nor a pull nor a file
+/// Besides [`kept_apart`], what neither a push nor a pull nor a file
 /// transfer takes to the other side: maintenance mode, Stackyard's helper
 /// files, and the live object cache, which a copy keeps switched off.
-pub(crate) fn one_side_only(rel: &str, content: &str) -> bool {
+pub fn one_side_only(rel: &str, content: &str) -> bool {
     rel == ".maintenance"
         || (rel.starts_with("stackyard-") && !rel.contains('/'))
         || rel == format!("{content}/object-cache.php")
@@ -295,7 +289,7 @@ fn write_text(path: &Path, text: &str) -> Result<()> {
 }
 
 /// `$wp_version = '6.8.3';` → `6.8.3`.
-pub(crate) fn php_variable(text: &str, name: &str) -> Option<String> {
+pub fn php_variable(text: &str, name: &str) -> Option<String> {
     let at = text.find(&format!("{name} "))?;
     let rest = text[at + name.len()..].trim_start().strip_prefix('=')?;
     let end = rest.find(';')?;
@@ -1017,7 +1011,7 @@ pub fn search_replace(
 }
 
 /// A new empty folder under `tmp/` in Stackyard's data folder.
-pub(crate) fn temp_dir(home: &Path, what: &str) -> Result<PathBuf> {
+pub fn temp_dir(home: &Path, what: &str) -> Result<PathBuf> {
     let mut bytes = [0u8; 4];
     let _ = getrandom::fill(&mut bytes);
     let dir = home.join("tmp").join(format!(
@@ -1206,6 +1200,57 @@ pub fn clear_transients(home: &Path, wp: &WpSite) -> Result<u64> {
         .and_then(|r| r.first().cloned().flatten())
         .and_then(|n| n.parse().ok())
         .unwrap_or(0))
+}
+
+/// Folders not worth copying: caches and the backups backup plugins keep
+/// inside the site, which are often bigger than the site itself.
+pub const SKIP: &[&str] = &[
+    "wp-content/cache",
+    "wp-content/et-cache",
+    "wp-content/updraft",
+    "wp-content/ai1wm-backups",
+    "wp-content/backups-dup-lite",
+    "wp-content/backups-dup-pro",
+    "wp-content/wpvividbackups",
+    "wp-content/backup-db",
+    "wp-content/backups",
+    "wp-content/uploads/backupbuddy_backups",
+    "wp-content/uploads/wp-migrate-db",
+    "wp-snapshots",
+    "error_log",
+];
+
+pub fn portable_line(line: &str) -> String {
+    let mut out = line.to_string();
+    for (family, to) in [
+        ("utf8mb4_uca1400_", "utf8mb4_unicode_ci"),
+        ("utf8mb4_0900_", "utf8mb4_unicode_ci"),
+        ("utf8mb3_uca1400_", "utf8mb3_unicode_ci"),
+    ] {
+        while let Some(at) = out.find(family) {
+            let end = out[at + family.len()..]
+                .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+                .map_or(out.len(), |n| at + family.len() + n);
+            out.replace_range(at..end, to);
+        }
+    }
+    out
+}
+
+/// Files a merge never touches: each copy's own config (with the host's
+/// PHP settings, and the copies Fix live-server paths keeps of them),
+/// Stackyard's plugin and leftovers.
+pub fn kept_apart(rel: &str, content: &str) -> bool {
+    matches!(
+        rel,
+        "wp-config.php" | "wp-config.live.php" | ".user.ini" | "php.ini"
+    ) || crate::livepaths::is_backup_name(rel.rsplit('/').next().unwrap_or(rel))
+        || rel == format!("{content}/mu-plugins/stackyard.php")
+        || rel == format!("{content}/debug.log")
+        || rel == format!("{content}/object-cache.php.stackyard-off")
+        || rel.starts_with(&format!("{content}/upgrade/"))
+        || rel.starts_with(&format!("{content}/cache/"))
+        || rel.ends_with(".stackyard-part")
 }
 
 #[cfg(test)]

@@ -113,6 +113,10 @@ pub enum Error {
     SiteOrder(String),
     #[error("{0}")]
     Php(String),
+    #[error("{0}")]
+    Licence(String),
+    #[error("{0} is part of Stackyard Pro: add your licence key in Settings › Stackyard Pro")]
+    ProNeeded(String),
 }
 
 pub type Result<T> = std::result::Result<T, Error>;

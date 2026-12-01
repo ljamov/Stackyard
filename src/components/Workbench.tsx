@@ -36,6 +36,8 @@ import { TERMINAL_COMMANDS } from "../lib/terminal";
 import { useT } from "../lib/i18n";
 import { rovingGroup, rovingKeys } from "../lib/focus";
 import { TabContext } from "../lib/tabLife";
+import { useProActive } from "../lib/licence";
+import { ProLocked } from "./ProSlot";
 
 // One value per tab and state, so a tab's screen doesn't redraw for nothing.
 const contexts = new Map<string, { tab: TabId; shown: boolean }>();
@@ -63,6 +65,12 @@ const Images = later(() => import("../screens/Images"), "Images");
 const Videos = later(() => import("../screens/Videos"), "Videos");
 const AiTools = later(() => import("../screens/AiTools"), "AiTools");
 const Agents = later(() => import("../screens/Agents"), "Agents");
+
+/** The Agents board is Stackyard Pro's. */
+function AgentsBoard() {
+  const t = useT();
+  return useProActive("agents") ? <Agents /> : <ProLocked title={t("Agents")} />;
+}
 const KeyboardShortcuts = later(() => import("../screens/KeyboardShortcuts"), "KeyboardShortcuts");
 
 const tabId = (s: TabId) => `tab-${s.replace(/\W+/g, "-")}`;
@@ -98,7 +106,7 @@ function screen(s: TabId): ReactNode {
     case "AI tools":
       return <AiTools />;
     case "Agents":
-      return <Agents />;
+      return <AgentsBoard />;
     case "MCP server":
       return <McpServer />;
     case "Settings":

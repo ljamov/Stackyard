@@ -184,7 +184,7 @@ fn url_encode_bytes(text: &[u8]) -> Vec<u8> {
     out
 }
 
-pub(crate) fn contains(haystack: &[u8], needle: &[u8]) -> bool {
+pub fn contains(haystack: &[u8], needle: &[u8]) -> bool {
     find(haystack, needle, 0).is_some()
 }
 

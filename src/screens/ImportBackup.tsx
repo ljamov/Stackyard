@@ -11,6 +11,7 @@ import { Icon } from "../components/Icon";
 import { Progress, packState } from "../components/Progress";
 import { useBusy, useShown } from "../lib/tabLife";
 import { siteName } from "./Sites";
+import { PRO_INCLUDED } from "../pro";
 
 // Backups handed over from elsewhere (dropped on the Sites screen), for
 // this screen to start on once it is shown.
@@ -131,6 +132,17 @@ export function ImportBackup() {
     const path = cleanPath(typed);
     if (!path) return;
     void start([...files, path]);
+  }
+
+  if (!PRO_INCLUDED) {
+    return (
+      <section className="card stack">
+        <h1>{t("Import a backup")}</h1>
+        <p className="muted">
+          {t("Making a site from a backup uses the same engine as cloning a live site, which comes with the official Stackyard installer. This build, made from the source code, doesn't have it.")}
+        </p>
+      </section>
+    );
   }
 
   return (

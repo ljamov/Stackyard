@@ -20,6 +20,8 @@ import { duration } from "./SyncSteps";
 import { ConnectionCheck } from "../ConnectionCheck";
 import { useBusy } from "../../lib/tabLife";
 import { FileTree } from "./FileTree";
+import { useProActive } from "../../lib/licence";
+import { ProBadge } from "../ProSlot";
 
 type T = ReturnType<typeof useT>;
 type From = "saved" | "new" | "files" | "code";
@@ -210,7 +212,12 @@ function spaceShort(need: { site: number; data: number }, space: WpCloneSpace | 
 export function CloneSite({ id, onCloned }: { id: string; onCloned: (domain: string) => void }) {
   const t = useT();
   const job = useClones().find((c) => c.id === id);
-  const [from, setFrom] = useState<From>(job?.dropped?.length ? "files" : "new");
+  // Without an active Pro licence only backup files can be made into a site.
+  const proLive = useProActive("wordpress-live");
+  const [from, setFrom] = useState<From>(job?.dropped?.length || !proLive ? "files" : "new");
+  useEffect(() => {
+    if (!proLive) setFrom("files");
+  }, [proLive]);
   const [saved, setSaved] = useState<WpSavedConnection[]>([]);
   const [savedId, setSavedId] = useState("");
   const [protocol, setProtocol] = useState<WpProtocol>("sftp");
@@ -399,21 +406,24 @@ export function CloneSite({ id, onCloned }: { id: string; onCloned: (domain: str
         <div className="row wrap" role="radiogroup" aria-label={t("Where is the live site?")}>
           {saved.length > 0 && (
             <label className="row centered small">
-              <input type="radio" checked={from === "saved"} onChange={() => setFrom("saved")} />
+              <input type="radio" checked={from === "saved"} disabled={!proLive} onChange={() => setFrom("saved")} />
               {t("A saved server")}
+            {!proLive && <ProBadge />}
             </label>
           )}
           <label className="row centered small">
-            <input type="radio" checked={from === "new"} onChange={() => setFrom("new")} />
+            <input type="radio" checked={from === "new"} disabled={!proLive} onChange={() => setFrom("new")} />
             {t("A server (SFTP or FTP)")}
+            {!proLive && <ProBadge />}
           </label>
           <label className="row centered small">
             <input type="radio" checked={from === "files"} onChange={() => setFrom("files")} />
             {t("Backup files")}
           </label>
           <label className="row centered small">
-            <input type="radio" checked={from === "code"} onChange={() => setFrom("code")} />
+            <input type="radio" checked={from === "code"} disabled={!proLive} onChange={() => setFrom("code")} />
             {t("A connection code (no FTP)")}
+            {!proLive && <ProBadge />}
           </label>
         </div>
         )}

@@ -584,7 +584,7 @@ const MAX_VALUE: usize = 2000;
 
 /// Where a call runs: the Stackyard folder, and the `stackyard` program to
 /// start in the background when a service is started.
-pub(super) struct Ctx<'a> {
+pub struct Ctx<'a> {
     pub home: &'a Path,
     pub program: &'a Path,
 }
@@ -596,7 +596,7 @@ pub(super) struct Outcome {
     pub result: Result<Value, String>,
 }
 
-pub(super) type Args = Map<String, Value>;
+pub type Args = Map<String, Value>;
 
 pub(super) fn call(ctx: &Ctx, tool: &ToolInfo, args: &Args) -> Outcome {
     let summary = summarize(tool.name, args);
@@ -637,11 +637,8 @@ pub(super) fn call(ctx: &Ctx, tool: &ToolInfo, args: &Args) -> Outcome {
         "wordpress_overview" => wordpress::overview(ctx, args),
         "read_wordpress_log" => wordpress::read_log(ctx, args),
         "set_wordpress_debug" => wordpress::set_debug(ctx, args),
-        "list_wordpress_environments" => wordpress::environments(ctx, args),
-        "create_wordpress_staging" => wordpress::create_staging(ctx, args),
         "run_wp_cli" => wordpress::run_cli(ctx, args),
-        "merge_wordpress_staging" => wordpress::merge_staging(ctx, args),
-        "destroy_wordpress_staging" => wordpress::destroy_staging(ctx, args),
+        name if super::pro::PRO_TOOLS.contains(&name) => super::pro::call(ctx, name, args),
         other => Err(format!("unknown tool {other}")),
     };
     Outcome { summary, result }
@@ -726,15 +723,15 @@ pub(super) fn summarize(tool: &str, args: &Args) -> String {
     .collect()
 }
 
-pub(super) fn fail(e: Error) -> String {
+pub fn fail(e: Error) -> String {
     e.to_string()
 }
 
-pub(super) fn settings(ctx: &Ctx) -> Result<Settings, String> {
+pub fn settings(ctx: &Ctx) -> Result<Settings, String> {
     Settings::load_from(&ctx.home.join("settings.toml")).map_err(fail)
 }
 
-pub(super) fn text<'a>(args: &'a Args, key: &str) -> Result<Option<&'a str>, String> {
+pub fn text<'a>(args: &'a Args, key: &str) -> Result<Option<&'a str>, String> {
     match args.get(key) {
         None | Some(Value::Null) => Ok(None),
         Some(Value::String(s)) => Ok(Some(s.trim())),
@@ -742,7 +739,7 @@ pub(super) fn text<'a>(args: &'a Args, key: &str) -> Result<Option<&'a str>, Str
     }
 }
 
-pub(super) fn required<'a>(args: &'a Args, key: &str) -> Result<&'a str, String> {
+pub fn required<'a>(args: &'a Args, key: &str) -> Result<&'a str, String> {
     text(args, key)?
         .filter(|s| !s.is_empty())
         .ok_or_else(|| format!("{key} is required"))
@@ -758,7 +755,7 @@ fn number(args: &Args, key: &str) -> Result<Option<u64>, String> {
     }
 }
 
-pub(super) fn flag(args: &Args, key: &str) -> Result<Option<bool>, String> {
+pub fn flag(args: &Args, key: &str) -> Result<Option<bool>, String> {
     match args.get(key) {
         None | Some(Value::Null) => Ok(None),
         Some(Value::Bool(b)) => Ok(Some(*b)),
@@ -796,7 +793,7 @@ fn web_running(ctx: &Ctx) -> bool {
 }
 
 /// Tells the running Stackyard that sites changed, if one runs.
-pub(super) fn sites_changed(ctx: &Ctx) -> Option<String> {
+pub fn sites_changed(ctx: &Ctx) -> Option<String> {
     let client = control::find(ctx.home)?;
     client
         .send(Request::SitesChanged)
@@ -1027,7 +1024,7 @@ fn restart_service(ctx: &Ctx, args: &Args) -> Result<Value, String> {
     start_service(ctx, args)
 }
 
-pub(super) fn database_client(ctx: &Ctx) -> Result<databases::Client, String> {
+pub fn database_client(ctx: &Ctx) -> Result<databases::Client, String> {
     databases::Client::open(ctx.home).map_err(|e| {
         format!("{e}. Database tools work with MySQL or MariaDB; the user can install one in Stackyard › Services")
     })

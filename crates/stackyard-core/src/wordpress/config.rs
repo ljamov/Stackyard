@@ -378,6 +378,52 @@ fn insert_point(text: &str) -> usize {
     text.len()
 }
 
+/// The live `wp-config.php` changed for this computer: the local database,
+/// the local address where the live one was written in, local environment,
+/// and no page cache. Returns the text and notes on what changed.
+pub fn local_config(
+    text: &str,
+    database: &str,
+    port: u16,
+    local_url: &str,
+) -> (String, Vec<String>) {
+    let mut notes = Vec::new();
+    let config = WpConfig::read(text);
+    let mut text = set_define(text, "DB_NAME", &quote(database));
+    text = set_define(&text, "DB_USER", "'root'");
+    text = set_define(&text, "DB_PASSWORD", "''");
+    text = set_define(&text, "DB_HOST", &quote(&format!("127.0.0.1:{port}")));
+    text = set_define(&text, "WP_ENVIRONMENT_TYPE", "'local'");
+    for name in ["WP_HOME", "WP_SITEURL"] {
+        if config.defines.contains_key(name) {
+            text = set_define(&text, name, &quote(local_url));
+        }
+    }
+    for name in ["COOKIE_DOMAIN", "WP_REDIS_HOST", "WP_REDIS_PASSWORD"] {
+        text = remove_define(&text, name);
+    }
+    // Redis object caches (Object Cache Pro, Redis Object Cache) step
+    // aside when this is set, should their drop-in come back.
+    if config
+        .defines
+        .keys()
+        .any(|name| name.starts_with("WP_REDIS_"))
+    {
+        text = set_define(&text, "WP_REDIS_DISABLED", "true");
+    }
+    if config.flag("WP_CACHE") {
+        text = set_define(&text, "WP_CACHE", "false");
+        notes.push("The page cache (WP_CACHE) is switched off on this copy.".into());
+    }
+    if config.flag("MULTISITE") {
+        if let Some(host) = local_url.split("://").nth(1) {
+            text = set_define(&text, "DOMAIN_CURRENT_SITE", &quote(host));
+        }
+        notes.push("This is a multisite network; the main site works, but subsites on their own domains may need their addresses changed under Network Admin › Sites.".into());
+    }
+    (text, notes)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

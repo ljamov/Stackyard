@@ -307,14 +307,14 @@ pub async fn install<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
         .await;
     let result = bytes.map_err(|e| explain(&e)).and_then(|bytes| {
         let engine = app.state::<Arc<Engine>>();
-        crate::wordpress::set_quitting(true);
+        stackyard_pro::app::set_quitting(true);
         remember_running(&engine.running());
         let current = app.package_info().version.to_string();
         let _ = std::fs::write(updated_file(), &current);
         let _ = std::fs::write(previous_file(), &current);
         engine.shutdown();
         update.install(bytes).map_err(|e| {
-            crate::wordpress::set_quitting(false);
+            stackyard_pro::app::set_quitting(false);
             let _ = std::fs::remove_file(resume_file());
             let _ = std::fs::remove_file(updated_file());
             explain(&e)

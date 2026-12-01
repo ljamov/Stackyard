@@ -18,6 +18,9 @@ import { SiteList, type RowParts } from "../components/SiteList";
 import { RemoveDialog } from "../components/RemoveDialog";
 import { CATEGORY_ICON, templatesFor } from "../lib/templates";
 import { useBusy, useShown } from "../lib/tabLife";
+import { PRO_INCLUDED } from "../pro";
+import { useProActive } from "../lib/licence";
+import { ProBadge } from "../components/ProSlot";
 
 const SITE_LABELS: Record<RuntimeFamily["kind"], string> = { php: "PHP", node: "Node", python: "Python", go: "Go", java: "Java", bun: "Bun", deno: "Deno", dotnet: ".NET" };
 const VERSION_NAMES: Record<RuntimeFamily["kind"], string> = { php: "PHP", node: "Node.js", python: "Python", go: "Go", java: "Java", bun: "Bun", deno: "Deno", dotnet: ".NET" };
@@ -69,6 +72,7 @@ export function versionsText(site: Site) {
  */
 export function Sites({ list }: { list: ListKind }) {
   const t = useT();
+  const proLive = useProActive("wordpress-live");
   const about = lists[list];
   // Clones and dropped backups are WordPress sites: only Sites handles them,
   // so they don't show twice while Projects is open too.
@@ -341,10 +345,11 @@ export function Sites({ list }: { list: ListKind }) {
           <p className="muted">{t(about.hint)}</p>
         </div>
         <div className="row">
-          {forSites && isOn("wordpress") && isOn("remote") && (
+          {forSites && isOn("wordpress") && isOn("remote") && PRO_INCLUDED && (
             <button type="button" className="btn" onClick={startClone}>
               <BrandIcon id="wordpress" />
               {t("Clone a live WordPress site…")}
+              {!proLive && <ProBadge />}
             </button>
           )}
         </div>

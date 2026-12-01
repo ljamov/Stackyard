@@ -145,13 +145,13 @@ enum Command {
         #[command(subcommand)]
         action: Option<TasksAction>,
     },
-    /// WordPress: clone live sites, stagings, merge, push and pull, or any WP-CLI command
+    /// WordPress: any WP-CLI command in a site; with Stackyard Pro also clone, staging, push, pull
     #[command(
-        after_help = "Any other command goes to WP-CLI in this folder's site, e.g. `stackyard wp plugin list`; add --site=shop.stack for another site."
+        after_help = "Runs WP-CLI in this folder's site, e.g. `stackyard wp plugin list`; add --site=shop.stack for another site. Stackyard Pro adds clone, staging, push, pull and snapshots."
     )]
     Wp {
-        #[command(subcommand)]
-        action: wp::WpCommand,
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        args: Vec<String>,
     },
     /// Serve AI coding tools over MCP on stdin and stdout; `mcp setup` shows how to add it
     Mcp {
@@ -454,6 +454,8 @@ fn main() -> ExitCode {
     if let Some(tool) = ai::from_command(&name) {
         return run_ai_tool(tool, args.collect());
     }
+    // Stackyard Pro's MCP tools, when this build has Pro.
+    stackyard_pro::mcp::register();
     match run(Cli::parse()) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
@@ -1053,7 +1055,7 @@ fn run(cli: Cli) -> stackyard_core::Result<()> {
         Command::Images(args) => optimize_images(args)?,
         Command::Tasks { action } => tasks(action)?,
         Command::Mcp { action } => mcp(action)?,
-        Command::Wp { action } => wp::run(action)?,
+        Command::Wp { args } => wp::run(args)?,
         Command::Ai { action } => ai_tools(action)?,
         Command::Tld { value: None } => println!("{}", Settings::load()?.tld),
         Command::Tld { value: Some(value) } => {

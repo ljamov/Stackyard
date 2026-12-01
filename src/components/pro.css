@@ -1,0 +1,6 @@
+/* Stackyard Pro: badge, locked note and the licence card. */
+.pro-badge { font-size: 10px; padding: 1px 6px; vertical-align: middle; margin-left: 6px; }
+.pro-locked h2 { display: flex; align-items: center; gap: 4px; }
+.kv { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; margin: 0; }
+.kv dt { color: var(--muted, inherit); }
+.kv dd { margin: 0; }
