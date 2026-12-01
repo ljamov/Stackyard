@@ -49,7 +49,12 @@ pub(super) fn resolve(
             message: format!("unexpected download address {base}"),
         });
     }
-    let sums = http.get_text(&format!("{base}/SHA256SUMS"))?;
+    // Fetched again when it lists no build for this platform at all yet
+    // (the list is rewritten while a release is published).
+    let platform_tail = format!("-{}-install_only.tar.gz", triple(platform));
+    let sums = http.get_text_until(&format!("{base}/SHA256SUMS"), |l| {
+        l.contains(&platform_tail)
+    })?;
     let (version, file_name, checksum) = pick(&sums, minor, &latest.tag, triple(platform))
         .ok_or_else(|| Error::NoBuild {
             name: "Python".into(),
