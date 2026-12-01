@@ -919,6 +919,10 @@ button.tree-name { cursor: pointer; }
 .terminal-tab-agent { position: relative; display: grid; place-items: center; width: 14px; height: 14px; flex: none; }
 .terminal-tab-agent svg { width: 13px; height: 13px; fill: var(--text); }
 .terminal-tab-agent[data-attention]::after { content: ""; position: absolute; top: -3px; right: -4px; width: 7px; height: 7px; border-radius: 50%; background: var(--warn); }
+.share-visit-row { display: grid; grid-template-columns: auto 4.5em 1fr auto auto auto; gap: 12px; align-items: center; width: 100%; padding: 5px 8px; border: 0; border-radius: 4px; background: none; color: var(--text); font: inherit; font-size: 12px; text-align: left; cursor: pointer; }
+.share-visit-row:hover, .share-visit-row[aria-expanded="true"] { background: var(--surface-2); }
+.share-visit-uri { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.share-visit-detail { padding: 6px 8px 10px; }
 .terminal-elsewhere { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 16px; text-align: center; }
 .terminal-elsewhere .row { display: flex; gap: 8px; }
 /* A terminal popped out into a window of its own (components/TerminalWindow.tsx). */

@@ -1889,6 +1889,23 @@ const savedFiles = new Set<string>(["blog.stack"]);
       share = { ...share, cloudflared: provider === "cloudflare" ? (share.cloudflared ?? "2026.10.1") : share.cloudflared, links: [...share.links.filter((l) => l.site !== domain), link] };
       return link;
     },
+    shareVisits: async () => {
+      const now = Date.now();
+      const v = (i: number, method: string, uri: string, status: number, ms: number, bytes: number) => ({
+        id: String(i),
+        time: now - i * 7_000,
+        method,
+        uri,
+        status,
+        duration_ms: ms,
+        size: bytes,
+        ip: "203.0.113.24",
+        headers: { "User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)", Accept: "text/html", "Accept-Language": "de-DE" },
+      });
+      return [v(1, "GET", "/", 200, 84, 18_400), v(2, "GET", "/build/assets/app.css", 200, 6, 32_100), v(3, "POST", "/api/cart", 201, 142, 512), v(4, "GET", "/checkout", 500, 310, 2_400), v(5, "GET", "/favicon.ico", 404, 3, 0)];
+    },
+    shareVisitsClear: async () => {},
+    shareVisitReplay: async () => ({ status: 200, body: "", error: null }),
     shareStop: async (domain) => {
       share = { ...share, links: share.links.filter((l) => l.site !== domain) };
       return share;
