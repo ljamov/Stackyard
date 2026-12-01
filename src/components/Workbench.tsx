@@ -62,6 +62,7 @@ const Scheduler = later(() => import("../screens/Scheduler"), "Scheduler");
 const Images = later(() => import("../screens/Images"), "Images");
 const Videos = later(() => import("../screens/Videos"), "Videos");
 const AiTools = later(() => import("../screens/AiTools"), "AiTools");
+const Agents = later(() => import("../screens/Agents"), "Agents");
 const KeyboardShortcuts = later(() => import("../screens/KeyboardShortcuts"), "KeyboardShortcuts");
 
 const tabId = (s: TabId) => `tab-${s.replace(/\W+/g, "-")}`;
@@ -96,6 +97,8 @@ function screen(s: TabId): ReactNode {
       return <Webhooks />;
     case "AI tools":
       return <AiTools />;
+    case "Agents":
+      return <Agents />;
     case "MCP server":
       return <McpServer />;
     case "Settings":
