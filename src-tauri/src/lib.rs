@@ -2580,6 +2580,8 @@ pub fn run() {
             console::console_history,
             console::console_busy,
             console::console_window,
+            console::console_place,
+            console::console_drop,
             console::open_link,
             sitepics::site_thumbnail,
             sitepics::wp_theme_screenshot,

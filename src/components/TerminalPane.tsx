@@ -1,15 +1,19 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Site } from "../lib/api";
 import {
   busyWith,
   closeTerminal,
   copySelection,
   dismissBroken,
+  dock,
+  dropOutside,
   ensureTerminal,
   FONT_SIZE,
   fitInto,
+  moveSession,
   moveTerminal,
   newTerminal,
+  newTerminalWindow,
   onFind,
   popOut,
   restartTerminal,
@@ -17,14 +21,17 @@ import {
   selectTerminal,
   setFontSize,
   showTerminal,
+  terminalWindows,
   typeInto,
   useTerminal,
   type AgentRun,
   type Screen,
   type TerminalSession,
+  type TerminalWindowInfo,
 } from "../lib/terminal";
 import { BRAND_PATHS } from "../lib/brands";
 import { useT } from "../lib/i18n";
+import { useTabDrag } from "../lib/tabDrag";
 import { brandColor, onPaint, paintedColors, terminalFindColors } from "../lib/theme";
 import { Icon } from "./Icon";
 
@@ -62,7 +69,13 @@ function Terminals({ sites, place }: { sites: Site[]; place: "panel" | "tab" }) 
   const terminal = useTerminal();
   const box = useRef<HTMLDivElement>(null);
   const [menu, setMenu] = useState(false);
+  const [windowMenu, setWindowMenu] = useState(false);
   const [finding, setFinding] = useState(false);
+  const drag = useTabDrag({
+    onOutside: (key) => void dropOutside(key),
+    onReorder: moveSession,
+  });
+  const otherWindows = terminalWindows(terminal.sessions);
   const [confirm, setConfirm] = useState<Confirm | null>(null);
   const shown = terminal.sessions.find((s) => s.key === terminal.active) ?? null;
   const screen = shown ? screenOf(shown.key) : null;
@@ -96,10 +109,17 @@ function Terminals({ sites, place }: { sites: Site[]; place: "panel" | "tab" }) 
       <div className="terminal-bar">
         <div className="terminal-tabs" role="tablist" aria-label={t("Terminals")}>
           {terminal.sessions.map((s) => (
-            <div key={s.key} className="terminal-tab" data-active={s.key === terminal.active || undefined}>
+            <div
+              key={s.key}
+              className="terminal-tab"
+              data-active={s.key === terminal.active || undefined}
+              data-dragging={drag.dragging === s.key || undefined}
+              data-outside={(drag.dragging === s.key && drag.outside) || undefined}
+            >
               <button
                 type="button"
                 role="tab"
+                {...drag.bind(s.key)}
                 aria-selected={s.key === terminal.active}
                 title={`${name(s)} · ${shellName(s)}${s.folder ? `\n${s.folder}` : ""}`}
                 onClick={() => selectTerminal(s.key)}
@@ -184,12 +204,24 @@ function Terminals({ sites, place }: { sites: Site[]; place: "panel" | "tab" }) 
           {shown && (
             <>
               <ToolButton icon="restart" label={t("Restart")} onClick={() => void guarded(shown.key, "restart")} />
-              <ToolButton
-                icon="newWindow"
-                label={t("Open in a new window")}
-                disabled={!shown.running || shown.poppedOut}
-                onClick={() => void popOut(shown.key)}
-              />
+              <div className="terminal-new">
+                <ToolButton
+                  icon="newWindow"
+                  label={otherWindows.length > 0 ? t("Open in a window…") : t("Open in a new window")}
+                  disabled={!shown.running || shown.poppedOut}
+                  onClick={() => (otherWindows.length > 0 ? setWindowMenu((m) => !m) : void popOut(shown.key))}
+                />
+                {windowMenu && (
+                  <WindowMenu
+                    windows={otherWindows}
+                    onPick={(into) => {
+                      setWindowMenu(false);
+                      void popOut(shown.key, into ?? undefined);
+                    }}
+                    onClose={() => setWindowMenu(false)}
+                  />
+                )}
+              </div>
             </>
           )}
           <ToolButton
@@ -253,6 +285,9 @@ function Terminals({ sites, place }: { sites: Site[]; place: "panel" | "tab" }) 
         {shown?.poppedOut ? (
           <div className="terminal-elsewhere">
             <p className="muted">{t("This terminal is open in a window of its own. Close that window to bring it back here.")}</p>
+            <button type="button" className="btn small" onClick={() => dock(shown.key)}>
+              {t("Bring it back here")}
+            </button>
           </div>
         ) : (
           <div ref={box} className="terminal-box" aria-label={t("Terminal")} />
@@ -317,23 +352,17 @@ function NewMenu({ sites, onClose }: { sites: Site[]; onClose: () => void }) {
   const t = useT();
   const { shells } = useTerminal();
   const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    ref.current?.querySelector<HTMLElement>("button")?.focus();
-    const away = (e: PointerEvent) => !ref.current?.parentElement?.contains(e.target as Node) && onClose();
-    const esc = (e: KeyboardEvent) => e.key === "Escape" && onClose();
-    document.addEventListener("pointerdown", away);
-    document.addEventListener("keydown", esc);
-    return () => {
-      document.removeEventListener("pointerdown", away);
-      document.removeEventListener("keydown", esc);
-    };
-  }, [onClose]);
+  useMenuClose(ref, onClose);
   const pick = (run: () => void) => () => {
     onClose();
     run();
   };
   return (
     <div ref={ref} className="terminal-menu" role="menu">
+      <button type="button" role="menuitem" onClick={pick(() => void newTerminalWindow())}>
+        <Icon name="newWindow" />
+        {t("New terminal window")}
+      </button>
       {shells.length > 0 && <div className="terminal-menu-head">{t("Shell")}</div>}
       {shells.map((s) => (
         <button key={s.id} type="button" role="menuitem" onClick={pick(() => void newTerminal(undefined, undefined, s.id))}>
@@ -355,6 +384,81 @@ function NewMenu({ sites, onClose }: { sites: Site[]; onClose: () => void }) {
         >
           <Icon name="folder" />
           {s.domain}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/**
+ * Places a menu below the button it opens from (above it when there is no
+ * room below, as in the panel), and closes it when clicking away from it or
+ * pressing Escape. `end` lines its right edge up with the button's.
+ */
+export function useMenuClose(ref: React.RefObject<HTMLElement | null>, onClose: () => void, end = false) {
+  const close = useRef(onClose);
+  close.current = onClose;
+  useLayoutEffect(() => {
+    const menu = ref.current;
+    const anchor = menu?.parentElement;
+    if (!menu || !anchor) return;
+    const at = anchor.getBoundingClientRect();
+    const { offsetWidth: w, offsetHeight: h } = menu;
+    const below = at.bottom + 4;
+    const top = below + h <= window.innerHeight - 4 ? below : Math.max(4, at.top - h - 4);
+    const left = end ? at.right - w : at.left;
+    menu.style.top = `${top}px`;
+    menu.style.left = `${Math.max(4, Math.min(left, window.innerWidth - w - 4))}px`;
+  }, [ref, end]);
+  useEffect(() => {
+    ref.current?.querySelector<HTMLElement>("button")?.focus();
+    const away = (e: PointerEvent) => !ref.current?.parentElement?.contains(e.target as Node) && close.current();
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && close.current();
+    document.addEventListener("pointerdown", away);
+    document.addEventListener("keydown", esc);
+    return () => {
+      document.removeEventListener("pointerdown", away);
+      document.removeEventListener("keydown", esc);
+    };
+  }, [ref]);
+}
+
+/**
+ * Where to put a terminal: a new window, or a terminal window already open
+ * (named by the shells in it). `onPick` gets null for a new window.
+ */
+export function WindowMenu({
+  windows,
+  onPick,
+  onClose,
+  main,
+}: {
+  windows: TerminalWindowInfo[];
+  onPick: (window: string | null) => void;
+  onClose: () => void;
+  /** Also offers the main window. */
+  main?: () => void;
+}) {
+  const t = useT();
+  const ref = useRef<HTMLDivElement>(null);
+  useMenuClose(ref, onClose, true);
+  return (
+    <div ref={ref} className="terminal-menu" role="menu">
+      <button type="button" role="menuitem" onClick={() => onPick(null)}>
+        <Icon name="newWindow" />
+        {t("New window")}
+      </button>
+      {main && (
+        <button type="button" role="menuitem" onClick={main}>
+          <Icon name="panelWide" />
+          {t("Main window")}
+        </button>
+      )}
+      {windows.length > 0 && <div className="terminal-menu-head">{t("Window with")}</div>}
+      {windows.map((w) => (
+        <button key={w.window} type="button" role="menuitem" onClick={() => onPick(w.window)}>
+          <Icon name="tab" />
+          {w.names.map((n) => n ?? t("Home folder")).join(", ")}
         </button>
       ))}
     </div>

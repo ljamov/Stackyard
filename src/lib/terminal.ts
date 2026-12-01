@@ -1,7 +1,8 @@
 // The terminal: as many shells as wanted, each with its own tab in the
 // terminal's strip, kept running while the panel is closed or shows another
-// tab. The terminal sits in the panel, or in a tab of the main area, and one
-// shell can be popped out into a window of its own. xterm.js is loaded the
+// tab. The terminal sits in the panel, or in a tab of the main area, and
+// shells can be popped out into windows of their own, several to a window
+// as tabs, the way a browser holds pages. xterm.js is loaded the
 // first time the terminal shows, so the window starts no slower for it.
 //
 // The shells live in the app, not the window: a window opened again picks
@@ -11,8 +12,9 @@ import { useEffect, useState } from "react";
 import type { Terminal } from "@xterm/xterm";
 import type { FitAddon } from "@xterm/addon-fit";
 import type { SearchAddon } from "@xterm/addon-search";
-import { api, errorText, type BrokenTool, type ShellChoice } from "./api";
+import { api, errorText, type BrokenTool, type ConsoleInfo, type ShellChoice } from "./api";
 import { setLayout } from "./layout";
+import { reorder } from "./tabDrag";
 import { keyOf, keysFor } from "./keybindings";
 import { onPaint, paintedColors, terminalTheme } from "./theme";
 import { agentForCommand, agentForOutput, QUIET_MS, TypedLine, type AgentRun } from "./agentRuns";
@@ -52,8 +54,10 @@ export type TerminalSession = {
   error: string | null;
   /** AI tools installed with npm that no longer start; installing them again fixes them. */
   broken: BrokenTool[];
-  /** Shown in a window of its own. */
+  /** Shown in a terminal window of its own. */
   poppedOut: boolean;
+  /** That window's label (`terminal-…`); null in the main window. */
+  window: string | null;
   /** Scrolled up from the newest line. */
   scrolledUp: boolean;
   /** The AI coding agent running in it, if any. */
@@ -176,6 +180,8 @@ export type ScreenEvents = {
   /** Ctrl+F, or the search button. */
   onFind?: () => void;
   onScrolledUp?: (up: boolean) => void;
+  /** A key pressed in the terminal; true when the window used it, so the shell doesn't get it. */
+  onKey?: (e: KeyboardEvent) => boolean;
 };
 
 /**
@@ -224,6 +230,10 @@ export async function makeScreen(events: ScreenEvents): Promise<Screen> {
   term.open(host);
   term.attachCustomKeyEventHandler((e) => {
     if (e.type !== "keydown") return true;
+    if (events.onKey?.(e)) {
+      e.preventDefault();
+      return false;
+    }
     const key = keyOf(e);
     // The few window shortcuts that work in the terminal are not sent to the shell.
     if (key && TERMINAL_COMMANDS.some((c) => keysFor(c).includes(key))) return false;
@@ -344,31 +354,58 @@ function start(): Promise<void> {
     void api.onConsoleExit((id) => {
       const s = byId(id);
       if (!s) return;
-      update(s.key, { id: null, running: false, poppedOut: false, agent: null });
+      update(s.key, { id: null, running: false, poppedOut: false, window: null, agent: null });
       s.screen.term.write("\r\n\x1b[2m[The shell ended. Press Enter to start a new one.]\x1b[0m\r\n");
     });
-    void api.onConsoleDocked((id) => {
+    void api.onConsolePlaced((info) => {
+      const s = byId(info.id);
+      if (s) {
+        update(s.key, { poppedOut: info.window !== null, window: info.window });
+        // Back here: the window it was in had its own size.
+        if (info.window === null) {
+          const { term } = s.screen;
+          void api.consoleResize(info.id, term.cols, term.rows).catch(() => {});
+        }
+      } else if (info.window !== null) {
+        // Started in a terminal window: listed here too.
+        void adopt(info);
+      }
+    });
+    void api.onConsoleClosed((id) => {
       const s = byId(id);
-      if (!s) return;
-      update(s.key, { poppedOut: false });
-      // The window it was in had its own size.
-      const { term } = s.screen;
-      void api.consoleResize(id, term.cols, term.rows).catch(() => {});
+      if (s) drop(s);
     });
     setInterval(watchAgents, 1000);
     shells = await api.consoleShells().catch(() => []);
     const open = await api.consoleList().catch(() => []);
-    for (const info of open) {
-      const live = await addSession(info.folder, info.label, info.shell);
-      live.id = info.id;
-      live.running = true;
-      const history = await api.consoleHistory(info.id).catch(() => ({ text: "", seq: 0 }));
-      skipUpTo.set(info.id, history.seq);
-      live.screen.term.write(history.text);
-    }
+    for (const info of open) await adopt(info);
     publish();
   })();
   return started;
+}
+
+const adopting = new Set<number>();
+
+/** Lists a shell this window didn't start: one from before, or one started in a terminal window. */
+async function adopt(info: ConsoleInfo) {
+  if (byId(info.id) || adopting.has(info.id)) return;
+  adopting.add(info.id);
+  try {
+    const before = active;
+    const live = await addSession(info.folder, info.label, info.shell);
+    live.id = info.id;
+    live.running = true;
+    live.window = info.window;
+    live.poppedOut = info.window !== null;
+    // One started elsewhere doesn't take this window's place.
+    if (info.window !== null && before !== null) active = before;
+    const history = await api.consoleHistory(info.id).catch(() => ({ text: "", seq: 0 }));
+    skipUpTo.set(info.id, history.seq);
+    live.screen.term.write(history.text);
+    publish();
+  } finally {
+    adopting.delete(info.id);
+  }
 }
 
 /** Output a shell printed before its history was read, which the history holds already. */
@@ -405,6 +442,7 @@ async function addSession(folder: string | null, label: string | null, shell: st
     error: null,
     broken: [],
     poppedOut: false,
+    window: null,
     scrolledUp: false,
     agent: null,
     screen,
@@ -432,7 +470,7 @@ async function run(key: number) {
     void api.consoleClose(s.id);
     term.reset();
   }
-  update(key, { id: null, running: false, error: null, poppedOut: false });
+  update(key, { id: null, running: false, error: null, poppedOut: false, window: null });
   try {
     fit.fit();
   } catch {
@@ -598,6 +636,12 @@ export function closeTerminal(key: number) {
   const s = byKey(key);
   if (!s) return;
   if (s.id !== null) void api.consoleClose(s.id);
+  drop(s);
+}
+
+/** Removes a shell's tab; the shell has ended or is being ended. */
+function drop(s: Live) {
+  const key = s.key;
   s.screen.term.dispose();
   s.screen.host.remove();
   const at = sessions.indexOf(s);
@@ -631,15 +675,72 @@ export function dismissBroken(key: number) {
   update(key, { broken: [] });
 }
 
-/** Shows a shell in a window of its own. */
-export async function popOut(key: number) {
+/** A label for a new terminal window. */
+export function newWindowLabel(): string {
+  return `terminal-w${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+}
+
+/** The title of a terminal window showing a shell in the folder called `label`. */
+export function windowTitle(label: string | null): string {
+  return `${label ?? "Terminal"} · Stackyard`;
+}
+
+/**
+ * Shows a shell in a terminal window: `into`, one already open, or a new
+ * window when left out.
+ */
+export async function popOut(key: number, into?: string) {
   const s = byKey(key);
   if (s?.id == null) return;
-  update(key, { poppedOut: true });
+  const window = into ?? newWindowLabel();
+  update(key, { poppedOut: true, window });
   try {
-    await api.consoleWindow(s.id, `${s.label ?? "Terminal"} · Stackyard`);
+    await api.consolePlace(s.id, window);
+    await api.consoleWindow(window, windowTitle(s.label));
   } catch (e) {
-    update(key, { poppedOut: false, error: errorText(e) });
+    update(key, { poppedOut: false, window: null, error: errorText(e) });
+  }
+}
+
+/** A new shell, like the shown one, in a terminal window of its own. */
+export async function newTerminalWindow(folder?: string | null, label?: string | null, shell: string | null = null) {
+  const key = await newTerminal(folder, label, shell);
+  await popOut(key);
+}
+
+/** A terminal window, with the folder names of the shells in it (null: the home folder). */
+export type TerminalWindowInfo = { window: string; names: (string | null)[] };
+
+/** The terminal windows open now, each with the names of the shells in it. */
+export function terminalWindows(list: { window: string | null; label: string | null }[]): TerminalWindowInfo[] {
+  const found = new Map<string, (string | null)[]>();
+  for (const s of list) {
+    if (!s.window) continue;
+    found.set(s.window, [...(found.get(s.window) ?? []), s.label]);
+  }
+  return [...found].map(([window, names]) => ({ window, names }));
+}
+
+/** Brings a shell back from its terminal window. */
+export function dock(key: number) {
+  const s = byKey(key);
+  if (s?.id != null) void api.consolePlace(s.id, null).catch(() => {});
+}
+
+/** Puts tab `key` in the place of tab `over`. */
+export function moveSession(key: number, over: number) {
+  sessions = reorder(sessions, (s) => s.key, key, over);
+  publish();
+}
+
+/** A tab let go of outside the main window: it goes to the window there, or a new one. */
+export async function dropOutside(key: number) {
+  const s = byKey(key);
+  if (s?.id == null) return;
+  try {
+    await api.consoleDrop(s.id, windowTitle(s.label));
+  } catch (e) {
+    update(key, { error: errorText(e) });
   }
 }
 

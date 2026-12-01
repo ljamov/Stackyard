@@ -322,7 +322,14 @@ export type ServiceProgress = Omit<InstallProgress, "kind" | "version"> & { id: 
 /** A shell the terminal can start. */
 export type ShellChoice = { id: string; name: string };
 /** A running terminal. */
-export type ConsoleInfo = { id: number; folder: string | null; label: string | null; shell: string };
+export type ConsoleInfo = {
+  id: number;
+  folder: string | null;
+  label: string | null;
+  shell: string;
+  /** The terminal window it shows in (`terminal-…`); null for the main window. */
+  window: string | null;
+};
 /** An AI tool installed with npm whose program is gone; installing it again fixes it. */
 export type BrokenTool = { id: string; name: string; command: string; reinstall: string };
 export type ConsoleOpened = { id: number; broken: BrokenTool[] };
@@ -1217,13 +1224,17 @@ export interface Api {
   takeTrayAction(): Promise<string | null>;
   /** Fires when the tray menu has something for the window to show. */
   onTrayAction(handler: () => void): Promise<() => void>;
-  /** Starts a shell for the Terminal tab in `folder` (the home folder when null); returns its number. */
+  /**
+   * Starts a shell for the Terminal tab in `folder` (the home folder when null);
+   * returns its number. `window` is the terminal window it starts in, null for the main window.
+   */
   consoleOpen(
     folder: string | null,
     label: string | null,
     shell: string | null,
     cols: number,
     rows: number,
+    window?: string | null,
   ): Promise<ConsoleOpened>;
   consoleWrite(id: number, data: string): Promise<void>;
   consoleResize(id: number, cols: number, rows: number): Promise<void>;
@@ -1236,14 +1247,20 @@ export interface Api {
   consoleHistory(id: number): Promise<{ text: string; seq: number }>;
   /** The program the terminal's shell is running, if any. */
   consoleBusy(id: number): Promise<string | null>;
-  /** Shows a terminal in a window of its own. */
-  consoleWindow(id: number, title: string): Promise<void>;
+  /** Moves a terminal into the terminal window `window`, or back to the main window when null. */
+  consolePlace(id: number, window: string | null): Promise<void>;
+  /** Shows the terminal window `window`, making it when it isn't open. */
+  consoleWindow(window: string, title: string): Promise<void>;
+  /** A terminal tab let go of outside its window: it joins the window under the pointer, or a new one opens there. */
+  consoleDrop(id: number, title: string): Promise<void>;
   /** Opens an http(s) address in the browser. */
   openLink(url: string): Promise<void>;
   onConsoleOutput(handler: (id: number, data: string, seq: number) => void): Promise<() => void>;
   onConsoleExit(handler: (id: number) => void): Promise<() => void>;
-  /** A terminal's own window closed; it shows in the main window again. */
-  onConsoleDocked(handler: (id: number) => void): Promise<() => void>;
+  /** A terminal moved to another window (or back to the main window), or started in a terminal window. */
+  onConsolePlaced(handler: (info: ConsoleInfo) => void): Promise<() => void>;
+  /** A terminal was closed, from whichever window. */
+  onConsoleClosed(handler: (id: number) => void): Promise<() => void>;
   updateStatus(): Promise<UpdateStatus>;
   checkForUpdate(): Promise<UpdateStatus>;
   /** Stops every service, installs the update and restarts Stackyard. */
@@ -1628,7 +1645,8 @@ const tauriApi: Api = {
   },
   takeTrayAction: () => invoke("take_tray_action"),
   onTrayAction: (handler) => listen("tray-action", () => handler()),
-  consoleOpen: (folder, label, shell, cols, rows) => invoke("console_open", { folder, label, shell, cols, rows }),
+  consoleOpen: (folder, label, shell, cols, rows, window = null) =>
+    invoke("console_open", { folder, label, shell, window, cols, rows }),
   consoleWrite: (id, data) => invoke("console_write", { id, data }),
   consoleResize: (id, cols, rows) => invoke("console_resize", { id, cols, rows }),
   consoleClose: (id) => invoke("console_close", { id }),
@@ -1636,14 +1654,17 @@ const tauriApi: Api = {
   consoleList: () => invoke("console_list"),
   consoleHistory: (id) => invoke("console_history", { id }),
   consoleBusy: (id) => invoke("console_busy", { id }),
-  consoleWindow: (id, title) => invoke("console_window", { id, title }),
+  consolePlace: (id, window) => invoke("console_place", { id, window }),
+  consoleWindow: (window, title) => invoke("console_window", { window, title }),
+  consoleDrop: (id, title) => invoke("console_drop", { id, title }),
   openLink: (url) => invoke("open_link", { url }),
   onConsoleOutput: (handler) =>
     listen<{ id: number; data: string; seq: number }>("console-output", (e) =>
       handler(e.payload.id, e.payload.data, e.payload.seq),
     ),
   onConsoleExit: (handler) => listen<{ id: number }>("console-exit", (e) => handler(e.payload.id)),
-  onConsoleDocked: (handler) => listen<{ id: number }>("console-docked", (e) => handler(e.payload.id)),
+  onConsolePlaced: (handler) => listen<ConsoleInfo>("console-placed", (e) => handler(e.payload)),
+  onConsoleClosed: (handler) => listen<{ id: number }>("console-closed", (e) => handler(e.payload.id)),
   updateStatus: () => invoke("update_status"),
   checkForUpdate: () => invoke("check_for_update"),
   installUpdate: () => invoke("install_update"),
