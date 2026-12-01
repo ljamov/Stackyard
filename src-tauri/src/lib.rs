@@ -2756,8 +2756,6 @@ pub fn run() {
             customsvc::custom_service_log,
             customsvc::open_custom_services_folder,
             sitecheck::preview_watch,
-            sitecheck::site_check,
-            sitecheck::site_export_static,
             agents::agents_write,
             sitecache::site_cache,
             sitecache::site_cache_set,

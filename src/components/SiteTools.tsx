@@ -86,6 +86,7 @@ type Section = { id: string; label: string; icon: IconName | "wordpress" };
 export function SiteTools({ site, onChanged }: { site: Site; onChanged: Changed }) {
   const t = useT();
   const proCopies = useProActive("copies");
+  const proChecks = useProActive("checks");
   const { isOn } = useModules();
   const wordpress = site.framework === "WordPress" || site.framework === "WooCommerce";
   // A copy of a live WordPress site pushes and pulls in Servers & Git.
@@ -108,7 +109,7 @@ export function SiteTools({ site, onChanged }: { site: Site; onChanged: Changed 
     },
     wordpress && isOn("wordpress") && { id: "WordPress", label: "WordPress", icon: "wordpress" },
     isOn("sitechecks") && { id: "Preview", label: t("Preview"), icon: "play" },
-    isOn("sitechecks") && { id: "Checks", label: t("Checks"), icon: "search" },
+    isOn("sitechecks") && PRO_INCLUDED && { id: "Checks", label: t("Checks"), icon: "search" },
     isOn("sitesettings") && { id: "Settings", label: t("Settings"), icon: "manage" },
     isOn("workers") && { id: "Workers", label: t("Workers"), icon: "restart" },
     isOn("redis") && site.runtime.startsWith("PHP") && { id: "Cache", label: t("Cache"), icon: "databases" },
@@ -183,7 +184,7 @@ export function SiteTools({ site, onChanged }: { site: Site; onChanged: Changed 
         )}
         {has("Checks") && (
           <Keep shown={shown === "Checks"}>
-            <SiteChecks site={site} />
+            {proChecks ? <SiteChecks site={site} /> : <ProLocked title={t("Checks")} />}
           </Keep>
         )}
         {has("Settings") && (

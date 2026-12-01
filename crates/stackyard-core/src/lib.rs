@@ -49,7 +49,6 @@ pub mod setup;
 pub mod share;
 pub mod shell;
 pub mod sitecache;
-pub mod sitecheck;
 pub mod sitecopy;
 pub mod sitedb;
 pub mod siteorder;

@@ -36,7 +36,7 @@ import { FileDiff } from "./FileDiff";
 import { UndoButton, UploadHistory, historyChanged } from "./UploadUndo";
 import { PRO_INCLUDED } from "../pro";
 import { useProActive } from "../lib/licence";
-import { ProLocked } from "./ProSlot";
+import { ProBadge, ProLocked } from "./ProSlot";
 
 type WpLive = NonNullable<WpEnvironment["live"]>;
 
@@ -143,6 +143,7 @@ export function SiteRemote({
 }
 
 function Servers({ site, onEditIgnore }: { site: Site; onEditIgnore: () => void }) {
+  const proSync = useProActive("sync");
   const [data, setData] = useState<RemoteConnections | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState<RemoteConnection | "new" | null>(null);
@@ -208,10 +209,17 @@ function Servers({ site, onEditIgnore }: { site: Site; onEditIgnore: () => void 
           onCancel={() => setEditing(null)}
         />
       ) : (
-        <div>
-          <button type="button" className="btn" onClick={() => setEditing("new")}>
+        <div className="row wrap centered">
+          <button
+            type="button"
+            className="btn"
+            disabled={data.connections.length > 0 && !proSync}
+            title={data.connections.length > 0 && !proSync ? "More than one server per site is part of Stackyard Pro" : undefined}
+            onClick={() => setEditing("new")}
+          >
             Add a server
           </button>
+          {data.connections.length > 0 && !proSync && PRO_INCLUDED && <ProBadge />}
         </div>
       )}
     </div>
@@ -546,6 +554,7 @@ function ConnectionCard({
   onChanged: (d: RemoteConnections) => void;
   onError: (e: string | null) => void;
 }) {
+  const proSync = useProActive("sync");
   const [test, setTest] = useState<RemoteTest | "testing" | null>(null);
   const [job, setJob] = useState<Job | null>(null);
   useBusy(job !== null || test === "testing");
@@ -657,9 +666,11 @@ function ConnectionCard({
           >
             Download changes
           </button>
+{proSync && (
           <button type="button" className="btn small" aria-pressed={browsing} disabled={queueBusy} onClick={() => setBrowsing(!browsing)}>
             {browsing ? "Hide files" : "Browse and compare"}
           </button>
+          )}
           <button type="button" className="btn small ghost" disabled={test === "testing"} onClick={runTest}>
             {test === "testing" ? "Testing…" : "Test"}
           </button>
@@ -678,7 +689,7 @@ function ConnectionCard({
         </div>
       </div>
 
-      <WatchPush connectionId={c.id} serverName={c.name} disabled={busy || queueBusy} onBusy={setWatchBusy} />
+      {proSync && <WatchPush connectionId={c.id} serverName={c.name} disabled={busy || queueBusy} onBusy={setWatchBusy} />}
 
       {test && test !== "testing" && (
         <TestResult id={c.id} test={test} onTrust={(fp) => trust(fp)} onForgetKey={() => trust(null)} />
@@ -737,9 +748,9 @@ function ConnectionCard({
       {job?.kind === "done" && (
         <OutcomeView connectionId={c.id} outcome={job.outcome} direction={job.direction} onClose={() => setJob(null)} />
       )}
-      <UploadHistory connectionId={c.id} disabled={busy || queueBusy || watchBusy} />
+      {proSync && <UploadHistory connectionId={c.id} disabled={busy || queueBusy || watchBusy} />}
 
-      {browsing && <RemoteBrowser connection={c} disabled={busy || watchBusy} onBusy={setQueueBusy} />}
+      {proSync && browsing && <RemoteBrowser connection={c} disabled={busy || watchBusy} onBusy={setQueueBusy} />}
     </section>
   );
 }
@@ -861,6 +872,7 @@ function PlanView({
   onRun: (files: PlannedFile[]) => void;
   onCancel: () => void;
 }) {
+  const proSync = useProActive("sync");
   const upload = plan.direction === "upload";
   // Unticked files are remembered per server and direction.
   const remember = `${connectionId}:${plan.direction}`;
@@ -953,7 +965,7 @@ function PlanView({
             picked={picked}
             onChange={setPicked}
             onIgnore={ignoring ? undefined : ignore}
-            onOpen={setDiffOf}
+            onOpen={proSync ? setDiffOf : undefined}
             label={upload ? "Files to upload" : "Files to download"}
           />
           {diffOf && <FileDiff connectionId={connectionId} path={diffOf} onClose={() => setDiffOf(null)} />}
