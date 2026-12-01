@@ -26,6 +26,7 @@ import { rovingGroup, rovingKeys } from "../lib/focus";
 import { WordPressTools } from "./wordpress/WordPressTools";
 import { WpPackageTab } from "./WpPackage";
 import { WorkersTab } from "./SiteWorkers";
+import { ShareVisits } from "./ShareVisits";
 import { ProjectFileCard } from "./ProjectFile";
 import { ChangeAddress, SiteCopies } from "./SiteCopies";
 import { PhoneCard } from "./PhoneCard";
@@ -48,7 +49,10 @@ function size(bytes: number) {
 }
 
 function when(ms: number) {
-  return new Date(ms).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+  return new Date(ms).toLocaleString(undefined, {
+    dateStyle: "medium",
+    timeStyle: "short",
+  });
 }
 
 /** `KEY=value` lines, as typed in a box, to pairs; blank lines and `#` notes are skipped. */
@@ -58,7 +62,8 @@ function parseLines(text: string, separator: string): Record<string, string> {
     const line = raw.trim();
     if (!line || line.startsWith("#") || line.startsWith(";")) continue;
     const at = line.indexOf(separator);
-    if (at < 1) throw `"${line}" needs a name, then ${separator}, then the value`;
+    if (at < 1)
+      throw `"${line}" needs a name, then ${separator}, then the value`;
     out[line.slice(0, at).trim()] = line
       .slice(at + 1)
       .trim()
@@ -67,7 +72,10 @@ function parseLines(text: string, separator: string): Record<string, string> {
   return out;
 }
 
-function joinLines(pairs: Record<string, string> | undefined, separator: string) {
+function joinLines(
+  pairs: Record<string, string> | undefined,
+  separator: string,
+) {
   return Object.entries(pairs ?? {})
     .map(([k, v]) => `${k}${separator}${v}`)
     .join("\n");
@@ -83,12 +91,19 @@ type Section = { id: string; label: string; icon: IconName | "wordpress" };
  * Servers & Git) as a row of tabs over one card, so picking a section reads
  * differently from the buttons inside it. The arrow keys move between them.
  */
-export function SiteTools({ site, onChanged }: { site: Site; onChanged: Changed }) {
+export function SiteTools({
+  site,
+  onChanged,
+}: {
+  site: Site;
+  onChanged: Changed;
+}) {
   const t = useT();
   const proCopies = useProActive("copies");
   const proChecks = useProActive("checks");
   const { isOn } = useModules();
-  const wordpress = site.framework === "WordPress" || site.framework === "WooCommerce";
+  const wordpress =
+    site.framework === "WordPress" || site.framework === "WooCommerce";
   // A copy of a live WordPress site pushes and pulls in Servers & Git.
   const [live, setLive] = useState<WpEnvironment["live"]>(null);
   const [liveAsk, setLiveAsk] = useState<LiveAsk | null>(null);
@@ -107,24 +122,55 @@ export function SiteTools({ site, onChanged }: { site: Site; onChanged: Changed 
       label: site.project.kind === "wordpress-theme" ? t("Theme") : t("Plugin"),
       icon: "wordpress",
     },
-    wordpress && isOn("wordpress") && { id: "WordPress", label: "WordPress", icon: "wordpress" },
+    wordpress &&
+      isOn("wordpress") && {
+        id: "WordPress",
+        label: "WordPress",
+        icon: "wordpress",
+      },
     isOn("sitechecks") && { id: "Preview", label: t("Preview"), icon: "play" },
-    isOn("sitechecks") && PRO_INCLUDED && { id: "Checks", label: t("Checks"), icon: "search" },
-    isOn("sitesettings") && { id: "Settings", label: t("Settings"), icon: "manage" },
+    isOn("sitechecks") &&
+      PRO_INCLUDED && { id: "Checks", label: t("Checks"), icon: "search" },
+    isOn("sitesettings") && {
+      id: "Settings",
+      label: t("Settings"),
+      icon: "manage",
+    },
     isOn("workers") && { id: "Workers", label: t("Workers"), icon: "restart" },
-    isOn("redis") && site.runtime.startsWith("PHP") && { id: "Cache", label: t("Cache"), icon: "databases" },
-    isOn("sitebackups") && PRO_INCLUDED && { id: "Copies", label: t("Copies"), icon: "projects" },
-    (isOn("sitebackups") || isOn("sitetransfer")) && { id: "Backups", label: t("Backups"), icon: "archive" },
-    isOn("share") && { id: "Public link", label: t("Public link"), icon: "link" },
-    (isOn("remote") || isOn("git") || live) && { id: "Servers & Git", label: t("Servers & Git"), icon: "git" },
+    isOn("redis") &&
+      site.runtime.startsWith("PHP") && {
+        id: "Cache",
+        label: t("Cache"),
+        icon: "databases",
+      },
+    isOn("sitebackups") &&
+      PRO_INCLUDED && { id: "Copies", label: t("Copies"), icon: "projects" },
+    (isOn("sitebackups") || isOn("sitetransfer")) && {
+      id: "Backups",
+      label: t("Backups"),
+      icon: "archive",
+    },
+    isOn("share") && {
+      id: "Public link",
+      label: t("Public link"),
+      icon: "link",
+    },
+    (isOn("remote") || isOn("git") || live) && {
+      id: "Servers & Git",
+      label: t("Servers & Git"),
+      icon: "git",
+    },
   ].filter(Boolean) as Section[];
   const [tab, setTab] = useRememberedTab(`sections:${site.domain}`, "");
   if (sections.length === 0) {
-    return <p className="muted small">Turn on site tools in Settings › Modules.</p>;
+    return (
+      <p className="muted small">Turn on site tools in Settings › Modules.</p>
+    );
   }
   const shown = sections.some((x) => x.id === tab) ? tab : sections[0].id;
   const has = (id: string) => sections.some((x) => x.id === id);
-  const tabId = (id: string) => `site-section-${site.domain}-${id}`.replace(/\W+/g, "-").toLowerCase();
+  const tabId = (id: string) =>
+    `site-section-${site.domain}-${id}`.replace(/\W+/g, "-").toLowerCase();
   return (
     <div className="stack remote-panel">
       <div
@@ -160,7 +206,12 @@ export function SiteTools({ site, onChanged }: { site: Site; onChanged: Changed 
           </button>
         ))}
       </div>
-      <section id={`site-section-panel-${site.domain}`} role="tabpanel" aria-labelledby={tabId(shown)} className="card stack site-section-panel">
+      <section
+        id={`site-section-panel-${site.domain}`}
+        role="tabpanel"
+        aria-labelledby={tabId(shown)}
+        className="card stack site-section-panel"
+      >
         {has("Package") && (
           <Keep shown={shown === "Package"}>
             <WpPackageTab site={site} />
@@ -184,7 +235,11 @@ export function SiteTools({ site, onChanged }: { site: Site; onChanged: Changed 
         )}
         {has("Checks") && (
           <Keep shown={shown === "Checks"}>
-            {proChecks ? <SiteChecks site={site} /> : <ProLocked title={t("Checks")} />}
+            {proChecks ? (
+              <SiteChecks site={site} />
+            ) : (
+              <ProLocked title={t("Checks")} />
+            )}
           </Keep>
         )}
         {has("Settings") && (
@@ -204,7 +259,11 @@ export function SiteTools({ site, onChanged }: { site: Site; onChanged: Changed 
         )}
         {has("Copies") && (
           <Keep shown={shown === "Copies"}>
-            {proCopies ? <WorkCopies site={site} onChanged={onChanged} /> : <ProLocked title={t("Copies")} />}
+            {proCopies ? (
+              <WorkCopies site={site} onChanged={onChanged} />
+            ) : (
+              <ProLocked title={t("Copies")} />
+            )}
           </Keep>
         )}
         {has("Backups") && (
@@ -219,7 +278,12 @@ export function SiteTools({ site, onChanged }: { site: Site; onChanged: Changed 
         )}
         {has("Servers & Git") && (
           <Keep shown={shown === "Servers & Git"}>
-            <SiteRemote site={site} live={live} liveAsk={liveAsk} onLinked={() => setLinked((n) => n + 1)} />
+            <SiteRemote
+              site={site}
+              live={live}
+              liveAsk={liveAsk}
+              onLinked={() => setLinked((n) => n + 1)}
+            />
           </Keep>
         )}
       </section>
@@ -266,7 +330,9 @@ function ProjectType({ site, onChanged }: { site: Site; onChanged: Changed }) {
 
   const note =
     kind !== from && inWordPress(kind)
-      ? t("The folder is not changed. Its tab gets the tools to set the version and build the .zip.")
+      ? t(
+          "The folder is not changed. Its tab gets the tools to set the version and build the .zip.",
+        )
       : null;
   return (
     <div className="stack project-type">
@@ -287,8 +353,12 @@ function ProjectType({ site, onChanged }: { site: Site; onChanged: Changed }) {
           </select>
           <span className="muted small">
             {site.parked
-              ? t("Found in a parked folder. Changing anything here saves it, as if it was made in Stackyard.")
-              : t("An app needs no address; a site has its own. Both are in Projects.")}
+              ? t(
+                  "Found in a parked folder. Changing anything here saves it, as if it was made in Stackyard.",
+                )
+              : t(
+                  "An app needs no address; a site has its own. Both are in Projects.",
+                )}
           </span>
         </div>
         <div className="field">
@@ -307,7 +377,12 @@ function ProjectType({ site, onChanged }: { site: Site; onChanged: Changed }) {
                 </option>
               ))}
             </select>
-            <button type="button" className="btn" disabled={changing || kind === from} onClick={change}>
+            <button
+              type="button"
+              className="btn"
+              disabled={changing || kind === from}
+              onClick={change}
+            >
               {changing ? t("Changing…") : t("Change")}
             </button>
           </div>
@@ -317,7 +392,11 @@ function ProjectType({ site, onChanged }: { site: Site; onChanged: Changed }) {
           <span className="label">{t("Project folder")}</span>
           <span className="mono small">{site.project.folder}</span>
           {site.parked ? (
-            <span className="muted small">{t("It is in a parked folder, so it stays where it is; move the folder in File Explorer to move it.")}</span>
+            <span className="muted small">
+              {t(
+                "It is in a parked folder, so it stays where it is; move the folder in File Explorer to move it.",
+              )}
+            </span>
           ) : (
             <SiteFolder site={site} onChanged={onChanged} />
           )}
@@ -336,7 +415,9 @@ function SiteFolder({ site, onChanged }: { site: Site; onChanged: Changed }) {
   const t = useT();
   const [busy, setBusy] = useState<"change" | "move" | null>(null);
   useBusy(busy !== null);
-  const [moved, setMoved] = useState<{ done: number; total: number } | null>(null);
+  const [moved, setMoved] = useState<{ done: number; total: number } | null>(
+    null,
+  );
   const [note, setNote] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const parent = site.path.replace(/[\\/][^\\/]*[\\/]?$/, "");
@@ -344,7 +425,10 @@ function SiteFolder({ site, onChanged }: { site: Site; onChanged: Changed }) {
   useEffect(() => {
     let stop: (() => void) | undefined;
     api
-      .onSiteMoveProgress((p) => p.site === site.domain && setMoved({ done: p.done, total: p.total }))
+      .onSiteMoveProgress(
+        (p) =>
+          p.site === site.domain && setMoved({ done: p.done, total: p.total }),
+      )
       .then((s) => (stop = s));
     return () => stop?.();
   }, [site.domain]);
@@ -366,7 +450,10 @@ function SiteFolder({ site, onChanged }: { site: Site; onChanged: Changed }) {
   }
 
   async function move() {
-    const into = await api.pickFolder(t("Move the site into this folder"), parent);
+    const into = await api.pickFolder(
+      t("Move the site into this folder"),
+      parent,
+    );
     if (!into) return;
     setBusy("move");
     setMoved(null);
@@ -375,10 +462,13 @@ function SiteFolder({ site, onChanged }: { site: Site; onChanged: Changed }) {
       setError(null);
       setNote(
         result.left_behind
-          ? t("Moved to {path}. Some files in {old} were in use and stayed; you can delete that folder later.", {
-              path: result.path,
-              old: result.left_behind,
-            })
+          ? t(
+              "Moved to {path}. Some files in {old} were in use and stayed; you can delete that folder later.",
+              {
+                path: result.path,
+                old: result.left_behind,
+              },
+            )
           : t("Moved to {path}.", { path: result.path }),
       );
       onChanged(site.domain);
@@ -390,14 +480,27 @@ function SiteFolder({ site, onChanged }: { site: Site; onChanged: Changed }) {
     }
   }
 
-  const percent = moved && moved.total > 0 ? Math.round((moved.done / moved.total) * 100) : null;
+  const percent =
+    moved && moved.total > 0
+      ? Math.round((moved.done / moved.total) * 100)
+      : null;
   return (
     <div className="stack site-folder">
       <div className="row">
-        <button type="button" className="btn small" disabled={busy !== null} onClick={move}>
+        <button
+          type="button"
+          className="btn small"
+          disabled={busy !== null}
+          onClick={move}
+        >
           {busy === "move" ? t("Moving…") : t("Move to another folder…")}
         </button>
-        <button type="button" className="btn ghost small" disabled={busy !== null} onClick={change}>
+        <button
+          type="button"
+          className="btn ghost small"
+          disabled={busy !== null}
+          onClick={change}
+        >
           {t("Change folder…")}
         </button>
       </div>
@@ -405,15 +508,23 @@ function SiteFolder({ site, onChanged }: { site: Site; onChanged: Changed }) {
         <Progress
           label={t("Moving {site}", { site: site.domain })}
           state={{
-            text: moved ? `${size(moved.done)} / ${size(moved.total)}` : t("Moving…"),
+            text: moved
+              ? `${size(moved.done)} / ${size(moved.total)}`
+              : t("Moving…"),
             percent,
           }}
         />
       )}
       <span className="muted small">
-        {t("Move copies the files to the new place (another drive works too), then removes the old folder. Change folder points the site at a folder you already copied. Settings, database and connections stay.")}
+        {t(
+          "Move copies the files to the new place (another drive works too), then removes the old folder. Change folder points the site at a folder you already copied. Settings, database and connections stay.",
+        )}
       </span>
-      {note && <span className="small" role="status">{note}</span>}
+      {note && (
+        <span className="small" role="status">
+          {note}
+        </span>
+      )}
       {error && (
         <span className="error small" role="alert">
           {error}
@@ -456,7 +567,9 @@ function SettingsTab({ site, onChanged }: { site: Site; onChanged: Changed }) {
         setSubdomains((i.settings.subdomains ?? []).join(", "));
         setHtaccess(i.settings.htaccess ?? false);
         setDbName(i.settings.database?.name ?? "");
-        setDbServer(i.settings.database?.server ?? i.detected_database?.server ?? "mysql");
+        setDbServer(
+          i.settings.database?.server ?? i.detected_database?.server ?? "mysql",
+        );
         setNoAddress(i.settings.no_address ?? false);
       })
       .catch((e) => setError(errorText(e)));
@@ -468,7 +581,9 @@ function SettingsTab({ site, onChanged }: { site: Site; onChanged: Changed }) {
     // An app's ending cleared means no address; a site always has one.
     const cleared = tld.trim() === "" || tld.trim() === ".";
     if (cleared && site.project.category === "site") {
-      setError("A site needs a domain ending, like .stack. To have no address, make it an app (Type above).");
+      setError(
+        "A site needs a domain ending, like .stack. To have no address, make it an app (Type above).",
+      );
       return;
     }
     const none = site.project.category === "app" && (noAddress || cleared);
@@ -485,9 +600,16 @@ function SettingsTab({ site, onChanged }: { site: Site; onChanged: Changed }) {
           .split(/[\s,]+/)
           .map((x) => x.trim())
           .filter(Boolean),
-        database: dbName.trim() ? { server: dbServer, name: dbName.trim() } : null,
+        database: dbName.trim()
+          ? { server: dbServer, name: dbName.trim() }
+          : null,
       };
-      const result = await api.saveSiteSettings(site.domain, cleared ? info!.tld : tld, https, settings);
+      const result = await api.saveSiteSettings(
+        site.domain,
+        cleared ? info!.tld : tld,
+        https,
+        settings,
+      );
       if (cleared) setTld(info!.tld);
       setNoAddress(none);
       setError(null);
@@ -500,14 +622,23 @@ function SettingsTab({ site, onChanged }: { site: Site; onChanged: Changed }) {
     }
   }
 
-  if (!info) return error ? <p className="error small">{error}</p> : <p className="muted small">Loading…</p>;
+  if (!info)
+    return error ? (
+      <p className="error small">{error}</p>
+    ) : (
+      <p className="muted small">Loading…</p>
+    );
   const name = site.domain.slice(0, site.domain.length - info.tld.length);
   const ownServer = info.port !== null;
   return (
     <>
       <ProjectType site={site} onChanged={onChanged} />
       <ChangeAddress site={site} onChanged={onChanged} />
-      <form className="stack form" onSubmit={save} aria-label={`Settings for ${site.domain}`}>
+      <form
+        className="stack form"
+        onSubmit={save}
+        aria-label={`Settings for ${site.domain}`}
+      >
         <div className="form-grid">
           <div className="field">
             <label htmlFor={`st-tld-${site.domain}`}>Domain ending</label>
@@ -524,11 +655,17 @@ function SettingsTab({ site, onChanged }: { site: Site; onChanged: Changed }) {
             </div>
             {site.project.category === "app" ? (
               <label className="check small">
-                <input type="checkbox" checked={!noAddress} onChange={(e) => setNoAddress(!e.target.checked)} />
+                <input
+                  type="checkbox"
+                  checked={!noAddress}
+                  onChange={(e) => setNoAddress(!e.target.checked)}
+                />
                 Give this app a local address
               </label>
             ) : (
-              <span className="muted small">Just for this site, e.g. .test. Other sites keep theirs.</span>
+              <span className="muted small">
+                Just for this site, e.g. .test. Other sites keep theirs.
+              </span>
             )}
             {noAddress && (
               <span className="muted small">
@@ -561,7 +698,9 @@ function SettingsTab({ site, onChanged }: { site: Site; onChanged: Changed }) {
               <select
                 aria-label="Database server"
                 value={dbServer}
-                onChange={(e) => setDbServer(e.target.value as "mysql" | "postgres")}
+                onChange={(e) =>
+                  setDbServer(e.target.value as "mysql" | "postgres")
+                }
               >
                 <option value="mysql">MySQL or MariaDB</option>
                 <option value="postgres">PostgreSQL</option>
@@ -577,7 +716,9 @@ function SettingsTab({ site, onChanged }: { site: Site; onChanged: Changed }) {
             </div>
             <span className="muted small">
               Goes into the site's backups and exports.
-              {info.detected_database && !dbName && ` Found ${info.detected_database.name} in the project.`}
+              {info.detected_database &&
+                !dbName &&
+                ` Found ${info.detected_database.name} in the project.`}
             </span>
           </div>
           <div className="field">
@@ -586,16 +727,26 @@ function SettingsTab({ site, onChanged }: { site: Site; onChanged: Changed }) {
               id={`st-cmd-${site.domain}`}
               className="mono"
               value={command}
-              placeholder={info.php ? "e.g. npm run dev, for Vite" : "e.g. npm run start"}
+              placeholder={
+                info.php ? "e.g. npm run dev, for Vite" : "e.g. npm run start"
+              }
               onChange={(e) => setCommand(e.target.value)}
               spellCheck={false}
             />
             <span className="muted small">
-              Runs in the project folder while the web server runs; its output is in Logs as dev-{site.name}.
-              {info.port !== null && ` It replaces the usual server and gets port ${info.port} in PORT.`}
+              Runs in the project folder while the web server runs; its output
+              is in Logs as dev-{site.name}.
+              {info.port !== null &&
+                ` It replaces the usual server and gets port ${info.port} in PORT.`}
             </span>
           </div>
-          {(info.php || site.runtime === "Static") && <HtaccessRules domain={site.domain} on={htaccess} onChange={setHtaccess} />}
+          {(info.php || site.runtime === "Static") && (
+            <HtaccessRules
+              domain={site.domain}
+              on={htaccess}
+              onChange={setHtaccess}
+            />
+          )}
           {!noAddress && (
             <div className="field">
               <label htmlFor={`st-subs-${site.domain}`}>Other names</label>
@@ -608,15 +759,18 @@ function SettingsTab({ site, onChanged }: { site: Site; onChanged: Changed }) {
                 spellCheck={false}
               />
               <span className="muted small">
-                Names under the address that reach this site too, like api.{site.domain}, for apps that route by name and
-                WordPress multisite.
+                Names under the address that reach this site too, like api.
+                {site.domain}, for apps that route by name and WordPress
+                multisite.
               </span>
             </div>
           )}
         </div>
         <div className="form-grid">
           <div className="field">
-            <label htmlFor={`st-env-${site.domain}`}>Environment variables</label>
+            <label htmlFor={`st-env-${site.domain}`}>
+              Environment variables
+            </label>
             <textarea
               id={`st-env-${site.domain}`}
               className="mono"
@@ -626,7 +780,9 @@ function SettingsTab({ site, onChanged }: { site: Site; onChanged: Changed }) {
               onChange={(e) => setEnv(e.target.value)}
               spellCheck={false}
             />
-            <span className="muted small">One NAME=value per line. PHP sees them in getenv() and $_SERVER.</span>
+            <span className="muted small">
+              One NAME=value per line. PHP sees them in getenv() and $_SERVER.
+            </span>
           </div>
           {info.php && (
             <div className="field">
@@ -640,7 +796,10 @@ function SettingsTab({ site, onChanged }: { site: Site; onChanged: Changed }) {
                 onChange={(e) => setPhp(e.target.value)}
                 spellCheck={false}
               />
-              <span className="muted small">php.ini lines for this site only; it gets a PHP process of its own. Other sites keep the version's php.ini.</span>
+              <span className="muted small">
+                php.ini lines for this site only; it gets a PHP process of its
+                own. Other sites keep the version's php.ini.
+              </span>
             </div>
           )}
         </div>
@@ -651,7 +810,11 @@ function SettingsTab({ site, onChanged }: { site: Site; onChanged: Changed }) {
         )}
         <div className="row between centered">
           <label className="check">
-            <input type="checkbox" checked={https} onChange={(e) => setHttps(e.target.checked)} />
+            <input
+              type="checkbox"
+              checked={https}
+              onChange={(e) => setHttps(e.target.checked)}
+            />
             Secure with local HTTPS (SSL) certificate
           </label>
           <div className="row centered">
@@ -699,7 +862,10 @@ function BackupsTab({ site, onChanged }: { site: Site; onChanged: Changed }) {
   useBusy(busy !== null);
   const [progress, setProgress] = usePackProgress(site.domain);
   /** What finished, and the file it made when it is in the backups folder. */
-  const [done, setDone] = useState<{ text: string; saved: string | null } | null>(null);
+  const [done, setDone] = useState<{
+    text: string;
+    saved: string | null;
+  } | null>(null);
   const [warning, setWarning] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<string | null>(null);
@@ -726,7 +892,10 @@ function BackupsTab({ site, onChanged }: { site: Site; onChanged: Changed }) {
     try {
       const packed = await action();
       if (packed) {
-        setDone({ text: message(packed), saved: inBackups ? packed.path : null });
+        setDone({
+          text: message(packed),
+          saved: inBackups ? packed.path : null,
+        });
         setWarning(packed.warning);
       }
     } catch (e) {
@@ -744,7 +913,8 @@ function BackupsTab({ site, onChanged }: { site: Site; onChanged: Changed }) {
   return (
     <div className="stack">
       <p className="muted small">
-        A backup is one zip with the site's files (without node_modules), its database and its settings.
+        A backup is one zip with the site's files (without node_modules), its
+        database and its settings.
       </p>
       <div className="row wrap">
         {isOn("sitebackups") && (
@@ -752,7 +922,14 @@ function BackupsTab({ site, onChanged }: { site: Site; onChanged: Changed }) {
             type="button"
             className="btn primary"
             disabled={busy !== null}
-            onClick={() => run("Backing up…", () => api.backupSite(site.domain), (p) => `Backed up: ${what(p)}.`, true)}
+            onClick={() =>
+              run(
+                "Backing up…",
+                () => api.backupSite(site.domain),
+                (p) => `Backed up: ${what(p)}.`,
+                true,
+              )
+            }
           >
             {busy === "Backing up…" ? busy : "Back up now"}
           </button>
@@ -766,21 +943,34 @@ function BackupsTab({ site, onChanged }: { site: Site; onChanged: Changed }) {
               run(
                 "Exporting…",
                 async () => {
-                  const dest = await api.pickSaveFile(`Export ${site.domain}`, `${site.domain}.zip`);
+                  const dest = await api.pickSaveFile(
+                    `Export ${site.domain}`,
+                    `${site.domain}.zip`,
+                  );
                   return dest ? api.exportSite(site.domain, dest) : null;
                 },
-                (p) => `Exported to ${p.path} (${what(p)}). Open it on another computer with Import site on the Sites screen.`,
+                (p) =>
+                  `Exported to ${p.path} (${what(p)}). Open it on another computer with Import site on the Sites screen.`,
               )
             }
           >
             {busy === "Exporting…" ? busy : "Export to a file…"}
           </button>
         )}
-        <button type="button" className="btn ghost" onClick={() => api.openSiteBackups(site.domain)}>
+        <button
+          type="button"
+          className="btn ghost"
+          onClick={() => api.openSiteBackups(site.domain)}
+        >
           Show backups folder
         </button>
       </div>
-      {busy && <Progress label={busy} state={packState(t, progress, busy === RESTORING)} />}
+      {busy && (
+        <Progress
+          label={busy}
+          state={packState(t, progress, busy === RESTORING)}
+        />
+      )}
       {done && (
         <div className="notice small stack tight" role="status">
           <span>{done.text}</span>
@@ -789,7 +979,11 @@ function BackupsTab({ site, onChanged }: { site: Site; onChanged: Changed }) {
               <span>
                 {t("Saved to")} <span className="mono">{done.saved}</span>
               </span>
-              <button type="button" className="btn small ghost" onClick={() => api.openSiteBackups(site.domain)}>
+              <button
+                type="button"
+                className="btn small ghost"
+                onClick={() => api.openSiteBackups(site.domain)}
+              >
                 {t("Show in folder")}
               </button>
             </span>
@@ -809,13 +1003,16 @@ function BackupsTab({ site, onChanged }: { site: Site; onChanged: Changed }) {
           <div key={b.file} className="list-row">
             <span className="small">
               {when(b.created)} <span className="muted">· {size(b.size)}</span>
-              {b.database && <span className="muted"> · database {b.database}</span>}
+              {b.database && (
+                <span className="muted"> · database {b.database}</span>
+              )}
             </span>
             <span className="row">
               {confirm === b.file ? (
                 <>
                   <span className="warn small">
-                    Replace the site's files and database with this backup? Stackyard backs up how it is now first.
+                    Replace the site's files and database with this backup?
+                    Stackyard backs up how it is now first.
                   </span>
                   <button
                     type="button"
@@ -826,14 +1023,19 @@ function BackupsTab({ site, onChanged }: { site: Site; onChanged: Changed }) {
                       run(
                         RESTORING,
                         () => api.restoreSite(site.domain, b.file),
-                        () => `Restored from the backup of ${when(b.created)}. How it was before is the newest backup.`,
+                        () =>
+                          `Restored from the backup of ${when(b.created)}. How it was before is the newest backup.`,
                         true,
                       ).then(() => onChanged());
                     }}
                   >
                     Restore
                   </button>
-                  <button type="button" className="btn small ghost" onClick={() => setConfirm(null)}>
+                  <button
+                    type="button"
+                    className="btn small ghost"
+                    onClick={() => setConfirm(null)}
+                  >
                     Cancel
                   </button>
                 </>
@@ -900,6 +1102,7 @@ function timeLeft(expires: number, now: number) {
 
 function ShareTab({ site }: { site: Site }) {
   const t = useT();
+  const proShare = useProActive("share");
   const shown = useShown();
   const [status, setStatus] = useState<ShareStatus | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -943,11 +1146,19 @@ function ShareTab({ site }: { site: Site }) {
     e.preventDefault();
     const download = provider === "cloudflare" && !status?.cloudflared;
     const who = provider === "ssh" ? "localhost.run" : "Cloudflare";
-    setBusy(download ? "Downloading cloudflared, then asking Cloudflare for an address…" : `Asking ${who} for an address…`);
+    setBusy(
+      download
+        ? "Downloading cloudflared, then asking Cloudflare for an address…"
+        : `Asking ${who} for an address…`,
+    );
     setProgress(download ? null : { site: site.domain, step: "connecting" });
     setError(null);
     try {
-      await api.shareStart(site.domain, { password: guarded ? password.trim() : "", minutes, provider });
+      await api.shareStart(site.domain, {
+        password: guarded ? password.trim() : "",
+        minutes,
+        provider,
+      });
       setStatus(await api.shareStatus());
     } catch (e) {
       setError(errorText(e));
@@ -979,8 +1190,9 @@ function ShareTab({ site }: { site: Site }) {
   return (
     <div className="stack">
       <p className="muted small">
-        Gives this site a temporary public address, so someone elsewhere can see it. Good for showing work, not for
-        hosting. Visitors through the link never get the site's <span className="mono">.env</span> or{" "}
+        Gives this site a temporary public address, so someone elsewhere can see
+        it. Good for showing work, not for hosting. Visitors through the link
+        never get the site's <span className="mono">.env</span> or{" "}
         <span className="mono">.git</span> files.
       </p>
       {link?.url ? (
@@ -988,10 +1200,18 @@ function ShareTab({ site }: { site: Site }) {
           <div className="list-row">
             <span className="mono small">{link.url}</span>
             <span className="row">
-              <button type="button" className="btn small" onClick={() => copy("url", link.url!)}>
+              <button
+                type="button"
+                className="btn small"
+                onClick={() => copy("url", link.url!)}
+              >
                 {copied === "url" ? "Copied" : "Copy"}
               </button>
-              <button type="button" className="btn small" onClick={() => api.openShareLink(site.domain)}>
+              <button
+                type="button"
+                className="btn small"
+                onClick={() => api.openShareLink(site.domain)}
+              >
                 Open
               </button>
               <button type="button" className="btn small ghost" onClick={stop}>
@@ -1002,16 +1222,26 @@ function ShareTab({ site }: { site: Site }) {
           {link.password ? (
             <div className="list-row">
               <span className="small">
-                User <span className="mono">guest</span>, password <span className="mono">{link.password}</span>
+                User <span className="mono">guest</span>, password{" "}
+                <span className="mono">{link.password}</span>
               </span>
-              <button type="button" className="btn small" onClick={() => copy("password", link.password)}>
+              <button
+                type="button"
+                className="btn small"
+                onClick={() => copy("password", link.password)}
+              >
                 {copied === "password" ? "Copied" : "Copy password"}
               </button>
             </div>
           ) : (
-            <p className="warn small">No password: anyone with the address can open the site.</p>
+            <p className="warn small">
+              No password: anyone with the address can open the site.
+            </p>
           )}
-          <p className={endingSoon ? "warn small" : "muted small"} role={endingSoon ? "status" : undefined}>
+          <p
+            className={endingSoon ? "warn small" : "muted small"}
+            role={endingSoon ? "status" : undefined}
+          >
             {ends
               ? endingSoon
                 ? `Ending soon: the link stops in ${timeLeft(ends, now)}.`
@@ -1022,7 +1252,11 @@ function ShareTab({ site }: { site: Site }) {
       ) : (
         <form className="stack" onSubmit={start}>
           <label className="row small">
-            <input type="checkbox" checked={guarded} onChange={(e) => setGuarded(e.target.checked)} />
+            <input
+              type="checkbox"
+              checked={guarded}
+              onChange={(e) => setGuarded(e.target.checked)}
+            />
             Ask visitors for a password
           </label>
           {guarded && (
@@ -1037,7 +1271,11 @@ function ShareTab({ site }: { site: Site }) {
                 maxLength={72}
                 onChange={(e) => setPassword(e.target.value)}
               />
-              <button type="button" className="btn small ghost" onClick={() => setPassword(sharePassword())}>
+              <button
+                type="button"
+                className="btn small ghost"
+                onClick={() => setPassword(sharePassword())}
+              >
                 New one
               </button>
             </div>
@@ -1046,7 +1284,11 @@ function ShareTab({ site }: { site: Site }) {
             <label className="small" htmlFor={`share-ends-${site.domain}`}>
               Stops after
             </label>
-            <select id={`share-ends-${site.domain}`} value={minutes} onChange={(e) => setMinutes(Number(e.target.value))}>
+            <select
+              id={`share-ends-${site.domain}`}
+              value={minutes}
+              onChange={(e) => setMinutes(Number(e.target.value))}
+            >
               {SHARE_ENDS.map((o) => (
                 <option key={o.minutes} value={o.minutes}>
                   {o.label}
@@ -1061,8 +1303,12 @@ function ShareTab({ site }: { site: Site }) {
               value={provider}
               onChange={(e) => setProvider(e.target.value as ShareProvider)}
             >
-              <option value="cloudflare">Cloudflare (downloads cloudflared)</option>
-              <option value="ssh">localhost.run over SSH (nothing to download)</option>
+              <option value="cloudflare">
+                Cloudflare (downloads cloudflared)
+              </option>
+              <option value="ssh">
+                localhost.run over SSH (nothing to download)
+              </option>
             </select>
           </div>
           <p className="muted small">
@@ -1074,12 +1320,18 @@ function ShareTab({ site }: { site: Site }) {
             <button
               type="submit"
               className="btn primary"
-              disabled={busy !== null || status?.web_running === false || (guarded && !password.trim())}
+              disabled={
+                busy !== null ||
+                status?.web_running === false ||
+                (guarded && !password.trim())
+              }
             >
               {busy ? "Making the link…" : "Make a public link"}
             </button>
             {status?.web_running === false && (
-              <span className="muted small">Start the web server first (Services › Caddy).</span>
+              <span className="muted small">
+                Start the web server first (Services › Caddy).
+              </span>
             )}
           </div>
         </form>
@@ -1092,10 +1344,19 @@ function ShareTab({ site }: { site: Site }) {
       )}
       {link?.url && (
         <p className="muted small">
-          Apps that write their own address into pages (WordPress's Site Address, Laravel's APP_URL) may still link to{" "}
-          <span className="mono">{site.domain}</span>; those links only work on this computer.
+          Apps that write their own address into pages (WordPress's Site
+          Address, Laravel's APP_URL) may still link to{" "}
+          <span className="mono">{site.domain}</span>; those links only work on
+          this computer.
         </p>
       )}
+      {link?.url &&
+        PRO_INCLUDED &&
+        (proShare ? (
+          <ShareVisits domain={site.domain} />
+        ) : (
+          <ProLocked title={t("Visits through the link")} />
+        ))}
       {error && (
         <p className="error small" role="alert">
           {error}

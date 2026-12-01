@@ -47,6 +47,7 @@ pub mod services;
 pub mod settings;
 pub mod setup;
 pub mod share;
+pub mod sharelog;
 pub mod shell;
 pub mod sitecache;
 pub mod sitecopy;

@@ -172,6 +172,23 @@ jobs:
             page "https://php-app.stack$(suffix)/" | grep "PHP 8.4"
           fi
           stop
+
+          echo "== A public link's visits are logged, its secrets hidden"
+          printf '[%s]\nexpires = 0\n' '"hello.stack"' > "$home/share-links.toml"
+          echo "SECRET=1" > "$RUNNER_TEMP/code/hello/.env"
+          start
+          page "https://hello.stack$(suffix)/" | grep "Hello from Stackyard"
+          curl -fsS -H "Cf-Connecting-Ip: 203.0.113.9" "https://hello.stack$(suffix)/?via=link" | grep "Hello from Stackyard"
+          code=$(curl -s -o /dev/null -w '%{http_code}' -H "Cf-Connecting-Ip: 203.0.113.9" "https://hello.stack$(suffix)/.env")
+          [ "$code" = 404 ] || { echo "the link served .env ($code)"; exit 1; }
+          sleep 2
+          shared="$home/logs/share/hello.stack.log"
+          cat "$shared"
+          grep -q '"uri":"/?via=link"' "$shared"
+          # Visits from this computer are not in it.
+          [ "$(grep -c '"uri":"/"' "$shared" || true)" = 0 ]
+          stop
+          rm "$home/share-links.toml" "$RUNNER_TEMP/code/hello/.env"
       - name: Background service shared by every stackyard command
         shell: bash
         # A background service that kept the caller's pipes open would hang here.
