@@ -1,11 +1,14 @@
 /* Colors are CSS variables written by src/lib/theme.ts from the chosen theme
    and accent (Settings › Appearance); see TOKENS there for what each one colors. */
 :root {
-  /* The computer's own interface font, like the rest of the desktop. */
-  --body: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, "SF Pro Text", Ubuntu, Cantarell, "Noto Sans", sans-serif;
-  /* Screen titles and the Stackyard name: Outfit, bundled with the app (SIL OFL). */
+  /* The fonts are bundled with the app (SIL OFL), so every computer shows the same:
+     Outfit for screen titles and the Stackyard name, Onest for everything else
+     (a geometric sans like Outfit, with Cyrillic for Macedonian), and Geist Mono
+     for code, paths, ports and the terminal. Outfit has no Cyrillic, so those
+     titles fall back to Onest. */
+  --body: "Onest Variable", "Onest", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
   --display: "Outfit", var(--body);
-  --mono: "JetBrains Mono", ui-monospace, monospace;
+  --mono: "Geist Mono", ui-monospace, Consolas, monospace;
 }
 
 /* High contrast: thicker focus outlines and an underline on links, so neither

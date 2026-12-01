@@ -1,6 +1,8 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
-import "@fontsource/jetbrains-mono/400.css";
+import "@fontsource-variable/onest";
+import "@fontsource/geist-mono/400.css";
+import "@fontsource/geist-mono/700.css";
 import "@fontsource/outfit/600.css";
 import "@fontsource/outfit/700.css";
 import "./styles.css";

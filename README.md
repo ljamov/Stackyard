@@ -482,6 +482,6 @@ Copyright (c) 2026 Kristijan Ljamov. Stackyard is free software, licensed under 
 you share a changed version, or let people use one over a network, you must make its source code
 available under the same licence.
 
-It bundles the JetBrains Mono font under the SIL Open Font License 1.1, and the
+It bundles the Outfit, Onest and Geist Mono fonts under the SIL Open Font License 1.1, and the
 [Codicons](https://github.com/microsoft/vscode-codicons) icon font by Microsoft under
 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) (used when you pick the Codicons icon set). Runtimes and services that Stackyard downloads keep their own licenses.

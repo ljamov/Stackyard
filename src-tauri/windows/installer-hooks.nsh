@@ -50,4 +50,7 @@ Var SyMovedFrom
   ; The folder is now saved under the current key.
   DeleteRegKey SHCTX "${SY_OLD_KEY}"
   DeleteRegKey /ifempty SHCTX "Software\stackyard"
+  ; Windows keeps the old picture of a shortcut in its icon cache after an
+  ; update changes the app's icon; this tells Explorer to draw icons again.
+  System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
 !macroend
