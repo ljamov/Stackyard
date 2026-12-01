@@ -133,6 +133,10 @@ pub struct Guard {
     /// The local port an SSH link's visits come in on.
     #[serde(default)]
     pub port: Option<u16>,
+    /// Where the web server writes the link's visits (see
+    /// [`crate::sharelog`]); filled in when the guards are read.
+    #[serde(skip)]
+    pub log: Option<PathBuf>,
 }
 
 pub type Guards = BTreeMap<String, Guard>;
@@ -146,10 +150,18 @@ fn guards_file(home: &Path) -> PathBuf {
 
 /// The guards of the links that are up, by site domain.
 pub fn guards(home: &Path) -> Guards {
-    std::fs::read_to_string(guards_file(home))
+    let mut guards: Guards = std::fs::read_to_string(guards_file(home))
         .ok()
         .and_then(|t| toml::from_str(&t).ok())
-        .unwrap_or_default()
+        .unwrap_or_default();
+    for (domain, guard) in guards.iter_mut() {
+        let log = crate::sharelog::log_file(home, domain);
+        if let Some(dir) = log.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        guard.log = Some(log);
+    }
+    guards
 }
 
 fn save_guards(home: &Path, guards: &Guards) -> Result<()> {
@@ -216,6 +228,9 @@ pub fn guard_lines(guard: &Guard) -> String {
             "\t@stackyard_public header Cf-Connecting-Ip *\n\tbasic_auth @stackyard_public {{\n\t\t{USER} {}\n\t}}\n",
             guard.hash
         ));
+    }
+    if let Some(log) = &guard.log {
+        out.push_str(&crate::sharelog::caddy_lines(log));
     }
     out
 }
@@ -592,7 +607,15 @@ mod tests {
             ..Guard::default()
         };
         set_guard(&home, "blog.stack", guard.clone()).unwrap();
-        assert_eq!(guards(&home).get("blog.stack"), Some(&guard));
+        let read = guards(&home).get("blog.stack").cloned().unwrap();
+        assert_eq!(
+            Guard {
+                log: None,
+                ..read.clone()
+            },
+            guard
+        );
+        assert!(read.log.unwrap().ends_with("blog.stack.log"));
         assert!(clear_guard(&home, "blog.stack"));
         assert!(!clear_guard(&home, "blog.stack"));
         assert!(!guards_file(&home).exists());

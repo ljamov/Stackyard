@@ -324,7 +324,13 @@ fn hop_header(name: &str) -> bool {
 }
 
 /// Sends a request on to `base` + `path` and returns the answer.
-fn send(base: &str, method: &str, path: &str, headers: &[(String, String)], body: &[u8]) -> Reply {
+pub(crate) fn send(
+    base: &str,
+    method: &str,
+    path: &str,
+    headers: &[(String, String)],
+    body: &[u8],
+) -> Reply {
     let url = format!("{}{}", base.trim_end_matches('/'), path);
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .http_status_as_error(false)
