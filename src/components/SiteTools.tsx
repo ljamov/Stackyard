@@ -37,6 +37,9 @@ import { HtaccessRules } from "./HtaccessRules";
 import type { LiveAsk } from "./wordpress/Live";
 import { wp, type WpEnvironment } from "../lib/wordpress";
 import { Keep, useBusy, useRememberedTab, useShown } from "../lib/tabLife";
+import { PRO_INCLUDED } from "../pro";
+import { useProActive } from "../lib/licence";
+import { ProLocked } from "./ProSlot";
 
 function size(bytes: number) {
   if (bytes < 1024 ** 2) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
@@ -82,6 +85,7 @@ type Section = { id: string; label: string; icon: IconName | "wordpress" };
  */
 export function SiteTools({ site, onChanged }: { site: Site; onChanged: Changed }) {
   const t = useT();
+  const proCopies = useProActive("copies");
   const { isOn } = useModules();
   const wordpress = site.framework === "WordPress" || site.framework === "WooCommerce";
   // A copy of a live WordPress site pushes and pulls in Servers & Git.
@@ -108,7 +112,7 @@ export function SiteTools({ site, onChanged }: { site: Site; onChanged: Changed 
     isOn("sitesettings") && { id: "Settings", label: t("Settings"), icon: "manage" },
     isOn("workers") && { id: "Workers", label: t("Workers"), icon: "restart" },
     isOn("redis") && site.runtime.startsWith("PHP") && { id: "Cache", label: t("Cache"), icon: "databases" },
-    isOn("sitebackups") && { id: "Copies", label: t("Copies"), icon: "projects" },
+    isOn("sitebackups") && PRO_INCLUDED && { id: "Copies", label: t("Copies"), icon: "projects" },
     (isOn("sitebackups") || isOn("sitetransfer")) && { id: "Backups", label: t("Backups"), icon: "archive" },
     isOn("share") && { id: "Public link", label: t("Public link"), icon: "link" },
     (isOn("remote") || isOn("git") || live) && { id: "Servers & Git", label: t("Servers & Git"), icon: "git" },
@@ -199,7 +203,7 @@ export function SiteTools({ site, onChanged }: { site: Site; onChanged: Changed 
         )}
         {has("Copies") && (
           <Keep shown={shown === "Copies"}>
-            <WorkCopies site={site} onChanged={onChanged} />
+            {proCopies ? <WorkCopies site={site} onChanged={onChanged} /> : <ProLocked title={t("Copies")} />}
           </Keep>
         )}
         {has("Backups") && (

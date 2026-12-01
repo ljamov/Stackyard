@@ -315,7 +315,7 @@ fn full_path(folder: &Path) -> PathBuf {
     std::path::absolute(&folder).unwrap_or(folder)
 }
 
-pub(crate) fn read_toml<T: for<'de> Deserialize<'de>>(path: &Path) -> Result<Option<T>> {
+pub fn read_toml<T: for<'de> Deserialize<'de>>(path: &Path) -> Result<Option<T>> {
     let text = match std::fs::read_to_string(path) {
         Ok(text) => text,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
@@ -334,7 +334,7 @@ pub(crate) fn read_toml<T: for<'de> Deserialize<'de>>(path: &Path) -> Result<Opt
         })
 }
 
-pub(crate) fn write_toml<T: Serialize>(path: &Path, value: &T) -> Result<()> {
+pub fn write_toml<T: Serialize>(path: &Path, value: &T) -> Result<()> {
     let text = toml::to_string_pretty(value)?;
     let io = |source| Error::Io {
         path: path.to_owned(),

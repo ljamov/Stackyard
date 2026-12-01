@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 
-use super::{config, live, read_text, write_text, Load, WpSite};
+use super::{config, read_text, write_text, Load, WpSite};
 use crate::databases::{self, Client};
 use crate::services::ServiceManager;
 use crate::sites::Site;
@@ -449,7 +449,7 @@ fn run(home: &Path, site: &Site, apply: bool) -> Result<Report> {
         report.config_backup = Some(saved.display().to_string());
         let mut text = read_text(&wp.config_file)?;
         if !login_ok {
-            text = live::local_config(&text, &database, port, &site.url()).0;
+            text = config::local_config(&text, &database, port, &site.url()).0;
         } else if !name_ok {
             text = config::set_define(&text, "DB_NAME", &config::quote(&database));
         }

@@ -23,7 +23,6 @@ use base64::Engine;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
-use super::live::{OnProgress, Progress, Stage};
 use crate::{Error, Result};
 
 /// How a code starts.
@@ -323,7 +322,7 @@ impl Link {
     /// empty for WordPress's folder itself): its folders and files with
     /// their sizes (plugin 0.4.0 and later).
     pub fn tree(&self, path: &str) -> Result<Folder> {
-        self.request(&super::live::agent(), "tree", &[("path", path)])
+        self.request(&agent(), "tree", &[("path", path)])
             .map_err(|e| match e {
                 Error::WordPress(m) if m.contains("Unknown request") => fail(format!(
                     "the Stackyard Connect plugin on the live site is too old to list its folders; update it to {TREE_VERSION} or newer"
@@ -401,25 +400,25 @@ impl Link {
         struct Root {
             root: String,
         }
-        let root: Root = self.call(&super::live::agent(), "root")?;
+        let root: Root = self.call(&agent(), "root")?;
         Ok(root.root)
     }
 
     /// What the plugin says about the site.
     pub fn info(&self) -> Result<Info> {
-        self.call(&super::live::agent(), "info")
+        self.call(&agent(), "info")
     }
 
     /// The site's files by part and each theme and plugin, as the plugin
     /// counts them (0.3.0 and later).
     pub fn sizes(&self) -> Result<super::helper::Sizes> {
-        self.call(&super::live::agent(), "sizes")
+        self.call(&agent(), "sizes")
     }
 
     /// Removes the export from the live site. It holds everything, so it
     /// isn't left there once copied.
     pub fn delete_export(&self) -> Result<()> {
-        self.call::<serde_json::Value>(&super::live::agent(), "delete")
+        self.call::<serde_json::Value>(&agent(), "delete")
             .map(|_| ())
     }
 
@@ -434,7 +433,7 @@ impl Link {
         progress: OnProgress,
     ) -> Result<(PathBuf, Info)> {
         std::fs::create_dir_all(dir).map_err(io(dir))?;
-        let agent = super::live::agent();
+        let agent = agent();
         say(progress, "Asking the live site for an export…".into(), 0, 0)?;
         let mine = dir.join("export.json");
         let kept: Option<Export> = std::fs::read(&mine)
@@ -728,6 +727,45 @@ fn list_files(dir: &Path) -> Vec<PathBuf> {
         .unwrap_or_default()
 }
 
+pub fn agent() -> ureq::Agent {
+    use ureq::tls::{RootCerts, TlsConfig};
+    ureq::Agent::config_builder()
+        .tls_config(
+            TlsConfig::builder()
+                .root_certs(RootCerts::PlatformVerifier)
+                .build(),
+        )
+        .timeout_connect(Some(Duration::from_secs(20)))
+        .timeout_recv_response(Some(Duration::from_secs(300)))
+        .timeout_recv_body(Some(Duration::from_secs(300)))
+        .http_status_as_error(false)
+        .user_agent(concat!("Stackyard/", env!("CARGO_PKG_VERSION")))
+        .build()
+        .new_agent()
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Stage {
+    Connecting,
+    Files,
+    Database,
+    Loading,
+    Finishing,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Progress {
+    pub stage: Stage,
+    pub message: String,
+    /// Bytes (or files) done and in all; `total` 0 when unknown.
+    pub done: u64,
+    pub total: u64,
+}
+
+/// Reports progress; returning `false` stops the clone.
+pub type OnProgress<'a> = &'a mut dyn FnMut(Progress) -> bool;
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -960,7 +998,7 @@ mod tests {
             return; // no PHP here
         };
         let link = site.link_with(true);
-        let agent = crate::wordpress::live::agent();
+        let agent = agent();
         let root = link.root().unwrap();
 
         // A piece of an upload waits in the plugin's protected folder, not

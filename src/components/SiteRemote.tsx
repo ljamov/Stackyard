@@ -34,6 +34,9 @@ import { ChangeTree, rememberUnticked, startTicked, type TreeItem } from "./Chan
 import { RemoteBrowser } from "./RemoteBrowser";
 import { FileDiff } from "./FileDiff";
 import { UndoButton, UploadHistory, historyChanged } from "./UploadUndo";
+import { PRO_INCLUDED } from "../pro";
+import { useProActive } from "../lib/licence";
+import { ProLocked } from "./ProSlot";
 
 type WpLive = NonNullable<WpEnvironment["live"]>;
 
@@ -75,7 +78,8 @@ export function SiteRemote({
   const { isOn } = useModules();
   const t = useT();
   const wordpress = site.framework === "WordPress" || site.framework === "WooCommerce";
-  const tabs = [(live || wordpress) && isOn("wordpress") && "Live site", isOn("remote") && "Servers", isOn("git") && "Git"].filter(Boolean) as string[];
+  const tabs = [(live || wordpress) && isOn("wordpress") && PRO_INCLUDED && "Live site", isOn("remote") && "Servers", isOn("git") && "Git"].filter(Boolean) as string[];
+  const proLive = useProActive("wordpress-live");
   const [tab, setTab] = useRememberedTab(`remote:${site.domain}`, liveAsk ? "Live site" : "");
   const [ignoreOpen, setIgnoreOpen] = useState(false);
   const editIgnore = () => setIgnoreOpen(true);
@@ -109,12 +113,17 @@ export function SiteRemote({
       {(shown === "Servers" || (shown === "Live site" && live)) && (
         <SiteIgnoreList site={site.domain} open={ignoreOpen} onOpen={setIgnoreOpen} />
       )}
-      {tabs.includes("Live site") && live && (
+      {tabs.includes("Live site") && !proLive && (
+        <Keep shown={shown === "Live site"}>
+          <ProLocked title={t("Live site")} />
+        </Keep>
+      )}
+      {tabs.includes("Live site") && proLive && live && (
         <Keep shown={shown === "Live site"}>
           <LiveSiteTab domain={site.domain} live={live} ask={liveAsk} onEditIgnore={editIgnore} />
         </Keep>
       )}
-      {tabs.includes("Live site") && !live && (
+      {tabs.includes("Live site") && proLive && !live && (
         <Keep shown={shown === "Live site"}>
           <InstallOnHost site={site} onInstalled={() => onLinked?.()} />
         </Keep>
