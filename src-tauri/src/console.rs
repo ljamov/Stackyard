@@ -7,6 +7,10 @@
 //! Each terminal keeps the end of what it printed, so a window opened later
 //! (the main window again, or a terminal popped out into its own window)
 //! shows the same screen and the lines above it.
+//!
+//! Terminals can be popped out into windows of their own, several to a
+//! window as tabs, the way a browser holds pages. Each terminal knows the
+//! window it is in; every move is sent to all windows as `console-placed`.
 
 use std::collections::HashMap;
 use std::io::{Read, Write};
@@ -39,6 +43,8 @@ pub struct ConsoleInfo {
     folder: Option<String>,
     label: Option<String>,
     shell: String,
+    /// The terminal window it shows in (`terminal-…`); none for the main window.
+    window: Option<String>,
 }
 
 /// What `console_open` gives back: the terminal's number, and the AI tools
@@ -274,9 +280,13 @@ pub fn console_open(
     folder: Option<String>,
     label: Option<String>,
     shell: Option<String>,
+    window: Option<String>,
     cols: u16,
     rows: u16,
 ) -> CmdResult<Opened> {
+    if let Some(w) = &window {
+        check_window_label(w)?;
+    }
     let settings = Settings::load().map_err(err)?;
     settings.require_module("terminal").map_err(err)?;
     let dir = folder
@@ -362,10 +372,23 @@ pub fn console_open(
                 folder,
                 label,
                 shell: shell_id,
+                window: window.clone(),
             },
             history: history.clone(),
         },
     );
+    // A shell started from a terminal window: the main window lists it too.
+    if window.is_some() {
+        if let Some(info) = consoles
+            .open
+            .lock()
+            .unwrap()
+            .get(&id)
+            .map(|s| s.info.clone())
+        {
+            let _ = app.emit("console-placed", info);
+        }
+    }
 
     std::thread::spawn(move || {
         let mut buf = [0u8; 8192];
@@ -523,31 +546,139 @@ fn is_web_link(url: &str) -> bool {
             .any(|c| c.is_control() || c.is_whitespace() || matches!(c, '"' | '<' | '>' | '`'))
 }
 
-/// Shows terminal `id` in a window of its own; when that window closes, the
-/// terminal goes back to the panel (`console-docked`).
+/// Window labels a terminal window may have: `terminal-` and a few letters
+/// or digits, chosen by the window that asks for it.
+fn check_window_label(label: &str) -> CmdResult<()> {
+    let rest = label.strip_prefix("terminal-").unwrap_or("");
+    if rest.is_empty() || rest.len() > 40 || !rest.chars().all(|c| c.is_ascii_alphanumeric()) {
+        return Err(format!("not a terminal window: {label}"));
+    }
+    Ok(())
+}
+
+/// Moves terminal `id` into the terminal window `window`, or back to the
+/// main window when none. Every window hears of it (`console-placed`).
+#[tauri::command]
+pub fn console_place(
+    app: AppHandle,
+    consoles: State<'_, Consoles>,
+    id: u32,
+    window: Option<String>,
+) -> CmdResult<()> {
+    place(&app, &consoles, id, window)
+}
+
+fn place(app: &AppHandle, consoles: &Consoles, id: u32, window: Option<String>) -> CmdResult<()> {
+    if let Some(w) = &window {
+        check_window_label(w)?;
+    }
+    let info = {
+        let mut open = consoles.open.lock().unwrap();
+        let session = open.get_mut(&id).ok_or("that terminal has closed")?;
+        session.info.window = window;
+        session.info.clone()
+    };
+    let _ = app.emit("console-placed", info);
+    Ok(())
+}
+
+/// A terminal tab let go of outside its window: it joins the window under
+/// the pointer, the main window or a terminal window, as in a browser; over
+/// no window, it gets a new one there.
+#[tauri::command]
+pub async fn console_drop(
+    app: AppHandle,
+    consoles: State<'_, Consoles>,
+    id: u32,
+    title: String,
+) -> CmdResult<()> {
+    let pointer = app
+        .cursor_position()
+        .map_err(|e| format!("could not find the pointer: {e}"))?;
+    let (x, y) = (pointer.x, pointer.y);
+    let over = app.webview_windows().into_iter().find(|(label, w)| {
+        let ours = label == "main" || label.starts_with("terminal-");
+        let shown = w.is_visible().unwrap_or(false) && !w.is_minimized().unwrap_or(true);
+        let (Ok(at), Ok(size)) = (w.outer_position(), w.outer_size()) else {
+            return false;
+        };
+        ours && shown
+            && x >= at.x as f64
+            && y >= at.y as f64
+            && x < at.x as f64 + size.width as f64
+            && y < at.y as f64 + size.height as f64
+    });
+    match over {
+        Some((label, w)) => {
+            let window = (label != "main").then_some(label);
+            place(&app, &consoles, id, window)?;
+            let _ = w.set_focus();
+            Ok(())
+        }
+        None => {
+            static NEXT: AtomicU32 = AtomicU32::new(1);
+            let label = format!("terminal-d{}", NEXT.fetch_add(1, Ordering::Relaxed));
+            place(&app, &consoles, id, Some(label.clone()))?;
+            let at = tauri::PhysicalPosition::new((x - 120.0).max(0.0), (y - 16.0).max(0.0));
+            make_window(&app, label, title, Some(at))
+        }
+    }
+}
+
+/// Shows the terminal window `window`, making it when it isn't open yet.
+/// It shows the terminals placed in it as tabs; when it closes, they go
+/// back to the main window, still running.
 ///
 /// Async on purpose: making a window from a synchronous command deadlocks
 /// WebView2 on Windows, which hung the new window and kept both it and the
 /// main window from closing.
 #[tauri::command]
-pub async fn console_window(app: AppHandle, id: u32, title: String) -> CmdResult<()> {
-    let label = format!("terminal-{id}");
-    if let Some(window) = app.get_webview_window(&label) {
-        let _ = window.unminimize();
-        let _ = window.set_focus();
+pub async fn console_window(app: AppHandle, window: String, title: String) -> CmdResult<()> {
+    check_window_label(&window)?;
+    if let Some(open) = app.get_webview_window(&window) {
+        let _ = open.unminimize();
+        let _ = open.set_focus();
         return Ok(());
     }
-    let url = tauri::WebviewUrl::App(format!("index.html?terminal={id}").into());
-    let window = tauri::WebviewWindowBuilder::new(&app, &label, url)
+    make_window(&app, window, title, None)
+}
+
+/// Makes the terminal window `window`, at `at` on the screen when given.
+fn make_window(
+    app: &AppHandle,
+    window: String,
+    title: String,
+    at: Option<tauri::PhysicalPosition<f64>>,
+) -> CmdResult<()> {
+    let url = tauri::WebviewUrl::App(format!("index.html?terminals={window}").into());
+    let made = tauri::WebviewWindowBuilder::new(app, &window, url)
         .title(title)
         .inner_size(960.0, 600.0)
         .min_inner_size(420.0, 240.0)
         .build()
         .map_err(|e| format!("could not open the window: {e}"))?;
+    if let Some(at) = at {
+        let _ = made.set_position(at);
+    }
     let handle = app.clone();
-    window.on_window_event(move |event| {
+    made.on_window_event(move |event| {
         if let tauri::WindowEvent::Destroyed = event {
-            let _ = handle.emit("console-docked", Exit { id });
+            let Some(consoles) = handle.try_state::<Consoles>() else {
+                return;
+            };
+            let moved: Vec<ConsoleInfo> = {
+                let mut open = consoles.open.lock().unwrap();
+                open.values_mut()
+                    .filter(|s| s.info.window.as_deref() == Some(window.as_str()))
+                    .map(|s| {
+                        s.info.window = None;
+                        s.info.clone()
+                    })
+                    .collect()
+            };
+            for info in moved {
+                let _ = handle.emit("console-placed", info);
+            }
         }
     });
     Ok(())
@@ -585,16 +716,28 @@ pub fn console_resize(
 
 /// Ends a terminal's shell and everything it runs.
 #[tauri::command]
-pub fn console_close(consoles: State<'_, Consoles>, id: u32) {
+pub fn console_close(app: AppHandle, consoles: State<'_, Consoles>, id: u32) {
     let session = consoles.open.lock().unwrap().remove(&id);
     if let Some(mut session) = session {
         let _ = session.child.kill();
     }
+    // Every window drops its tab, whichever window closed it.
+    let _ = app.emit("console-closed", Exit { id });
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{is_web_link, take_text, History};
+    use super::{check_window_label, is_web_link, take_text, History};
+
+    #[test]
+    fn terminal_windows_have_plain_labels() {
+        assert!(check_window_label("terminal-w1a2b3").is_ok());
+        assert!(check_window_label("main").is_err());
+        assert!(check_window_label("terminal-").is_err());
+        assert!(check_window_label("terminal-a/b").is_err());
+        assert!(check_window_label("terminal-a.b").is_err());
+        assert!(check_window_label(&format!("terminal-{}", "a".repeat(41))).is_err());
+    }
 
     #[test]
     fn opens_only_web_addresses() {

@@ -2,7 +2,7 @@
 // run in a plain browser (`npm run dev`, screenshots). The app never
 // loads this file.
 
-import type { AiApp, AiProgress, AiTool, Api, Blueprint, CleanupItem, CodeEditor, CodeEditors, CopyInfo, CustomService, Database, DbBackup, DefenderExclusions, DefenderStatus, DoctorCheck, Dump, FfmpegProgress, FfmpegStatus, GitCommit, GitStatus, ImageFormat, ImageResult, ImagesProgress, InstallProgress, InterfaceFile, InterfaceFileName, McpStatus, McpTool, Module, PackProgress, PhoneLink, PhpMyAdminStatus, PhpSettings, PlannedFile, PreviewNotes, PreviewRequest, ProjectFileView, RemoteBackup, RemoteConnection, RemoteEntry, RemoteProgress, RuntimeFamily, RuntimeKind, RuntimeVersion, SchedulePreview, Service, ServiceProgress, ShareLink, ShareProgress, ShareStatus, Site, SiteBackup, SiteCache, SiteDb, SiteMoveProgress, SiteSettings, SiteSize, SiteVersion, SiteWorkers, SleepSettings, Starter, StarterProgress, StartupSettings, SystemStatus, Task, TaskInput, TaskRun, TerminalStatus, ThemeFiles, UpdateStatus, UploadIgnore, VideoFormat, VideoResult, VideosProgress, WebhookStatus, Worker, WorkerView, WorkspaceContents } from "./api";
+import type { ConsoleInfo, AiApp, AiProgress, AiTool, Api, Blueprint, CleanupItem, CodeEditor, CodeEditors, CopyInfo, CustomService, Database, DbBackup, DefenderExclusions, DefenderStatus, DoctorCheck, Dump, FfmpegProgress, FfmpegStatus, GitCommit, GitStatus, ImageFormat, ImageResult, ImagesProgress, InstallProgress, InterfaceFile, InterfaceFileName, McpStatus, McpTool, Module, PackProgress, PhoneLink, PhpMyAdminStatus, PhpSettings, PlannedFile, PreviewNotes, PreviewRequest, ProjectFileView, RemoteBackup, RemoteConnection, RemoteEntry, RemoteProgress, RuntimeFamily, RuntimeKind, RuntimeVersion, SchedulePreview, Service, ServiceProgress, ShareLink, ShareProgress, ShareStatus, Site, SiteBackup, SiteCache, SiteDb, SiteMoveProgress, SiteSettings, SiteSize, SiteVersion, SiteWorkers, SleepSettings, Starter, StarterProgress, StartupSettings, SystemStatus, Task, TaskInput, TaskRun, TerminalStatus, ThemeFiles, UpdateStatus, UploadIgnore, VideoFormat, VideoResult, VideosProgress, WebhookStatus, Worker, WorkerView, WorkspaceContents } from "./api";
 import { arrange, flatten, type SiteItem } from "./siteGroups";
 import { previewCheck, inWordPress } from "./previewHelpers";
 
@@ -15,6 +15,18 @@ const consoleSend = (id: number, data: string) => {
   consoleSeq += 1;
   consoleOut.forEach((h) => h(id, data, consoleSeq));
 };
+// The terminals and the windows they are in. A page opened as a terminal
+// window (?terminals=…) starts with two shells in it, to show its tabs.
+const consoles = new Map<number, ConsoleInfo>();
+const placedHandlers = new Set<(info: ConsoleInfo) => void>();
+const closedHandlers = new Set<(id: number) => void>();
+const previewWindow = new URLSearchParams(location.search).get("terminals");
+if (previewWindow) {
+  for (const label of ["blog.stack", null]) {
+    const id = ++consoleCount;
+    consoles.set(id, { id, folder: null, label, shell: "powershell", window: previewWindow });
+  }
+}
 
 export function browserApi(): Api {
   const cached = new Set<string>();
@@ -1275,8 +1287,11 @@ const savedFiles = new Set<string>(["blog.stack"]);
     },
     // The preview has no shell: the terminal answers a few commands from the
     // sample data and repeats anything else.
-    consoleOpen: async (_folder, label) => {
+    consoleOpen: async (folder, label, shell, _cols, _rows, window = null) => {
       const id = ++consoleCount;
+      const info = { id, folder, label, shell: shell ?? "powershell", window };
+      consoles.set(id, info);
+      if (window) setTimeout(() => placedHandlers.forEach((h) => h(info)), 0);
       consoleLine[id] = "";
       const prompt = `\x1b[38;5;214m${label ?? "~"}\x1b[0m \x1b[2m$\x1b[0m `;
       const welcome =
@@ -1306,19 +1321,47 @@ const savedFiles = new Set<string>(["blog.stack"]);
       }
     },
     consoleResize: async () => {},
-    consoleClose: async () => {},
+    consoleClose: async (id) => {
+      consoles.delete(id);
+      closedHandlers.forEach((h) => h(id));
+    },
     consoleShells: async () => [
       { id: "powershell", name: "Windows PowerShell" },
       { id: "pwsh", name: "PowerShell 7" },
       { id: "cmd", name: "Command Prompt" },
       { id: "gitbash", name: "Git Bash" },
     ],
-    consoleList: async () => [],
-    consoleHistory: async () => ({ text: "", seq: 0 }),
+    consoleList: async () => [...consoles.values()],
+    consoleHistory: async (id) => {
+      const info = consoles.get(id);
+      if (!info) return { text: "", seq: 0 };
+      if (consolePrompt[id] === undefined) {
+        consoleLine[id] = "";
+        consolePrompt[id] = `\x1b[38;5;214m${info.label ?? "~"}\x1b[0m \x1b[2m$\x1b[0m `;
+      }
+      return { text: `\x1b[1mStackyard terminal\x1b[0m\r\n${consolePrompt[id]}`, seq: consoleSeq };
+    },
     consoleBusy: async (id) => (agentConsoles.has(id) ? "node" : null),
+    consolePlace: async (id, window) => {
+      const info = consoles.get(id);
+      if (!info) return;
+      const moved = { ...info, window };
+      consoles.set(id, moved);
+      placedHandlers.forEach((h) => h(moved));
+    },
     consoleWindow: async () => {},
+    consoleDrop: async () => {},
     openLink: async (url) => void window.open(url, "_blank", "noopener"),
-    onConsoleDocked: async () => () => {},
+    onConsolePlaced: async (handler) => {
+      const entry = (info: ConsoleInfo) => handler(info);
+      placedHandlers.add(entry);
+      return () => void placedHandlers.delete(entry);
+    },
+    onConsoleClosed: async (handler) => {
+      const entry = (id: number) => handler(id);
+      closedHandlers.add(entry);
+      return () => void closedHandlers.delete(entry);
+    },
     onConsoleOutput: async (handler) => {
       consoleOut.add(handler);
       return () => void consoleOut.delete(handler);

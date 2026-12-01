@@ -14,8 +14,8 @@ import { catchPageErrors } from "./lib/applog";
 import { Crashed } from "./components/Crashed";
 import { TerminalWindow } from "./components/TerminalWindow";
 
-// A terminal popped out of the main window opens this page with ?terminal=<id>.
-const terminalId = Number(new URLSearchParams(location.search).get("terminal")) || null;
+// A window of terminals popped out of the main window opens this page with ?terminals=<its label>.
+const terminalWindow = new URLSearchParams(location.search).get("terminals");
 
 catchPageErrors();
 startAppearance();
@@ -27,7 +27,7 @@ loadLanguage(savedLanguage()).then((initial) =>
     <StrictMode>
       <I18nProvider initial={initial}>
         <Crashed where="the window" full>
-          {terminalId ? <TerminalWindow id={terminalId} /> : <App />}
+          {terminalWindow ? <TerminalWindow label={terminalWindow} /> : <App />}
         </Crashed>
       </I18nProvider>
     </StrictMode>,
