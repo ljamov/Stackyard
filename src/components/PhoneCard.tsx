@@ -27,7 +27,7 @@ export function PhoneCard({ site }: { site: Site }) {
     <section className="stack phone-card" aria-label={t("On your phone")}>
       <span className="strong">{t("On your phone")}</span>
       <p className="muted small">
-        {t("Opens the site on phones and tablets on the same Wi-Fi, over plain HTTP on a port of its own. Windows may ask once to let Stackyard through the firewall. Pages that link to the full address (WordPress does) may send the phone there.")}
+        {t("Opens the site on phones and tablets on the same Wi-Fi, over plain HTTP on a port of its own. Windows may ask once to let Caddy (the web server) through the firewall: allow it for private networks. Pages that link to the full address (WordPress does) may send the phone there.")}
       </p>
       {link.on ? (
         <div className="row wrap phone-link">
