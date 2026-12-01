@@ -46,6 +46,7 @@ mod copies;
 mod customsvc;
 mod dbtools;
 mod doctor;
+mod dumps;
 mod movein;
 mod perf;
 mod phone;
@@ -2727,6 +2728,10 @@ pub fn run() {
             phpsettings::php_settings,
             phpsettings::set_php_setting,
             phpsettings::add_xdebug,
+            dumps::dumps_list,
+            dumps::dumps_clear,
+            dumps::dumps_catching,
+            dumps::dumps_set_catching,
             doctor::doctor_check,
             doctor::doctor_fix,
             doctor::debug_bundle,

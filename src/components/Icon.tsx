@@ -59,6 +59,8 @@ const PATHS = {
   tab: "M3.5 5.5h17v13h-17zM3.5 9.5h17M10.5 5.5v4",
   arrowDown: "M12 4.5v15M6 13.5l6 6 6-6",
   arrowUp: "M12 19.5v-15M6 10.5l6-6 6 6",
+  tinker: "M3.5 5h17v14h-17zM7 9l3 3-3 3M12.5 15h2M17 8.5v3M15.5 10h3",
+  dumps: "M8 10h8v5a4 4 0 0 1-8 0zM9.5 10a2.5 2.5 0 0 1 5 0M4 13h4M16 13h4M5 8l3 2M19 8l-3 2M5 19l3-2M19 19l-3-2",
 } as const;
 
 export type IconName = keyof typeof PATHS;
@@ -113,6 +115,8 @@ const CODICONS: Record<IconName, string> = {
   tab: "window",
   arrowDown: "arrow-down",
   arrowUp: "arrow-up",
+  tinker: "debug-console",
+  dumps: "bug",
 };
 
 export function Icon({ name }: { name: IconName }) {

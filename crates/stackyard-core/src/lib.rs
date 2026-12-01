@@ -18,6 +18,7 @@ pub mod dns;
 pub mod doctor;
 pub mod domain;
 pub mod download;
+pub mod dumps;
 pub mod editors;
 pub mod engine;
 pub mod error;
