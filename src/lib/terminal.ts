@@ -621,6 +621,12 @@ export function typeInto(key: number, text: string) {
   s.screen.term.focus();
 }
 
+/** Shows the terminal with a new shell in `folder` running `command`. */
+export function runInTerminal(folder: string, label: string, command: string) {
+  showTerminal();
+  void newTerminal(folder, label).then((key) => typeInto(key, `${command}\r`));
+}
+
 export function dismissBroken(key: number) {
   update(key, { broken: [] });
 }

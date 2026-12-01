@@ -257,7 +257,7 @@ fn is_on(value: &str) -> bool {
 }
 
 /// The key's value from its last uncommented line.
-fn value(text: &str, key: &str) -> Option<String> {
+pub(crate) fn value(text: &str, key: &str) -> Option<String> {
     text.lines()
         .filter_map(|line| {
             let (k, v) = line.trim().split_once('=')?;
@@ -269,7 +269,7 @@ fn value(text: &str, key: &str) -> Option<String> {
 
 /// Sets `key = value` on its existing line (commented out or not), or
 /// adds it at the end.
-fn set(text: &str, key: &str, value: &str) -> String {
+pub(crate) fn set(text: &str, key: &str, value: &str) -> String {
     let matches = |line: &str| {
         let bare = line.trim_start().trim_start_matches(';').trim_start();
         bare.split_once('=').is_some_and(|(k, _)| k.trim() == key)

@@ -35,7 +35,7 @@ export type Layout = {
   newSiteOpen: boolean;
 };
 
-export type PanelTab = "problems" | "logs" | "terminal";
+export type PanelTab = "problems" | "logs" | "terminal" | "dumps";
 
 export const SIDE_BAR_WIDTH = { min: 170, max: 480 };
 export const PANEL_HEIGHT = { min: 120, max: 720 };
@@ -66,7 +66,7 @@ function loadLayout(): Layout {
       panel: typeof saved.panel === "boolean" ? saved.panel : DEFAULT.panel,
       panelHeight: clamp(saved.panelHeight, PANEL_HEIGHT, DEFAULT.panelHeight),
       panelWide: typeof saved.panelWide === "boolean" ? saved.panelWide : DEFAULT.panelWide,
-      panelTab: saved.panelTab === "problems" || saved.panelTab === "terminal" ? saved.panelTab : DEFAULT.panelTab,
+      panelTab: saved.panelTab === "problems" || saved.panelTab === "terminal" || saved.panelTab === "dumps" ? saved.panelTab : DEFAULT.panelTab,
       tabs,
       active: isTabId(saved.active) && tabs.includes(saved.active) ? saved.active : (tabs[0] ?? null),
       newSiteOpen: typeof saved.newSiteOpen === "boolean" ? saved.newSiteOpen : DEFAULT.newSiteOpen,
