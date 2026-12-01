@@ -31,6 +31,7 @@ export function browserApi(): Api {
     };
   };
   let copies: CopyInfo[] = [];
+  const agentConsoles = new Set<number>();
   const family = (kind: RuntimeKind, name: string, versions: string[], available: boolean): RuntimeFamily => ({
     kind,
     name,
@@ -531,6 +532,21 @@ const savedFiles = new Set<string>(["blog.stack"]);
         "Stackyard is running in the Stackyard app (pid 4180).",
         ...shown.map((s) => `  ${s.name.padEnd(width)} ${s.state === "running" ? `running (pid ${s.pid})` : s.state}`),
         ...(web ? sites.map((s) => `  ${s.https ? "https" : "http"}://${s.domain}`) : []),
+      ];
+    }
+    if (/^(claude|codex|gemini)\b/.test(command)) {
+      const tool = command.split(" ")[0];
+      return [
+        "",
+        `  ${tool === "claude" ? "Claude Code" : tool === "codex" ? "OpenAI Codex" : "Gemini CLI"} (browser preview)`,
+        "",
+        "  Reading resources/views/home.blade.php",
+        "  Editing resources/css/app.css (+42 -8)",
+        "  Running npm run build",
+        "",
+        "  Done. The new hero section is on redesign.shop.stack. Anything else?",
+        "",
+        "> ",
       ];
     }
     if (command === "php -v" && installed("php")) return [`PHP ${installed("php")} (cli) (NTS)`];
@@ -1246,6 +1262,7 @@ const savedFiles = new Set<string>(["blog.stack"]);
           const typed = consoleLine[id];
           consoleLine[id] = "";
           const reply = typed.trim() ? consoleReply(typed.trim()) : [];
+          if (/^(claude|codex|gemini)\b/.test(typed.trim())) agentConsoles.add(id);
           consoleSend(id, `\r\n${reply.map((l) => `${l}\r\n`).join("")}${consolePrompt[id]}`);
         } else if (ch === "\u007f") {
           if (consoleLine[id]) {
@@ -1268,7 +1285,7 @@ const savedFiles = new Set<string>(["blog.stack"]);
     ],
     consoleList: async () => [],
     consoleHistory: async () => ({ text: "", seq: 0 }),
-    consoleBusy: async () => null,
+    consoleBusy: async (id) => (agentConsoles.has(id) ? "node" : null),
     consoleWindow: async () => {},
     openLink: async (url) => void window.open(url, "_blank", "noopener"),
     onConsoleDocked: async () => () => {},
