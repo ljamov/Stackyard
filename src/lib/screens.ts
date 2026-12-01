@@ -1,4 +1,5 @@
 import { useModules } from "./modules";
+import { PRO_INCLUDED } from "../pro";
 
 export const SCREENS = [
   "Dashboard",
@@ -47,5 +48,6 @@ const SCREEN_MODULE: Partial<Record<Screen, string>> = {
 /** Whether a screen's module is on (screens without a module always are). */
 export function useScreenOn(): (s: Screen) => boolean {
   const { isOn } = useModules();
-  return (s) => !SCREEN_MODULE[s] || isOn(SCREEN_MODULE[s]!);
+  // The Agents board is Stackyard Pro's: builds from source leave it out.
+  return (s) => (s !== "Agents" || PRO_INCLUDED) && (!SCREEN_MODULE[s] || isOn(SCREEN_MODULE[s]!));
 }
