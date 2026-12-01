@@ -476,7 +476,7 @@ export function openTerminal(folder: string | null = null, label: string | null 
 }
 
 /** A new shell, in `folder` (the active one's when left out) and `shell` (the default when null). */
-export async function newTerminal(folder?: string | null, label?: string | null, shell: string | null = null) {
+export async function newTerminal(folder?: string | null, label?: string | null, shell: string | null = null): Promise<number> {
   await start();
   const from = byKey(active);
   const live = await addSession(
@@ -485,6 +485,7 @@ export async function newTerminal(folder?: string | null, label?: string | null,
     shell,
   );
   await run(live.key);
+  return live.key;
 }
 
 let ensuring: Promise<void> | null = null;
@@ -573,9 +574,7 @@ function watchAgents() {
  */
 export async function startAgent(folder: string, label: string, command: string, prompt: string) {
   showTerminal();
-  await newTerminal(folder, label);
-  const key = active;
-  if (key === null) return;
+  const key = await newTerminal(folder, label);
   // Double quotes would end the argument in every Windows shell.
   const request = prompt.trim().replace(/"/g, "'").replace(/\r?\n/g, " ");
   typeInto(key, request ? `${command} "${request}"\r` : `${command}\r`);

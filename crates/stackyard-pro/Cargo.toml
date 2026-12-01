@@ -1,0 +1,20 @@
+[package]
+name = "stackyard-pro"
+description = "Slot for Stackyard Pro; this public copy has no Pro features"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+# The official installer is built with the real crate of this name from
+# Stackyard's private repository in place of this folder. Built from this
+# public repository, Stackyard has every free feature and no Pro ones.
+# Keep the public items below in step with the real crate.
+
+[features]
+# The desktop app's part (Tauri commands); the stackyard command leaves it out.
+app = ["dep:tauri"]
+
+[dependencies]
+stackyard-core.workspace = true
+serde_json.workspace = true
+tauri = { version = "2", optional = true }

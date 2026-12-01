@@ -26,7 +26,7 @@ use serde::{Deserialize, Serialize};
 use crate::settings::{read_toml, write_toml};
 use crate::{paths, Error, Result};
 
-pub(crate) use sync::MAX_FILES;
+pub use sync::MAX_FILES;
 pub use sync::{Action, Compare, Direction, Kept, Outcome, Plan, PlannedFile, Progress, Side};
 
 /// Seconds a command on a server may go without printing anything.
@@ -997,7 +997,7 @@ pub struct Listing {
 }
 
 /// `/a/b` + `c/d` → `/a/b/c/d`.
-pub(crate) fn join(base: &str, rel: &str) -> String {
+pub fn join(base: &str, rel: &str) -> String {
     let rel = rel.trim_start_matches('/');
     if rel.is_empty() {
         base.to_string()
@@ -1068,7 +1068,7 @@ pub(crate) fn set_mtime(file: &std::fs::File, at: i64) {
 }
 
 /// A file's modification time in seconds since 1970.
-pub(crate) fn mtime_of(meta: &std::fs::Metadata) -> Option<i64> {
+pub fn mtime_of(meta: &std::fs::Metadata) -> Option<i64> {
     meta.modified()
         .ok()?
         .duration_since(std::time::UNIX_EPOCH)

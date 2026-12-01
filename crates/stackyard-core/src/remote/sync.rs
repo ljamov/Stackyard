@@ -17,7 +17,7 @@ use crate::{Error, Result};
 
 /// More files than any site should have; stops a wrong folder (say `/`)
 /// from being walked for ever.
-pub(crate) const MAX_FILES: usize = 200_000;
+pub const MAX_FILES: usize = 200_000;
 /// Seconds two modification times may differ by and still count as the same.
 const SLACK: i64 = 2;
 /// Failures in a row after which the server is taken to be gone.
@@ -326,7 +326,7 @@ fn differs(source: &FileInfo, target: &FileInfo, compare: Compare) -> bool {
 /// Whether a relative path is left out by the skip list. A pattern without
 /// `/` matches a file or folder name anywhere (`*` and `?` work); one with
 /// `/` matches that path from the top of the folder.
-pub(crate) fn skipped(rel: &str, skip: &[String]) -> bool {
+pub fn skipped(rel: &str, skip: &[String]) -> bool {
     skip.iter().any(|pattern| {
         if pattern.contains('/') {
             rel == pattern || rel.starts_with(&format!("{pattern}/"))

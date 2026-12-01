@@ -67,7 +67,7 @@ impl Plugin {
         })?;
         let mut plugin = Plugin {
             link: Link::parse(code)?,
-            agent: crate::wordpress::live::agent(),
+            agent: crate::wordpress::connect::agent(),
             root: None,
         };
         plugin.start_dir()?;

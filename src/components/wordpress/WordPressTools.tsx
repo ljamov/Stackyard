@@ -24,6 +24,9 @@ import { AutostartCheck, SiteDatabaseNotice, useSiteDatabase } from "../SiteData
 import { DatabaseCheck } from "./DatabaseCheck";
 import { Keep, useBusy, useRememberedTab, useShown } from "../../lib/tabLife";
 import "../site-views.css";
+import { PRO_INCLUDED } from "../../pro";
+import { useProActive } from "../../lib/licence";
+import { ProLocked } from "../ProSlot";
 
 export function size(bytes: number) {
   if (bytes < 1024 ** 2) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
@@ -125,7 +128,8 @@ export function WordPressTools({ site, onLive }: { site: Site; onLive?: (way: Wp
   const dbTrouble =
     (!!database.db && database.db.running && !database.db.found) || !!overview?.warnings.some((w) => w.startsWith("DB_HOST"));
 
-  const tabs = TABS.filter((x) => x !== "WooCommerce" || overview?.woocommerce);
+  const tabs = TABS.filter((x) => (x !== "WooCommerce" || overview?.woocommerce) && (x !== "Staging" || PRO_INCLUDED));
+  const proLive = useProActive("wordpress-live");
   const shown = tabs.includes(tab) ? tab : "Overview";
   return (
     <div className="wp-view">
@@ -231,7 +235,7 @@ export function WordPressTools({ site, onLive }: { site: Site; onLive?: (way: Wp
             )}
             {tabs.includes("Staging") && (
               <Keep shown={shown === "Staging"}>
-                <StagingTab site={site} />
+                {proLive ? <StagingTab site={site} /> : <ProLocked title={t("Staging")} />}
               </Keep>
             )}
             {tabs.includes("Plugins") && (

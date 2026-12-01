@@ -42,10 +42,10 @@ mod applog;
 mod approvals;
 mod autostart;
 mod console;
-mod copies;
 mod customsvc;
 mod dbtools;
 mod doctor;
+mod licence;
 mod movein;
 mod perf;
 mod phone;
@@ -2452,6 +2452,35 @@ fn first_copy(home: &std::path::Path) -> Option<Option<std::fs::File>> {
 struct Control(Mutex<Option<ControlServer>>);
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
+/// What the Pro module may use from the app.
+fn pro_host() -> stackyard_pro::app::Host {
+    stackyard_pro::app::Host {
+        ensure_database,
+        ensure_web,
+        sites_changed,
+        open_with_system: sitetools::open_with_system,
+        close_remote_session: |app, id| app.state::<remote::RemoteState>().sessions.close(id),
+        log_info: applog::info,
+        log_error: applog::error,
+    }
+}
+
+/// Sends Stackyard Pro's commands (all named `pro_…`) to the Pro module,
+/// and the rest to the app's own. The public build's Pro slot knows none.
+fn with_pro<F>(own: F) -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static
+where
+    F: Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static,
+{
+    let pro = stackyard_pro::app::handler();
+    move |invoke| {
+        if invoke.message.command().starts_with("pro_") {
+            pro(invoke)
+        } else {
+            own(invoke)
+        }
+    }
+}
+
 pub fn run() {
     perf::started();
     let mut home = paths::home();
@@ -2510,7 +2539,6 @@ pub fn run() {
     }
     perf::mark("engine");
     applog::info("services ready; opening the window");
-    wordpress::count_restarts();
     let app = tauri::Builder::default()
         .manage(engine.clone())
         .manage(Installs::default())
@@ -2519,8 +2547,6 @@ pub fn run() {
         .manage(remote::RemoteState::default())
         .manage(ai::AiInstalls::default())
         .manage(console::Consoles::default())
-        .manage(wordpress::CloneState::default())
-        .manage(wordpress::SyncState::default())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_dialog::init())
@@ -2538,7 +2564,11 @@ pub fn run() {
             }
             _ => {}
         })
-        .invoke_handler(tauri::generate_handler![
+        .invoke_handler(with_pro(tauri::generate_handler![
+            licence::licence_status,
+            licence::licence_activate,
+            licence::licence_refresh,
+            licence::licence_deactivate,
             console::console_open,
             console::console_write,
             console::console_resize,
@@ -2584,51 +2614,6 @@ pub fn run() {
             wordpress::wp_woo_run_actions,
             wordpress::wp_woo_test_mode,
             wordpress::wp_woo_create,
-            wordpress::wp_saved_connections,
-            wordpress::wp_clone_inspect,
-            wordpress::wp_clone_inspect_stop,
-            wordpress::wp_backup_forget,
-            wordpress::wp_clone,
-            wordpress::wp_clone_check,
-            wordpress::wp_clone_stop,
-            wordpress::wp_clone_pause,
-            wordpress::wp_clone_forget,
-            wordpress::wp_clone_unfinished,
-            wordpress::wp_clones_saved,
-            wordpress::wp_environment,
-            wordpress::wp_open_live,
-            wordpress::wp_clone_space,
-            wordpress::wp_clone_tree,
-            wordpress::wp_live_link,
-            wordpress::wp_live_set_code,
-            wordpress::wp_stagings,
-            wordpress::wp_staging_create,
-            wordpress::wp_staging_stop,
-            wordpress::wp_staging_destroy,
-            wordpress::wp_trash,
-            wordpress::wp_trash_restore,
-            wordpress::wp_trash_delete,
-            wordpress::wp_snapshots,
-            wordpress::wp_snapshot_restore,
-            wordpress::wp_snapshot_remove,
-            wordpress::wp_merge_changes,
-            wordpress::wp_merge,
-            wordpress::wp_posts_list,
-            wordpress::wp_posts_plan,
-            wordpress::wp_posts_move,
-            wordpress::wp_sync_changes,
-            wordpress::wp_push,
-            wordpress::wp_pull,
-            wordpress::wp_install,
-            wordpress::wp_sync_stop,
-            wordpress::wp_live_backups,
-            wordpress::wp_live_backup_restore,
-            wordpress::wp_live_backup_remove,
-            wordpress::wp_live_read,
-            wordpress::wp_live_read_at,
-            wordpress::wp_live_posts,
-            wordpress::wp_live_posts_plan,
-            wordpress::wp_live_posts_move,
             sitetools::site_live_paths,
             sitetools::check_site_page,
             sitetools::fix_live_paths,
@@ -2741,14 +2726,9 @@ pub fn run() {
             sitetools::site_running,
             sitetools::set_site_running,
             sitetools::duplicate_site,
-            copies::copies_list,
-            copies::copy_of,
-            copies::copy_create,
-            copies::copy_changes,
-            copies::copy_merge,
-            copies::copy_undo,
-            copies::copy_merge_database,
-            copies::copy_remove,
+            sitetools::share_visits,
+            sitetools::share_visits_clear,
+            sitetools::share_visit_replay,
             sitetools::list_blueprints,
             sitetools::save_blueprint,
             sitetools::remove_blueprint,
@@ -2779,8 +2759,6 @@ pub fn run() {
             customsvc::custom_service_log,
             customsvc::open_custom_services_folder,
             sitecheck::preview_watch,
-            sitecheck::site_check,
-            sitecheck::site_export_static,
             agents::agents_write,
             sitecache::site_cache,
             sitecache::site_cache_set,
@@ -2878,9 +2856,11 @@ pub fn run() {
             applog::app_log,
             applog::app_log_open,
             applog::app_log_path
-        ])
+        ]))
         .setup(move |app| {
             perf::mark("setup");
+            stackyard_pro::app::setup(app, pro_host());
+            licence::follow(app.handle());
             app.manage(tray::build(app.handle()));
             tray::follow(app.handle());
             // Quit cleanly, stopping services, when the system asks (logout, `kill`).
@@ -2940,7 +2920,7 @@ pub fn run() {
             webhooks::shutdown();
             sitecheck::shutdown();
             applog::info("quitting");
-            wordpress::set_quitting(true);
+            stackyard_pro::app::set_quitting(true);
             handle.state::<Control>().0.lock().unwrap().take();
             handle.state::<Arc<Engine>>().shutdown();
         }
