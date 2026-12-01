@@ -19,11 +19,13 @@ import {
   showTerminal,
   typeInto,
   useTerminal,
+  type AgentRun,
   type Screen,
   type TerminalSession,
 } from "../lib/terminal";
+import { BRAND_PATHS } from "../lib/brands";
 import { useT } from "../lib/i18n";
-import { paintedColors, terminalFindColors } from "../lib/theme";
+import { brandColor, onPaint, paintedColors, terminalFindColors } from "../lib/theme";
 import { Icon } from "./Icon";
 
 type Place = "panel" | "tab" | "elsewhere";
@@ -103,7 +105,13 @@ function Terminals({ sites, place }: { sites: Site[]; place: "panel" | "tab" }) 
                 onClick={() => selectTerminal(s.key)}
                 onAuxClick={(e) => e.button === 1 && void guarded(s.key, "close")}
               >
-                <span className="terminal-dot" data-running={s.running || undefined} aria-hidden="true" />
+                {s.agent ? (
+                  <span className="terminal-tab-agent" data-state={s.agent.state} data-attention={s.agent.attention || undefined} title={agentLine(t, s.agent)}>
+                    <AgentLogo tool={s.agent.tool} />
+                  </span>
+                ) : (
+                  <span className="terminal-dot" data-running={s.running || undefined} aria-hidden="true" />
+                )}
                 <span className="terminal-tab-name">{name(s)}</span>
                 {terminal.shells.length > 1 && <span className="terminal-tab-shell">{shellName(s)}</span>}
                 {s.poppedOut && <Icon name="newWindow" />}
@@ -249,6 +257,7 @@ function Terminals({ sites, place }: { sites: Site[]; place: "panel" | "tab" }) 
         ) : (
           <div ref={box} className="terminal-box" aria-label={t("Terminal")} />
         )}
+        {shown?.agent && !shown.poppedOut && <AgentBadge agent={shown.agent} />}
         {screen && shown?.scrolledUp && !shown.poppedOut && (
           <button
             type="button"
@@ -448,6 +457,41 @@ export function FindBar({ screen, onClose }: { screen: Screen; onClose: () => vo
           screen.term.focus();
         }}
       />
+    </div>
+  );
+}
+
+/** What an agent is doing, in words. */
+export function agentLine(t: ReturnType<typeof useT>, agent: AgentRun): string {
+  return agent.state === "working" ? t("{name} is working", { name: agent.name }) : t("{name} is waiting for you", { name: agent.name });
+}
+
+/** An AI tool's logo, or the AI icon for tools without one here. */
+export function AgentLogo({ tool }: { tool: string }) {
+  const [colors, setColors] = useState(paintedColors);
+  useEffect(() => onPaint(setColors), []);
+  const path = BRAND_PATHS[tool];
+  const color = path && colors ? brandColor(tool, colors["card.background"]) : null;
+  if (!path) return <Icon name="ai" />;
+  return (
+    <svg viewBox="0 0 24 24" className="agent-logo" style={color ? { fill: color } : undefined} aria-hidden="true">
+      <path d={path} />
+    </svg>
+  );
+}
+
+/** The agent at the top right of its terminal: its logo, its name and what it is doing. */
+function AgentBadge({ agent }: { agent: AgentRun }) {
+  const t = useT();
+  return (
+    <div className="terminal-agent" data-state={agent.state} role="status" aria-live="polite">
+      <span className="terminal-agent-text">
+        <span className="terminal-agent-name">{agent.name}</span>
+        <span className="terminal-agent-state">{agent.state === "working" ? t("Working…") : t("Waiting for you")}</span>
+      </span>
+      <span className="terminal-agent-logo">
+        <AgentLogo tool={agent.tool} />
+      </span>
     </div>
   );
 }
