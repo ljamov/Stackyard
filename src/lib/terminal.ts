@@ -132,7 +132,7 @@ export function loadXterm(): Promise<Modules> {
     import("@xterm/addon-unicode11"),
     import("@xterm/xterm/css/xterm.css"),
     // The terminal measures its letters once; the font must be there by then.
-    document.fonts?.load(`${FONT_SIZE.default}px "JetBrains Mono"`).catch(() => []),
+    document.fonts?.load(`${FONT_SIZE.default}px "Geist Mono"`).catch(() => []),
   ]).then(([xterm, fit, search, links, unicode]) => ({
     Terminal: xterm.Terminal,
     FitAddon: fit.FitAddon,
@@ -188,7 +188,7 @@ export async function makeScreen(events: ScreenEvents): Promise<Screen> {
   const m = await loadXterm();
   const body = getComputedStyle(document.documentElement);
   const term = new m.Terminal({
-    fontFamily: `${body.getPropertyValue("--mono").trim() || '"JetBrains Mono"'}, Consolas, monospace`,
+    fontFamily: `${body.getPropertyValue("--mono").trim() || '"Geist Mono"'}, Consolas, monospace`,
     fontSize,
     lineHeight: 1.15,
     cursorBlink: true,
