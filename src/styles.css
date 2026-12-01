@@ -893,6 +893,24 @@ button.tree-name { cursor: pointer; }
 }
 .terminal-to-bottom svg { width: 13px; height: 13px; }
 .terminal-to-bottom:hover { background: var(--surface-2); }
+/* An AI agent running in the shown terminal, at its top right. */
+.terminal-agent {
+  position: absolute; top: 8px; right: 22px; z-index: 2; display: flex; align-items: center; gap: 10px; padding: 6px 6px 6px 12px;
+  border: 1px solid var(--border-strong); border-radius: 10px; background: color-mix(in srgb, var(--surface) 92%, transparent);
+  box-shadow: 0 4px 14px var(--shadow); pointer-events: none;
+}
+.terminal-agent-text { display: flex; flex-direction: column; align-items: flex-end; line-height: 1.2; }
+.terminal-agent-name { font-size: 12px; font-weight: 600; color: var(--text-strong); }
+.terminal-agent-state { font-size: 11px; color: var(--text-2); }
+.terminal-agent[data-state="waiting"] .terminal-agent-state { color: var(--warn); }
+.terminal-agent-logo { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 8px; background: var(--surface-2); }
+.terminal-agent-logo svg { width: 18px; height: 18px; fill: var(--text); }
+.terminal-agent[data-state="working"] .terminal-agent-logo { animation: agent-pulse 1.6s ease-in-out infinite; }
+@keyframes agent-pulse { 50% { box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 25%, transparent); } }
+@media (prefers-reduced-motion: reduce) { .terminal-agent[data-state="working"] .terminal-agent-logo { animation: none; } }
+.terminal-tab-agent { position: relative; display: grid; place-items: center; width: 14px; height: 14px; flex: none; }
+.terminal-tab-agent svg { width: 13px; height: 13px; fill: var(--text); }
+.terminal-tab-agent[data-attention]::after { content: ""; position: absolute; top: -3px; right: -4px; width: 7px; height: 7px; border-radius: 50%; background: var(--warn); }
 .terminal-elsewhere { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 16px; text-align: center; }
 .terminal-elsewhere .row { display: flex; gap: 8px; }
 /* A terminal popped out into a window of its own (components/TerminalWindow.tsx). */
