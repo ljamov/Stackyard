@@ -140,7 +140,7 @@ export function WorkCopies({ site, onChanged }: { site: Site; onChanged: Changed
 }
 
 /** A copy's changes, with Merge, Undo, the database, and Delete. */
-function CopyReview({ copy, onGone }: { copy: CopyInfo; onGone: () => void }) {
+export function CopyReview({ copy, onGone }: { copy: CopyInfo; onGone: () => void }) {
   const t = useT();
   const [changes, setChanges] = useState<CopyChanges | null>(null);
   const [take, setTake] = useState<string[]>([]);

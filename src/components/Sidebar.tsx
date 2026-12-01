@@ -28,6 +28,7 @@ export const SCREEN_ICON: Record<Screen, IconName> = {
   Videos: "videos",
   Webhooks: "webhooks",
   "AI tools": "ai",
+  Agents: "terminal",
   "MCP server": "mcp",
   Settings: "settings",
   "Keyboard shortcuts": "keyboard",

@@ -893,6 +893,14 @@ button.tree-name { cursor: pointer; }
 }
 .terminal-to-bottom svg { width: 13px; height: 13px; }
 .terminal-to-bottom:hover { background: var(--surface-2); }
+/* Agents screen: one card per running agent. */
+.agent-board { display: grid; grid-template-columns: repeat(auto-fill, minmax(360px, 1fr)); gap: 14px; margin-top: 16px; }
+.agent-card[data-state="waiting"] { border-color: var(--warn); }
+.agent-card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.agent-card-logo { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 9px; background: var(--surface-2); flex: none; }
+.agent-card-logo svg { width: 20px; height: 20px; fill: var(--text); }
+.agent-card[data-state="working"] .agent-card-logo { animation: agent-pulse 1.6s ease-in-out infinite; }
+.agent-card-lines { margin: 0; padding: 8px 10px; min-height: 9.5em; max-height: 12em; overflow: hidden; border-radius: 6px; background: var(--input); white-space: pre; font-size: 11px; line-height: 1.35; }
 /* An AI agent running in the shown terminal, at its top right. */
 .terminal-agent {
   position: absolute; top: 8px; right: 22px; z-index: 2; display: flex; align-items: center; gap: 10px; padding: 6px 6px 6px 12px;
