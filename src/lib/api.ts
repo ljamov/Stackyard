@@ -574,8 +574,10 @@ export type DefenderStatus = {
   supported: boolean;
   wanted: DefenderExclusions;
   missing: DefenderExclusions;
-  /** false when Defender's list could not be read (it needs administrator rights) and `missing` comes from what Stackyard added. */
+  /** false when Defender's list could not be read (it needs administrator rights) and `missing` comes from what the person said they added. */
   read_from_defender: boolean;
+  /** The PowerShell command that adds what is missing, to run as administrator; empty when nothing is missing. */
+  command: string;
 };
 
 export type SystemStatus = {
@@ -1124,8 +1126,8 @@ export interface Api {
   /** Shows the system's password prompt, then applies setup. */
   runSystemSetup(): Promise<SystemStatus>;
   defenderStatus(): Promise<DefenderStatus>;
-  /** Shows Windows' administrator prompt, then adds the missing Defender exclusions. */
-  addDefenderExclusions(): Promise<DefenderStatus>;
+  /** Records that the person added the Defender exclusions themselves; Stackyard never changes Defender. */
+  markDefenderExclusionsAdded(): Promise<DefenderStatus>;
   sleepSettings(): Promise<SleepSettings>;
   siteWorkers(domain: string): Promise<SiteWorkers>;
   saveSiteWorkers(domain: string, workers: Worker[]): Promise<SiteWorkers>;
@@ -1552,7 +1554,7 @@ const tauriApi: Api = {
   systemStatus: () => invoke("system_status"),
   runSystemSetup: () => invoke("run_system_setup"),
   defenderStatus: () => invoke("defender_status"),
-  addDefenderExclusions: () => invoke("add_defender_exclusions"),
+  markDefenderExclusionsAdded: () => invoke("mark_defender_exclusions_added"),
   sleepSettings: () => invoke("sleep_settings"),
   siteWorkers: (domain) => invoke("site_workers", { domain }),
   saveSiteWorkers: (domain, workers) => invoke("save_site_workers", { domain, workers }),

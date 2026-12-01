@@ -440,7 +440,7 @@ struct AddSite {
 fn main() -> ExitCode {
     // Started as `php`, `node`, `claude`... through a shim: run that tool.
     let mut args = std::env::args_os();
-    let name = args
+    let mut name = args
         .next()
         .as_deref()
         .map(Path::new)
@@ -448,6 +448,21 @@ fn main() -> ExitCode {
         .and_then(|name| name.to_str())
         .map(str::to_string)
         .unwrap_or_default();
+    // On Windows the commands are the small shim program, which names the
+    // command it was started as.
+    let rest: Vec<_> = args.collect();
+    let mut args = rest.into_iter();
+    if args
+        .as_slice()
+        .first()
+        .is_some_and(|a| a == shims::SHIM_FOR)
+    {
+        args.next();
+        name = args
+            .next()
+            .and_then(|n| n.into_string().ok())
+            .unwrap_or_default();
+    }
     if let Some(tool) = Tool::from_name(&name) {
         return run_shim(tool, args.collect());
     }

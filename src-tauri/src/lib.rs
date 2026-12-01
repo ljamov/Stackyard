@@ -2401,13 +2401,13 @@ async fn defender_status() -> CmdResult<stackyard_core::defender::Status> {
     .map_err(|e| e.to_string())?
 }
 
-/// Adds the missing Defender exclusions behind Windows' administrator prompt.
+/// Records that the person added the Defender exclusions themselves.
 #[tauri::command]
-async fn add_defender_exclusions() -> CmdResult<stackyard_core::defender::Status> {
+async fn mark_defender_exclusions_added() -> CmdResult<stackyard_core::defender::Status> {
     tauri::async_runtime::spawn_blocking(|| {
         let manager = ServiceManager::open();
         let folders = site_folders(&manager)?;
-        stackyard_core::defender::apply(
+        stackyard_core::defender::mark_added(
             manager.home(),
             stackyard_core::platform::Platform::current().os,
             &folders,
@@ -2773,7 +2773,7 @@ pub fn run() {
             agents::preview_notes,
             agents::preview_notes_save,
             sleep::set_sleep_settings,
-            add_defender_exclusions,
+            mark_defender_exclusions_added,
             terminal_status,
             set_terminal,
             mcp_status,

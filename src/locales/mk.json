@@ -1016,5 +1016,11 @@
   "{count} not excluded yet": "{count} сè уште не се исклучени",
   "not excluded": "не е исклучено",
   "Waiting for Windows…": "Се чека Windows…",
-  "Add exclusions": "Додај исклучоци"
+  "Add exclusions": "Додај исклучоци",
+  "Defender scans every file PHP and the databases open, so the first load of a big site can take minutes. Leaving these folders and programs out of the scans makes sites load much faster.": "Defender го скенира секој фајл што го отвораат PHP и базите, па првото вчитување на голем сајт може да трае минути. Ако овие папки и програми се исклучат од скенирањето, сајтовите се вчитуваат многу побрзо.",
+  "Marked as added. (Windows only shows the list to administrators.)": "Означено како додадено. (Windows ја прикажува листата само на администратори.)",
+  "Stackyard doesn't change Defender's settings itself, because Windows treats programs that do as malware. To add them: right-click the Start button, choose Terminal (Admin), paste this command and press Enter.": "Stackyard не ги менува поставките на Defender сам, бидејќи Windows ги смета програмите што го прават тоа за малициозни. За да ги додадеш: десен клик на копчето Start, избери Terminal (Admin), залепи ја командата и притисни Enter.",
+  "Copy command": "Копирај команда",
+  "Copied": "Копирано",
+  "I've added them": "Ги додадов"
 }

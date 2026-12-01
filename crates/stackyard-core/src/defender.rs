@@ -4,12 +4,17 @@
 //! WordPress page opens thousands of PHP files, so on a slow disk the first
 //! load of a site waits minutes on the scans. Excluding the sites' folders,
 //! Stackyard's own data folder and the servers that read them (PHP, the
-//! databases, the web server) takes that wait away. Adding exclusions needs
-//! administrator rights, so it runs once behind Windows' own prompt, after
-//! the person asks for it on the Settings page.
+//! databases, the web server) takes that wait away.
 //!
-//! Reading the exclusion list also needs administrator rights on current
-//! Windows, so what was added is also recorded in `config/defender.toml`.
+//! Stackyard does not add the exclusions itself. A program that changes
+//! Defender's settings through a hidden PowerShell is what malware does, and
+//! Defender blocks it as `Trojan:Win32/PowExcEnv` (and trusts the program
+//! less afterwards). The Settings page shows the command for the person to
+//! run in an administrator PowerShell, and opens Windows Security.
+//!
+//! Reading the exclusion list needs administrator rights on current Windows,
+//! so when the person says they added them, that is recorded in
+//! `config/defender.toml`.
 
 use std::path::{Path, PathBuf};
 
@@ -17,7 +22,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::platform::Os;
 use crate::settings::{read_toml, write_toml};
-use crate::system::{elevated, powershell_command, Elevate};
+use crate::system::powershell_command;
 use crate::{Error, Result};
 
 /// The servers whose file reads are left unscanned.
@@ -38,8 +43,11 @@ pub struct Status {
     pub wanted: Exclusions,
     pub missing: Exclusions,
     /// `true` when Defender's list could be read; otherwise `missing` is
-    /// worked out from what Stackyard added before.
+    /// worked out from what the person said they added.
     pub read_from_defender: bool,
+    /// The PowerShell command that adds what is missing, for the person to
+    /// run as administrator; empty when nothing is missing.
+    pub command: String,
 }
 
 fn record_file(home: &Path) -> PathBuf {
@@ -145,6 +153,7 @@ pub fn status(home: &Path, os: Os, site_folders: &[PathBuf]) -> Status {
             missing: Exclusions::default(),
             wanted,
             read_from_defender: false,
+            command: String::new(),
         };
     }
     let (have, read_from_defender) = match read_defender() {
@@ -157,9 +166,11 @@ pub fn status(home: &Path, os: Os, site_folders: &[PathBuf]) -> Status {
             false,
         ),
     };
+    let missing = missing(&wanted, &have);
     Status {
         supported: true,
-        missing: missing(&wanted, &have),
+        command: command(&missing),
+        missing,
         wanted,
         read_from_defender,
     }
@@ -170,7 +181,8 @@ fn quoted(value: &str) -> String {
     format!("'{}'", value.replace('\'', "''"))
 }
 
-fn script(add: &Exclusions) -> String {
+/// The command that adds `add`, one line per list; empty for nothing.
+pub fn command(add: &Exclusions) -> String {
     let list = |items: &[String]| {
         items
             .iter()
@@ -178,7 +190,7 @@ fn script(add: &Exclusions) -> String {
             .collect::<Vec<_>>()
             .join(",")
     };
-    let mut lines = vec!["$ErrorActionPreference = 'Stop'".to_string()];
+    let mut lines = Vec::new();
     if !add.paths.is_empty() {
         lines.push(format!(
             "Add-MpPreference -ExclusionPath @({})",
@@ -191,36 +203,18 @@ fn script(add: &Exclusions) -> String {
             list(&add.processes)
         ));
     }
-    lines.join("; ")
+    lines.join("\n")
 }
 
-/// Adds the missing exclusions behind one administrator prompt, and records
-/// them. Nothing else in Defender's settings is changed.
-pub fn apply(home: &Path, os: Os, site_folders: &[PathBuf]) -> Result<Status> {
+/// Records that the person added the exclusions themselves (Windows only
+/// shows the list to administrators). Nothing in Defender is changed.
+pub fn mark_added(home: &Path, os: Os, site_folders: &[PathBuf]) -> Result<Status> {
     if os != Os::Windows {
         return Err(Error::SystemSetup(
             "Windows Defender exclusions are for Windows only".into(),
         ));
     }
     let now = status(home, os, site_folders);
-    let add = now.missing.clone();
-    if !add.paths.is_empty() || !add.processes.is_empty() {
-        let output = elevated(os, &script(&add), Elevate::Dialog)
-            .output()
-            .map_err(|e| {
-                Error::SystemSetup(format!("could not ask for administrator rights: {e}"))
-            })?;
-        if !output.status.success() {
-            let mut text = String::from_utf8_lossy(&output.stderr).trim().to_string();
-            if text.is_empty() {
-                text = format!(
-                    "it ended with {} (was the prompt cancelled, or does a policy manage Defender?)",
-                    output.status
-                );
-            }
-            return Err(Error::SystemSetup(text));
-        }
-    }
     let mut recorded = read_toml::<Exclusions>(&record_file(home))
         .ok()
         .flatten()
@@ -286,11 +280,12 @@ mod tests {
 
     #[test]
     fn quotes_paths_for_powershell() {
-        let s = script(&Exclusions {
+        let s = command(&Exclusions {
             paths: vec![r"D:\Kris's sites".into()],
             processes: vec!["php-cgi.exe".into()],
         });
         assert!(s.contains(r"-ExclusionPath @('D:\Kris''s sites')"), "{s}");
         assert!(s.contains("-ExclusionProcess @('php-cgi.exe')"), "{s}");
+        assert!(command(&Exclusions::default()).is_empty());
     }
 }
