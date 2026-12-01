@@ -34,9 +34,7 @@ import { ChangeTree, rememberUnticked, startTicked, type TreeItem } from "./Chan
 import { RemoteBrowser } from "./RemoteBrowser";
 import { FileDiff } from "./FileDiff";
 import { UndoButton, UploadHistory, historyChanged } from "./UploadUndo";
-import { PRO_INCLUDED } from "../pro";
 import { useProActive } from "../lib/licence";
-import { ProBadge, ProLocked } from "./ProSlot";
 
 type WpLive = NonNullable<WpEnvironment["live"]>;
 
@@ -78,8 +76,8 @@ export function SiteRemote({
   const { isOn } = useModules();
   const t = useT();
   const wordpress = site.framework === "WordPress" || site.framework === "WooCommerce";
-  const tabs = [(live || wordpress) && isOn("wordpress") && PRO_INCLUDED && "Live site", isOn("remote") && "Servers", isOn("git") && "Git"].filter(Boolean) as string[];
   const proLive = useProActive("wordpress-live");
+  const tabs = [(live || wordpress) && isOn("wordpress") && proLive && "Live site", isOn("remote") && "Servers", isOn("git") && "Git"].filter(Boolean) as string[];
   const [tab, setTab] = useRememberedTab(`remote:${site.domain}`, liveAsk ? "Live site" : "");
   const [ignoreOpen, setIgnoreOpen] = useState(false);
   const editIgnore = () => setIgnoreOpen(true);
@@ -105,7 +103,7 @@ export function SiteRemote({
       )}
       {shown === "Servers" && (site.framework === "WordPress" || site.framework === "WooCommerce") && (
         <p className="muted small">
-          {live && isOn("wordpress")
+          {live && isOn("wordpress") && proLive
             ? "Upload and Download copy files only, and leave each side's wp-config.php alone. Posts, pages and settings are in the database: to bring them from the live site, use Live site."
             : "Upload and Download copy files only, and leave each side's wp-config.php alone. Posts, pages and settings are in the database."}
         </p>
@@ -113,12 +111,7 @@ export function SiteRemote({
       {(shown === "Servers" || (shown === "Live site" && live)) && (
         <SiteIgnoreList site={site.domain} open={ignoreOpen} onOpen={setIgnoreOpen} />
       )}
-      {tabs.includes("Live site") && !proLive && (
-        <Keep shown={shown === "Live site"}>
-          <ProLocked title={t("Live site")} />
-        </Keep>
-      )}
-      {tabs.includes("Live site") && proLive && live && (
+      {tabs.includes("Live site") && live && (
         <Keep shown={shown === "Live site"}>
           <LiveSiteTab domain={site.domain} live={live} ask={liveAsk} onEditIgnore={editIgnore} />
         </Keep>
@@ -209,18 +202,13 @@ function Servers({ site, onEditIgnore }: { site: Site; onEditIgnore: () => void 
           onCancel={() => setEditing(null)}
         />
       ) : (
-        <div className="row wrap centered">
-          <button
-            type="button"
-            className="btn"
-            disabled={data.connections.length > 0 && !proSync}
-            title={data.connections.length > 0 && !proSync ? "More than one server per site is part of Stackyard Pro" : undefined}
-            onClick={() => setEditing("new")}
-          >
-            Add a server
-          </button>
-          {data.connections.length > 0 && !proSync && PRO_INCLUDED && <ProBadge />}
-        </div>
+        (data.connections.length === 0 || proSync) && (
+          <div className="row wrap centered">
+            <button type="button" className="btn" onClick={() => setEditing("new")}>
+              Add a server
+            </button>
+          </div>
+        )
       )}
     </div>
   );
