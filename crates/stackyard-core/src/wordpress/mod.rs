@@ -275,7 +275,7 @@ impl WpSite {
         })
     }
 
-    fn write_config(&self, text: &str) -> Result<()> {
+    pub(crate) fn write_config(&self, text: &str) -> Result<()> {
         write_text(&self.config_file, text)
     }
 }

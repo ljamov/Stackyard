@@ -61,7 +61,7 @@
   "Browse tables, run queries, back up and restore MySQL, MariaDB and PostgreSQL": "Sfoglia tabelle, esegui query, salva e ripristina MySQL, MariaDB e PostgreSQL",
   "Browse…": "Sfoglia…",
   "Cache and queues": "Cache e code",
-  "Cache and queues (macOS and Linux)": "Cache e code (macOS e Linux)",
+  "Cache and queues, for WordPress object cache and Laravel cache, sessions and queues": "Cache e code, per la cache degli oggetti di WordPress e cache, sessioni e code di Laravel",
   "Caddy": "Caddy",
   "Can't be changed safely": "Non si può cambiare in sicurezza",
   "Cancel": "Annulla",

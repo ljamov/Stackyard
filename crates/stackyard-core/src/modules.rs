@@ -171,11 +171,10 @@ pub const MODULES: &[ModuleDef] = &[
         "redis",
         "Redis",
         Service,
-        "Cache and queues (macOS and Linux)",
+        "Cache and queues, for WordPress object cache and Laravel cache, sessions and queues",
         false,
         true,
-    )
-    .not_on(&[Os::Windows]),
+    ),
     module(
         "meilisearch",
         "Meilisearch",
