@@ -185,7 +185,7 @@ fn action_tools_stay_off_until_allowed() {
         "read_logs",
         "list_backups",
         "upload_ignore_list",
-        "list_wordpress_environments",
+        // list_wordpress_environments is Stackyard Pro's: not offered here.
         "wordpress_overview",
         "read_wordpress_log",
     ];
@@ -208,10 +208,12 @@ fn action_tools_stay_off_until_allowed() {
     assert_eq!(stopped["state"], "stopped");
 
     change_settings(&home, |s| set_allowed(s, "all", true).unwrap());
-    // list_tasks waits for the task scheduler, which starts off.
-    assert_eq!(tool_names(&mut server).len(), TOOLS.len() - 1);
+    // Stackyard Pro's tools are not offered without Pro; list_tasks waits for
+    // the task scheduler, which starts off.
+    let free = TOOLS.len() - pro::PRO_TOOLS.len();
+    assert_eq!(tool_names(&mut server).len(), free - 1);
     change_settings(&home, |s| s.set_module("scheduler", true).unwrap());
-    assert_eq!(tool_names(&mut server).len(), TOOLS.len());
+    assert_eq!(tool_names(&mut server).len(), free);
     change_settings(&home, |s| s.set_module("scheduler", false).unwrap());
     change_settings(&home, |s| set_allowed(s, "all", false).unwrap());
     assert_eq!(tool_names(&mut server), reads);

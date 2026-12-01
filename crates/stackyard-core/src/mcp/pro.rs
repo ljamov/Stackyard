@@ -1,6 +1,5 @@
 //! Where Stackyard Pro adds its MCP tools (the WordPress staging tools).
-//! The tools are listed either way; without Pro they answer that they are
-//! part of Stackyard Pro.
+//! The tools are only listed with the Pro module and an active licence.
 
 use std::path::Path;
 use std::sync::OnceLock;
@@ -31,6 +30,11 @@ static PRO: OnceLock<Box<dyn ProTools>> = OnceLock::new();
 /// Called once by Stackyard Pro when the app or `stackyard mcp` starts.
 pub fn register(tools: Box<dyn ProTools>) {
     let _ = PRO.set(tools);
+}
+
+/// Whether the Pro module registered its tools.
+pub(super) fn registered() -> bool {
+    PRO.get().is_some()
 }
 
 pub(super) fn call(ctx: &Ctx, tool: &str, args: &Args) -> Result<Value, String> {

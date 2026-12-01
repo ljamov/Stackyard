@@ -1235,7 +1235,8 @@ fn mcp(action: Option<McpAction>) -> stackyard_core::Result<()> {
         }
         Some(McpAction::Tools) => {
             let settings = Settings::load()?;
-            for tool in mcp::TOOLS {
+            let home = paths::home();
+            for tool in mcp::TOOLS.iter().filter(|t| mcp::offered(&home, t.name)) {
                 let state = match (tool.action, settings.mcp.allow.contains(tool.name)) {
                     (false, _) => "always",
                     (true, true) => "allowed",

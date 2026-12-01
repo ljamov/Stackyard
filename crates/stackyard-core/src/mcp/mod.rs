@@ -266,6 +266,9 @@ fn blocked(home: &Path, tool: &ToolInfo) -> Option<String> {
     if !settings.module_enabled("mcp") {
         return Some("The MCP server is switched off in Stackyard (Settings › Modules).".into());
     }
+    if !offered(home, tool.name) {
+        return Some(format!("{} is part of Stackyard Pro.", tool.title));
+    }
     if let Some(module) = tools::module_of(tool.name).filter(|m| !settings.module_enabled(m)) {
         let name = crate::modules::find(module).map_or(module, |m| m.name);
         return Some(format!(
@@ -283,6 +286,13 @@ fn blocked(home: &Path, tool: &ToolInfo) -> Option<String> {
 
 /// The tools an AI tool sees: none while the module is off, otherwise the
 /// tools that are always on plus the ones the user allowed.
+/// Whether this build offers the tool: Stackyard Pro's tools only exist with
+/// the Pro module and an active licence.
+pub fn offered(home: &Path, name: &str) -> bool {
+    !pro::PRO_TOOLS.contains(&name)
+        || (pro::registered() && crate::licence::has(home, "wordpress-live"))
+}
+
 pub fn visible_tools(home: &Path) -> Vec<&'static ToolInfo> {
     TOOLS
         .iter()

@@ -1353,6 +1353,7 @@ fn mcp_view() -> CmdResult<McpView> {
     let settings = Settings::load().map_err(err)?;
     let tools = mcp::TOOLS
         .iter()
+        .filter(|t| mcp::offered(&home, t.name))
         .map(|t| McpToolView {
             name: t.name,
             title: t.title,

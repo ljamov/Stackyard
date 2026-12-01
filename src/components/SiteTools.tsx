@@ -38,9 +38,7 @@ import { HtaccessRules } from "./HtaccessRules";
 import type { LiveAsk } from "./wordpress/Live";
 import { wp, type WpEnvironment } from "../lib/wordpress";
 import { Keep, useBusy, useRememberedTab, useShown } from "../lib/tabLife";
-import { PRO_INCLUDED } from "../pro";
 import { useProActive } from "../lib/licence";
-import { ProLocked } from "./ProSlot";
 
 function size(bytes: number) {
   if (bytes < 1024 ** 2) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
@@ -130,7 +128,7 @@ export function SiteTools({
       },
     isOn("sitechecks") && { id: "Preview", label: t("Preview"), icon: "play" },
     isOn("sitechecks") &&
-      PRO_INCLUDED && { id: "Checks", label: t("Checks"), icon: "search" },
+      proChecks && { id: "Checks", label: t("Checks"), icon: "search" },
     isOn("sitesettings") && {
       id: "Settings",
       label: t("Settings"),
@@ -144,7 +142,7 @@ export function SiteTools({
         icon: "databases",
       },
     isOn("sitebackups") &&
-      PRO_INCLUDED && { id: "Copies", label: t("Copies"), icon: "projects" },
+      proCopies && { id: "Copies", label: t("Copies"), icon: "projects" },
     (isOn("sitebackups") || isOn("sitetransfer")) && {
       id: "Backups",
       label: t("Backups"),
@@ -235,11 +233,7 @@ export function SiteTools({
         )}
         {has("Checks") && (
           <Keep shown={shown === "Checks"}>
-            {proChecks ? (
-              <SiteChecks site={site} />
-            ) : (
-              <ProLocked title={t("Checks")} />
-            )}
+            <SiteChecks site={site} />
           </Keep>
         )}
         {has("Settings") && (
@@ -259,11 +253,7 @@ export function SiteTools({
         )}
         {has("Copies") && (
           <Keep shown={shown === "Copies"}>
-            {proCopies ? (
-              <WorkCopies site={site} onChanged={onChanged} />
-            ) : (
-              <ProLocked title={t("Copies")} />
-            )}
+            <WorkCopies site={site} onChanged={onChanged} />
           </Keep>
         )}
         {has("Backups") && (
@@ -1350,13 +1340,7 @@ function ShareTab({ site }: { site: Site }) {
           this computer.
         </p>
       )}
-      {link?.url &&
-        PRO_INCLUDED &&
-        (proShare ? (
-          <ShareVisits domain={site.domain} />
-        ) : (
-          <ProLocked title={t("Visits through the link")} />
-        ))}
+      {link?.url && proShare && <ShareVisits domain={site.domain} />}
       {error && (
         <p className="error small" role="alert">
           {error}
