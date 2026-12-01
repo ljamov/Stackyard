@@ -347,7 +347,14 @@ export function browserApi(): Api {
     paths: ["C:\\Users\\you\\AppData\\Roaming\\Stackyard", "D:\\Stackyard"],
     processes: ["php-cgi.exe", "mariadbd.exe", "mysqld.exe", "caddy.exe"],
   };
-  let defender: DefenderStatus = { supported: true, wanted: preview, missing: preview, read_from_defender: false };
+  let defender: DefenderStatus = {
+    supported: true,
+    wanted: preview,
+    missing: preview,
+    read_from_defender: false,
+    command:
+      "Add-MpPreference -ExclusionPath @('C:\\Users\\you\\AppData\\Roaming\\Stackyard','D:\\Stackyard')\nAdd-MpPreference -ExclusionProcess @('php-cgi.exe','mariadbd.exe','mysqld.exe','caddy.exe')",
+  };
   let doctor: DoctorCheck[] = [
     { area: "web", level: "ok", title: "The web server is running", detail: "", fix: null },
     { area: "services", level: "ok", title: "No service stopped by a problem", detail: "", fix: null },
@@ -1260,9 +1267,8 @@ const savedFiles = new Set<string>(["blog.stack"]);
       sleep = { ...sleep, minutes, keep_databases, keep_php };
       return sleep;
     },
-    addDefenderExclusions: async () => {
-      await new Promise((r) => setTimeout(r, 400));
-      defender = { ...defender, missing: { paths: [], processes: [] } };
+    markDefenderExclusionsAdded: async () => {
+      defender = { ...defender, missing: { paths: [], processes: [] }, command: "" };
       return defender;
     },
     terminalStatus: async () => terminal,

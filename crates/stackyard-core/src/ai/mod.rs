@@ -854,17 +854,17 @@ pub fn shim_path(home: &Path, tool: &AiTool) -> PathBuf {
 /// Adds the command for `tool` next to `php` and `node`, when those are
 /// set up (Stackyard Shell is on).
 fn link_shim(home: &Path, tool: &AiTool) -> Result<()> {
-    let program = shims::program_path(home);
-    if !program.exists() {
+    if !shims::program_path(home).exists() {
         return Ok(());
     }
+    let target = shims::link_target(home);
     let shim = shim_path(home, tool);
     let io = |source| Error::Io {
         path: shim.clone(),
         source,
     };
     remove_file(&shim).map_err(io)?;
-    link(&program, &shim).map_err(io)
+    link(&target, &shim).map_err(io)
 }
 
 /// Re-creates the commands of installed tools, after the `stackyard`

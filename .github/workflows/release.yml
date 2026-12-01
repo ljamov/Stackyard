@@ -56,6 +56,7 @@ on:
       - src-tauri/tauri.release.conf.json
       - src-tauri/windows/**
       - src-tauri/src/perf.rs
+      - crates/stackyard-shim/**
       - .github/scripts/**
 
 concurrency:
@@ -131,10 +132,14 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          cargo build --release --locked -p stackyard-cli --target ${{ matrix.target }}
+          # The small shim behind php.exe, node.exe and the other commands
+          # (Windows); copies of the whole stackyard.exe set off Defender.
+          cargo build --release --locked -p stackyard-cli -p stackyard-shim --target ${{ matrix.target }}
           ext=""; [ "$RUNNER_OS" = Windows ] && ext=".exe"
           mkdir -p src-tauri/binaries
-          cp "target/${{ matrix.target }}/release/stackyard$ext" "src-tauri/binaries/stackyard-${{ matrix.target }}$ext"
+          for bin in stackyard stackyard-shim; do
+            cp "target/${{ matrix.target }}/release/$bin$ext" "src-tauri/binaries/$bin-${{ matrix.target }}$ext"
+          done
       - name: Prepare Windows signing
         if: runner.os == 'Windows' && env.WINDOWS_SIGNING == 'true'
         shell: bash

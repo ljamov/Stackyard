@@ -1,0 +1,14 @@
+[package]
+name = "stackyard-shim"
+description = "The small program behind php.exe, node.exe and the other commands in Stackyard's bin folder on Windows"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[[bin]]
+name = "stackyard-shim"
+path = "src/main.rs"
+
+[build-dependencies]
+embed-resource = "3"

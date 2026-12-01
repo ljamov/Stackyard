@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/stackyard-core", "crates/stackyard-cli", "crates/stackyard-pro", "src-tauri"]
+members = ["crates/stackyard-core", "crates/stackyard-cli", "crates/stackyard-pro", "crates/stackyard-shim", "src-tauri"]
 
 [workspace.package]
 version = "0.26.0"

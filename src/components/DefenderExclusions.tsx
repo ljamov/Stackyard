@@ -1,19 +1,19 @@
 import { useEffect, useState } from "react";
 import { api, errorText, type DefenderStatus } from "../lib/api";
 import { useT } from "../lib/i18n";
-import { useBusy } from "../lib/tabLife";
 
 /**
  * Windows Defender scans every file PHP opens, which makes the first load of
  * a big site take minutes on a slow disk. This card shows whether the sites'
  * folders, Stackyard's data and its servers are left out of the scans, and
- * adds what is missing behind one administrator prompt.
+ * gives the command that adds what is missing. Stackyard doesn't run it
+ * itself: a program changing Defender's settings is what malware does, and
+ * Defender blocks it and trusts the program less afterwards.
  */
 export function DefenderExclusions() {
   const t = useT();
   const [status, setStatus] = useState<DefenderStatus | null>(null);
-  const [adding, setAdding] = useState(false);
-  useBusy(adding);
+  const [copied, setCopied] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -27,15 +27,22 @@ export function DefenderExclusions() {
   const missing = [...status.missing.paths, ...status.missing.processes];
   const done = missing.length === 0;
 
-  async function add() {
-    setAdding(true);
-    setError(null);
+  async function copy() {
+    if (!status) return;
     try {
-      setStatus(await api.addDefenderExclusions());
+      await navigator.clipboard.writeText(status.command);
+      setCopied(true);
     } catch (e) {
       setError(errorText(e));
-    } finally {
-      setAdding(false);
+    }
+  }
+
+  async function markAdded() {
+    setError(null);
+    try {
+      setStatus(await api.markDefenderExclusionsAdded());
+    } catch (e) {
+      setError(errorText(e));
     }
   }
 
@@ -43,7 +50,7 @@ export function DefenderExclusions() {
     <section aria-labelledby="defender-h" className="card stack">
       <h2 id="defender-h">{t("Windows Defender exclusions")}</h2>
       <p className="muted">
-        {t("Defender scans every file PHP and the databases open, so the first load of a big site can take minutes. Leaving these folders and programs out of the scans makes sites load much faster. Windows asks for administrator rights once.")}
+        {t("Defender scans every file PHP and the databases open, so the first load of a big site can take minutes. Leaving these folders and programs out of the scans makes sites load much faster.")}
       </p>
       <div className="row wrap centered">
         <span className={`dot ${done ? "ok" : "warn"}`} aria-hidden="true" />
@@ -51,7 +58,7 @@ export function DefenderExclusions() {
           {done
             ? status.read_from_defender
               ? t("All set: Defender leaves these alone.")
-              : t("Added by Stackyard. (Windows only shows the list to administrators.)")
+              : t("Marked as added. (Windows only shows the list to administrators.)")
             : t("{count} not excluded yet", { count: missing.length })}
         </span>
       </div>
@@ -64,11 +71,20 @@ export function DefenderExclusions() {
         ))}
       </ul>
       {!done && (
-        <div className="row wrap">
-          <button type="button" className="btn primary" disabled={adding} onClick={add}>
-            {adding ? t("Waiting for Windows…") : t("Add exclusions")}
-          </button>
-        </div>
+        <>
+          <p className="small muted">
+            {t("Stackyard doesn't change Defender's settings itself, because Windows treats programs that do as malware. To add them: right-click the Start button, choose Terminal (Admin), paste this command and press Enter.")}
+          </p>
+          <pre className="small mono">{status.command}</pre>
+          <div className="row wrap">
+            <button type="button" className="btn primary" onClick={copy}>
+              {copied ? t("Copied") : t("Copy command")}
+            </button>
+            <button type="button" className="btn ghost" onClick={markAdded}>
+              {t("I've added them")}
+            </button>
+          </div>
+        </>
       )}
       {error && (
         <p className="error small" role="alert">
