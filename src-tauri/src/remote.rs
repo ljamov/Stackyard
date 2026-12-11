@@ -159,7 +159,10 @@ impl Drop for Busy {
 }
 
 #[tauri::command]
-pub async fn remote_connections(site: String, state: State<'_, RemoteState>) -> CmdResult<RemoteView> {
+pub async fn remote_connections(
+    site: String,
+    state: State<'_, RemoteState>,
+) -> CmdResult<RemoteView> {
     require("remote")?;
     view(&state, &site)
 }

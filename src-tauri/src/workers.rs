@@ -68,7 +68,10 @@ fn view(engine: &Engine, domain: &str) -> CmdResult<SiteWorkers> {
 }
 
 #[tauri::command]
-pub async fn site_workers(domain: String, engine: State<'_, Arc<Engine>>) -> CmdResult<SiteWorkers> {
+pub async fn site_workers(
+    domain: String,
+    engine: State<'_, Arc<Engine>>,
+) -> CmdResult<SiteWorkers> {
     require()?;
     view(&engine, &domain)
 }
