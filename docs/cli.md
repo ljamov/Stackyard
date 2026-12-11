@@ -18,6 +18,7 @@ stackyard sites remove shop
 stackyard sites backup blog           # files, database and settings in one zip (also backups, restore)
 stackyard sites export blog ~/blog.zip   # one file for another computer
 stackyard sites import ~/blog.zip     # add it there (--name, --path)
+stackyard sites live-paths shop       # settings a copied site brought from its live server; --fix, --undo
 stackyard system setup                # local domains and HTTPS, asks for your password once
 stackyard tld                         # show the domain ending
 stackyard tld .test                   # change it
@@ -83,6 +84,7 @@ stackyard wp pull shop.stack --level settings --yes
 stackyard wp push shop.stack --level everything --confirm shop --yes
 stackyard wp snapshots shop.stack                 # --undo <id> puts the site back
 stackyard wp unlink shop.stack                    # unlink a copy from its live site; --yes does it
+stackyard wp update-plugin shop.stack             # update Stackyard Connect on the live site
 stackyard wp install shop.stack --server "New host" --url https://example.com --confirm example.com --yes
 ```
 

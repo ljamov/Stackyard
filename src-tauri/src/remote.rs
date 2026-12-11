@@ -159,7 +159,7 @@ impl Drop for Busy {
 }
 
 #[tauri::command]
-pub fn remote_connections(site: String, state: State<'_, RemoteState>) -> CmdResult<RemoteView> {
+pub async fn remote_connections(site: String, state: State<'_, RemoteState>) -> CmdResult<RemoteView> {
     require("remote")?;
     view(&state, &site)
 }
@@ -399,7 +399,7 @@ pub fn remote_watch_stop(app: AppHandle, id: String) {
 
 /// Uploads that can be undone, newest first.
 #[tauri::command]
-pub fn remote_backups(id: String) -> CmdResult<Vec<history::Backup>> {
+pub async fn remote_backups(id: String) -> CmdResult<Vec<history::Backup>> {
     Ok(history::list(&paths::home(), &id))
 }
 
@@ -439,7 +439,7 @@ pub fn remote_stop(id: String, state: State<'_, RemoteState>) {
 /// One folder of the site's files, for the two-pane browser; `dir` is
 /// relative to the connection's local folder.
 #[tauri::command]
-pub fn remote_local_list(id: String, dir: String) -> CmdResult<Vec<remote::Entry>> {
+pub async fn remote_local_list(id: String, dir: String) -> CmdResult<Vec<remote::Entry>> {
     require("remote")?;
     let connection = connection(&id)?;
     let folder = remote::local_root(&connection, &site_folder(&connection.site)?);
@@ -448,7 +448,7 @@ pub fn remote_local_list(id: String, dir: String) -> CmdResult<Vec<remote::Entry
 
 /// The local folder a connection transfers, to start file pickers in.
 #[tauri::command]
-pub fn remote_local_folder(id: String) -> CmdResult<String> {
+pub async fn remote_local_folder(id: String) -> CmdResult<String> {
     let connection = connection(&id)?;
     let folder = remote::local_root(&connection, &site_folder(&connection.site)?);
     Ok(folder.display().to_string())
@@ -583,7 +583,7 @@ fn ignore_view(settings: &Settings, site: Option<&str>) -> IgnoreView {
 }
 
 #[tauri::command]
-pub fn upload_ignore(site: Option<String>) -> CmdResult<IgnoreView> {
+pub async fn upload_ignore(site: Option<String>) -> CmdResult<IgnoreView> {
     let settings = Settings::load().map_err(err)?;
     Ok(ignore_view(&settings, site.as_deref()))
 }
@@ -611,7 +611,7 @@ pub fn set_site_upload_ignore(site: String, list: Vec<String>) -> CmdResult<Igno
 
 /// The usable lines of a site's `.gitignore`, to add to its ignore list.
 #[tauri::command]
-pub fn site_gitignore(site: String) -> CmdResult<Vec<String>> {
+pub async fn site_gitignore(site: String) -> CmdResult<Vec<String>> {
     Ok(ignore::from_gitignore(&site_folder(&site)?))
 }
 

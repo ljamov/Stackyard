@@ -97,7 +97,7 @@ fn notes(site: &Site, requests: Vec<Request>) -> PreviewNotes {
 }
 
 #[tauri::command]
-pub fn preview_notes(domain: String) -> CmdResult<PreviewNotes> {
+pub async fn preview_notes(domain: String) -> CmdResult<PreviewNotes> {
     require("sitechecks")?;
     let (site, _) = find_site(&domain)?;
     let list = agents::requests(&site.path);

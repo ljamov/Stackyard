@@ -61,7 +61,7 @@ fn view(engine: &Engine, domain: &str) -> CmdResult<ProjectFileView> {
 }
 
 #[tauri::command]
-pub fn project_file(domain: String, engine: State<'_, Arc<Engine>>) -> CmdResult<ProjectFileView> {
+pub async fn project_file(domain: String, engine: State<'_, Arc<Engine>>) -> CmdResult<ProjectFileView> {
     view(&engine, &domain)
 }
 

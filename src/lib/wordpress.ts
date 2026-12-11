@@ -258,7 +258,10 @@ export type WpLiveLink = {
   works: boolean | null;
   problem: string | null;
   expired: boolean;
+  /** The plugin version that comes with Stackyard, when newer than the live site's. */
+  newer_plugin: string | null;
 };
+export type WpPluginUpdated = { from: string; to: string };
 export type WpSyncProgress = { domain: string; stage: WpCloneStage; message: string; done: number; total: number };
 export type WpPostsMoved = { posts: number; files: number; warnings: WpMoveWarning[]; undo: string };
 
@@ -346,6 +349,8 @@ export interface WpApi {
   liveLink(domain: string): Promise<WpLiveLink>;
   /** Saves a new Stackyard Connect code in place of the one that stopped working. */
   liveSetCode(domain: string, code: string): Promise<WpLiveLink>;
+  /** Sends the Stackyard Connect plugin that comes with Stackyard to the live site, over its older one. */
+  updatePlugin(domain: string): Promise<WpPluginUpdated>;
   /** Opens the live site this copy was cloned from, or its wp-admin, in the browser. */
   openLive(domain: string, admin: boolean): Promise<void>;
   pull(domain: string, choice: WpMergeChoice): Promise<WpPulled>;
@@ -438,6 +443,7 @@ const tauriWp: WpApi = {
   openLive: (domain, admin) => invoke("pro_wp_open_live", { domain, admin }),
   liveLink: (domain) => invoke("pro_wp_live_link", { domain }),
   liveSetCode: (domain, code) => invoke("pro_wp_live_set_code", { domain, code }),
+  updatePlugin: (domain) => invoke("pro_wp_update_plugin", { domain }),
   pull: (domain, choice) => invoke("pro_wp_pull", { domain, choice }),
   install: (domain, connection, url, confirm) => invoke("pro_wp_install", { domain, connection, url, confirm }),
   installPreview: (domain) => invoke("pro_wp_install_preview", { domain }),
@@ -941,8 +947,14 @@ function mockWp(): WpApi {
     liveSetCode: async (_domain, code) => {
       await wait(800);
       if (!code.startsWith("stackyard-connect:")) throw new Error("this is not a Stackyard Connect code; copy it from Tools › Stackyard Connect on the live site");
-      liveLinkMock = { ...liveLinkMock, works: true, expired: false, problem: null, can_push: true, plugin: "0.3.0" };
+      liveLinkMock = { ...liveLinkMock, works: true, expired: false, problem: null, can_push: true, plugin: "0.5.0", newer_plugin: "0.6.0" };
       return liveLinkMock;
+    },
+    updatePlugin: async () => {
+      await wait(1500);
+      const from = liveLinkMock.plugin ?? "";
+      liveLinkMock = { ...liveLinkMock, plugin: "0.6.0", newer_plugin: null };
+      return { from, to: "0.6.0" };
     },
     openLive: async (_domain, admin) => void window.open(admin ? "https://shop.example/wp-admin/" : "https://shop.example/", "_blank", "noopener"),
     syncStop: async () => {},
@@ -979,6 +991,7 @@ let liveLinkMock: WpLiveLink = {
   works: false,
   problem: "the live site said: This connection code is not valid any more. Make a new one on Tools › Stackyard Connect.",
   expired: true,
+  newer_plugin: null,
 };
 const liveBackups: WpLiveBackup[] = [
   { id: "1792600000", domain: "legacy.stack", created_at: Date.now() / 1000 - 172800, database: ["database/wp_posts.sql.gz"], saved: ["wp-content/themes/shop/style.css"], added: [], bytes: 2.9e8 },

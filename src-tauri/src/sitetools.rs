@@ -106,7 +106,7 @@ pub struct SiteSettingsView {
 }
 
 #[tauri::command]
-pub fn site_settings(domain: String) -> CmdResult<SiteSettingsView> {
+pub async fn site_settings(domain: String) -> CmdResult<SiteSettingsView> {
     let (site, parked) = find_site(&domain)?;
     let detected = detect::detect(&site.path);
     let detected_database = sitepack::site_database(&Site {
@@ -291,7 +291,7 @@ pub async fn move_site(app: AppHandle, domain: String, into: String) -> CmdResul
 }
 
 #[tauri::command]
-pub fn site_backups(domain: String) -> Vec<SiteBackup> {
+pub async fn site_backups(domain: String) -> Vec<SiteBackup> {
     sitepack::backups(&paths::home(), &domain)
 }
 
@@ -397,7 +397,7 @@ pub struct SiteFileView {
 
 /// What a site file holds, before it is imported.
 #[tauri::command]
-pub fn inspect_site_file(path: String) -> CmdResult<SiteFileView> {
+pub async fn inspect_site_file(path: String) -> CmdResult<SiteFileView> {
     let manifest = sitepack::read_manifest(std::path::Path::new(&path)).map_err(err)?;
     let settings = Settings::load().map_err(err)?;
     let site = &manifest.site;
@@ -802,6 +802,13 @@ pub async fn site_live_paths(domain: String) -> CmdResult<livepaths::Report> {
     blocking(move || livepaths::scan_site(&ServiceManager::open(), &domain).map_err(err)).await
 }
 
+/// PHP sites whose settings name folders only their live server has, for a
+/// warning in the Sites list.
+#[tauri::command]
+pub async fn sites_needing_live_paths_fix() -> CmdResult<Vec<String>> {
+    blocking(move || livepaths::sites_needing_fix(&ServiceManager::open()).map_err(err)).await
+}
+
 /// Asks the site's PHP for its home page, to see an error PHP only puts in the page.
 #[tauri::command]
 pub async fn check_site_page(domain: String) -> CmdResult<livepaths::Check> {
@@ -861,7 +868,7 @@ pub async fn duplicate_site(app: AppHandle, domain: String, name: String) -> Cmd
 }
 
 #[tauri::command]
-pub fn list_blueprints() -> Vec<stackyard_core::sitecopy::Blueprint> {
+pub async fn list_blueprints() -> Vec<stackyard_core::sitecopy::Blueprint> {
     stackyard_core::sitecopy::blueprints(&paths::home())
 }
 
@@ -958,7 +965,7 @@ pub async fn reset_wordpress(app: AppHandle, domain: String) -> CmdResult<String
 
 /// The web server runs and so does each process that runs only for the site.
 #[tauri::command]
-pub fn site_running(domain: String, engine: State<'_, Arc<Engine>>) -> CmdResult<bool> {
+pub async fn site_running(domain: String, engine: State<'_, Arc<Engine>>) -> CmdResult<bool> {
     let (site, _) = find_site(&domain)?;
     Ok(engine.site_running(&site))
 }

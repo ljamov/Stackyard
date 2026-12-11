@@ -12,7 +12,7 @@ use tauri::{AppHandle, Manager};
 use crate::{err, CmdResult};
 
 #[tauri::command]
-pub fn php_settings(version: String) -> CmdResult<PhpSettings> {
+pub async fn php_settings(version: String) -> CmdResult<PhpSettings> {
     phpconfig::read(&paths::home(), &version).map_err(err)
 }
 

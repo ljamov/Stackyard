@@ -25,6 +25,9 @@ export function LiveLinkStatus({ domain, way, round }: { domain: string; way: Wp
   useBusy(saving);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
+  const [updating, setUpdating] = useState(false);
+  const [updated, setUpdated] = useState<string | null>(null);
+  useBusy(updating);
   const check = useCallback(() => {
     setChecking(true);
     wp.liveLink(domain)
@@ -47,6 +50,21 @@ export function LiveLinkStatus({ domain, way, round }: { domain: string; way: Wp
       setError(errorText(e));
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function updatePlugin() {
+    setUpdating(true);
+    setError(null);
+    setUpdated(null);
+    try {
+      const done = await wp.updatePlugin(domain);
+      setUpdated(done.to);
+      check();
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setUpdating(false);
     }
   }
 
@@ -85,11 +103,26 @@ export function LiveLinkStatus({ domain, way, round }: { domain: string; way: Wp
           )
         )}
       </div>
+      {link.works && link.newer_plugin && (
+        <div className="row wrap centered">
+          <span className="small">
+            {t("Stackyard Connect {version} is ready for the live site, with faster uploads and fixes.", { version: link.newer_plugin })}
+          </span>
+          {link.can_push ? (
+            <button type="button" className="btn small primary" disabled={updating} onClick={() => void updatePlugin()}>
+              {updating ? t("Updating the plugin…") : t("Update the plugin")}
+            </button>
+          ) : (
+            <span className="muted small">{t("To update it from here, use a code with “Also let Stackyard push changes” ticked.")}</span>
+          )}
+        </div>
+      )}
+      {updated && <p className="notice small">{t("The live site now has Stackyard Connect {version}.", { version: updated })}</p>}
       {saved && link.works && <p className="notice small">{t("The new code works. Find the changes again to go on.")}</p>}
       {broken && (
         <p className="warn small">
           {link.expired
-            ? t("The connection code Stackyard has stopped working: it was stopped on the live site, a newer code replaced it, or it ran out after a day without use or a week after it was made.")
+            ? t("The connection code Stackyard has stopped working: it was stopped on the live site, a newer code replaced it, or it ran out (after a day without use, a week after it was made, or longer for a code made to last 30 days).")
             : t("The live site did not answer through the plugin: {problem}", { problem: link.problem ?? "" })}
         </p>
       )}

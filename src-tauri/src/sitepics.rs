@@ -128,20 +128,49 @@ fn status_of(engine: &Engine, domain: &str) -> CmdResult<Option<SiteDb>> {
 }
 
 /// The database a site uses, the server that holds it and whether it runs.
+/// On a worker thread: finding the site reads its folder.
 #[tauri::command]
-pub fn site_database(app: AppHandle, domain: String) -> CmdResult<Option<SiteDb>> {
-    status_of(&app.state::<Arc<Engine>>(), &domain)
+pub async fn site_database(app: AppHandle, domain: String) -> CmdResult<Option<SiteDb>> {
+    let engine = app.state::<Arc<Engine>>().inner().clone();
+    tauri::async_runtime::spawn_blocking(move || status_of(&engine, &domain))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// Every site's database by domain, for the Sites list: the sites are found
+/// once for the whole list instead of once a row.
+#[tauri::command]
+pub async fn site_databases(
+    app: AppHandle,
+) -> CmdResult<std::collections::BTreeMap<String, SiteDb>> {
+    let engine = app.state::<Arc<Engine>>().inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let home = paths::home();
+        let running = |id: &str| engine.state(id).is_up();
+        let sites = stackyard_core::services::ServiceManager::open()
+            .user_sites()
+            .map_err(err)?;
+        Ok(sites
+            .into_iter()
+            .filter_map(|s| {
+                let domain = s.site.domain();
+                sitedb::status(&home, &s.site, &running).map(|db| (domain, db))
+            })
+            .collect())
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 /// The site's size as last measured, at once; `None` until it is measured.
 #[tauri::command]
-pub fn site_size(domain: String) -> Option<sitesize::SiteSize> {
+pub async fn site_size(domain: String) -> Option<sitesize::SiteSize> {
     sitesize::cached(&paths::home(), &domain)
 }
 
 /// Every site's size as last measured, by domain, for the Sites list.
 #[tauri::command]
-pub fn site_sizes() -> std::collections::BTreeMap<String, sitesize::SiteSize> {
+pub async fn site_sizes() -> std::collections::BTreeMap<String, sitesize::SiteSize> {
     sitesize::all_cached(&paths::home())
 }
 

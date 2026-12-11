@@ -87,7 +87,7 @@ pub async fn custom_service_action(
 }
 
 #[tauri::command]
-pub fn custom_service_log(engine: State<'_, Arc<Engine>>, id: String) -> CmdResult<Vec<String>> {
+pub async fn custom_service_log(engine: State<'_, Arc<Engine>>, id: String) -> CmdResult<Vec<String>> {
     engine
         .supervisor()
         .tail_log(&customsvc::process_id(&id), 300)
