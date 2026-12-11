@@ -5429,15 +5429,18 @@ dependencies = [
  "libc",
  "portable-pty",
  "qrcode",
+ "quote",
  "serde",
  "serde_json",
  "stackyard-core",
  "stackyard-pro",
+ "syn 2.0.119",
  "tauri",
  "tauri-build",
  "tauri-plugin-dialog",
  "tauri-plugin-notification",
  "tauri-plugin-updater",
+ "toml 0.8.23",
  "windows-sys 0.61.2",
 ]
 
@@ -5447,6 +5450,7 @@ version = "0.27.0"
 dependencies = [
  "clap",
  "ctrlc",
+ "serde_json",
  "stackyard-core",
  "stackyard-pro",
 ]
@@ -5479,6 +5483,7 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "toml 0.8.23",
+ "toml_edit 0.22.27",
  "ureq",
  "webp",
  "windows-sys 0.61.2",

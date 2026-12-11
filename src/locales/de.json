@@ -920,5 +920,12 @@
   "The server this copy was linked to was removed, so it can't push or pull. Use another saved server for {url}, or link the copy to another host.": "Der Server, mit dem diese Kopie verbunden war, wurde entfernt, daher kann sie nicht pushen oder pullen. Verwende einen anderen gespeicherten Server für {url} oder verbinde die Kopie mit einem anderen Host.",
   "Up to {count} files ({size}) are sent; files the host already has as they are here are left out.": "Bis zu {count} Dateien ({size}) werden gesendet; Dateien, die der Host schon genau so hat, werden ausgelassen.",
   "These aren't part of WordPress and would go to the host too. Keep them here?": "Diese gehören nicht zu WordPress und würden auch auf den Host gehen. Hier behalten?",
-  "Continue sends only what is still missing: files already on the host as they are here are left out.": "Fortsetzen sendet nur, was noch fehlt: Dateien, die schon genau so auf dem Host sind, werden ausgelassen."
+  "Continue sends only what is still missing: files already on the host as they are here are left out.": "Fortsetzen sendet nur, was noch fehlt: Dateien, die schon genau so auf dem Host sind, werden ausgelassen.",
+  "Find what Stackyard can do": "Finden, was Stackyard kann",
+  "Read from Stackyard": "Aus Stackyard lesen",
+  "Do anything in Stackyard": "Alles in Stackyard tun",
+  "Allow everything": "Alles erlauben",
+  "Turn all off": "Alle ausschalten",
+  "Add to every app found": "Zu jeder gefundenen App hinzufügen",
+  "ChatGPT on the web": "ChatGPT im Web"
 }

@@ -7,6 +7,7 @@
 //! MySQL and MariaDB databases, and work on local WordPress sites.
 
 pub mod activity;
+mod appbridge;
 pub mod approval;
 pub mod clients;
 pub mod pro;
@@ -52,7 +53,12 @@ and services such as the Caddy web server, MySQL, MariaDB, PostgreSQL, Redis and
 Use the list tools to see what is set up, and read_logs or read_wordpress_log to find out \
 why something fails. For WordPress sites, try changes on a staging and merge it. Tools that \
 change things, and querying databases, appear only after the user allows them in Stackyard. \
-Pushing to or pulling from a live site is left to the user.";
+Everything else the user can do in the Stackyard app, you can do too: find_app_actions \
+finds it by words (\"wordpress plugin\", \"share site\", \"git push\"), get_app_info runs the ones \
+that only read, and run_app_action runs any of them. So never ask the user to click something in \
+Stackyard: find the action and run it. Risky actions (deleting, restoring, pushing to a live \
+site, git push, sharing on the internet) show the user an approval card in Stackyard and wait \
+for their answer.";
 
 /// One connection with an AI tool.
 pub struct Server {
@@ -215,6 +221,7 @@ impl Server {
                 &tools::Ctx {
                     home: &self.home,
                     program: &self.program,
+                    client: &self.client,
                 },
                 tool,
                 &args,
@@ -341,6 +348,11 @@ pub struct ClientSetup {
     pub claude_code: String,
     /// The `mcpServers` entry Cursor, Claude Desktop, Windsurf and others read.
     pub json: String,
+    /// The command that adds it to Codex and the ChatGPT desktop app.
+    pub codex: String,
+    /// ChatGPT on the web reaches it through OpenAI's tunnel-client, on
+    /// this computer: the commands that set it up and run it.
+    pub chatgpt_web: String,
 }
 
 /// Prefers the copy in `<home>/bin` that the app keeps up to date, so the
@@ -361,6 +373,11 @@ pub fn client_setup(home: &Path, fallback: &Path) -> ClientSetup {
     let json = json!({ "mcpServers": { "stackyard": { "command": shown, "args": ["mcp"] } } });
     ClientSetup {
         claude_code: format!("claude mcp add --scope user stackyard -- {quoted} mcp"),
+        codex: format!("codex mcp add stackyard -- {quoted} mcp"),
+        chatgpt_web: format!(
+            "tunnel-client init --sample sample_mcp_stdio_local --profile stackyard --tunnel-id <your tunnel id> --mcp-command \"{} mcp\"\ntunnel-client run --profile stackyard",
+            if shown.contains(' ') { format!("'{shown}'") } else { shown.clone() }
+        ),
         json: serde_json::to_string_pretty(&json).unwrap_or_default(),
         program,
     }

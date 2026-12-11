@@ -112,9 +112,12 @@ stackyard ai remove claude
 
 ```sh
 stackyard mcp setup                   # how to add Stackyard to Claude Code, Cursor and others
+stackyard mcp connect all             # add it to every AI app on this computer (or one: connect codex)
 stackyard mcp tools                   # what AI tools may do
 stackyard mcp allow start_service     # or `allow all`; `deny` turns it off again
 stackyard mcp log                     # what AI tools did
+stackyard app find wordpress users    # anything the app can do: find an action...
+stackyard app run wp_users '{"domain": "shop.stack"}'   # ...and run it (risky ones ask in the app)
 ```
 
 ## Disk space and modules

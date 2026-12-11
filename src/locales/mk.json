@@ -1032,5 +1032,12 @@
   "The server this copy was linked to was removed, so it can't push or pull. Use another saved server for {url}, or link the copy to another host.": "Серверот со кој беше поврзана оваа копија е отстранет, па таа не може да испраќа ниту да презема. Користете друг зачуван сервер за {url} или поврзете ја копијата со друг хостинг.",
   "Up to {count} files ({size}) are sent; files the host already has as they are here are left out.": "Се испраќаат до {count} датотеки ({size}); датотеките што хостингот веќе ги има исти како тука се прескокнуваат.",
   "These aren't part of WordPress and would go to the host too. Keep them here?": "Ова не е дел од WordPress и исто така би отишло на хостингот. Да остане тука?",
-  "Continue sends only what is still missing: files already on the host as they are here are left out.": "Продолжи го испраќа само она што уште недостасува: датотеките што се веќе на хостингот исти како тука се прескокнуваат."
+  "Continue sends only what is still missing: files already on the host as they are here are left out.": "Продолжи го испраќа само она што уште недостасува: датотеките што се веќе на хостингот исти како тука се прескокнуваат.",
+  "Find what Stackyard can do": "Најди што може Stackyard",
+  "Read from Stackyard": "Читај од Stackyard",
+  "Do anything in Stackyard": "Направи сѐ во Stackyard",
+  "Allow everything": "Дозволи сѐ",
+  "Turn all off": "Исклучи сѐ",
+  "Add to every app found": "Додај во секоја пронајдена апликација",
+  "ChatGPT on the web": "ChatGPT на веб"
 }

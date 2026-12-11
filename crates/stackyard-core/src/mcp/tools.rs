@@ -69,6 +69,21 @@ const fn private_read(
 
 pub const TOOLS: &[ToolInfo] = &[
     read(
+        "find_app_actions",
+        "Find what Stackyard can do",
+        "Finds actions of the Stackyard app by words, e.g. \"wordpress plugin\", \"php setting\", \"share site\", \"git\", \"scheduled task\" or an action's exact name. Every button in the app is one of these actions, so anything the user could do by hand you can do with get_app_info (actions that only read) or run_app_action. Returns each action's name, what it does, its arguments with their types (and the fields of structured ones) and its kind: read, private (reads the user's data), change, risky (asks the user first) or live (touches a live server or the internet; always asks). With no words, lists every action's name by area.",
+    ),
+    read(
+        "get_app_info",
+        "Read from Stackyard",
+        "Runs a Stackyard app action whose kind is read (from find_app_actions) and returns its answer, e.g. action wp_overview with args {\"domain\": \"shop.stack\"}. Changes nothing.",
+    ),
+    action(
+        "run_app_action",
+        "Do anything in Stackyard",
+        "Runs any Stackyard app action (from find_app_actions) with its arguments by name and returns its answer, exactly as when the user clicks it. Risky actions (deleting, restoring, overwriting) and live ones (a live server, git push, sharing on the internet) wait until the user approves them on a card in Stackyard; if they say no, the answer says so. The app is started in the tray if it is not open.",
+    ),
+    read(
         "site_health",
         "Check for problems",
         "Checks what usually goes wrong: the web server, services that stopped, local names and HTTPS, PHP versions sites need, site databases, missing site folders, free disk space and huge WordPress debug logs. Returns each check with a fix the user can apply in Stackyard.",
@@ -576,6 +591,20 @@ pub fn input_schema(name: &str) -> Value {
             }),
             &["site"],
         ),
+        "find_app_actions" => (
+            json!({
+                "query": { "type": "string", "description": "Words to look for, e.g. \"wordpress users\", or an action's name; leave out to list every action's name" },
+                "limit": { "type": "integer", "minimum": 1, "maximum": 50, "default": 12, "description": "How many actions at most" },
+            }),
+            &[],
+        ),
+        "get_app_info" | "run_app_action" => (
+            json!({
+                "action": { "type": "string", "description": "The action's name from find_app_actions, e.g. wp_users" },
+                "args": { "type": "object", "description": "The action's arguments by name, e.g. {\"domain\": \"shop.stack\"}; leave out when it has none", "additionalProperties": true },
+            }),
+            &["action"],
+        ),
         _ => (json!({}), &[]),
     };
     json!({
@@ -606,6 +635,8 @@ const MAX_VALUE: usize = 2000;
 pub struct Ctx<'a> {
     pub home: &'a Path,
     pub program: &'a Path,
+    /// The AI tool, as it named itself.
+    pub client: &'a str,
 }
 
 /// What a call did: a short description for the activity log, and the
@@ -658,6 +689,9 @@ pub(super) fn call(ctx: &Ctx, tool: &ToolInfo, args: &Args) -> Outcome {
         "read_wordpress_log" => wordpress::read_log(ctx, args),
         "set_wordpress_debug" => wordpress::set_debug(ctx, args),
         "run_wp_cli" => wordpress::run_cli(ctx, args),
+        "find_app_actions" => super::appbridge::find(ctx, args),
+        "get_app_info" => super::appbridge::run(ctx, args, true),
+        "run_app_action" => super::appbridge::run(ctx, args, false),
         name if super::pro::PRO_TOOLS.contains(&name) => super::pro::call(ctx, name, args),
         other => Err(format!("unknown tool {other}")),
     };
@@ -748,6 +782,19 @@ pub(super) fn summarize(tool: &str, args: &Args) -> String {
             }
         ),
         "destroy_wordpress_staging" => text("staging").to_string(),
+        "find_app_actions" => args
+            .get("query")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string(),
+        "get_app_info" | "run_app_action" => format!(
+            "{} {}",
+            text("action"),
+            args.get("args")
+                .filter(|a| a.as_object().is_some_and(|m| !m.is_empty()))
+                .map(super::appbridge::short_args)
+                .unwrap_or_default()
+        ),
         _ => String::new(),
     }
     .chars()

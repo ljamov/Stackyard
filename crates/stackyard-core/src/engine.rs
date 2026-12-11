@@ -446,6 +446,11 @@ impl Engine {
                     self.stop_all();
                     return Response::HandedOver { running };
                 }
+                Request::Actions | Request::Invoke { .. } => {
+                    return Response::Failed {
+                        message: "this needs the Stackyard app; open it and try again".into(),
+                    }
+                }
                 Request::Approve { .. } => return Response::Failed {
                     message:
                         "this needs your approval in the Stackyard app; open the app and try again"

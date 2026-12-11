@@ -163,6 +163,25 @@ enum Command {
         #[command(subcommand)]
         action: Option<AiAction>,
     },
+    /// Do anything the Stackyard app can do: `app find <words>`, then `app run <action> [json]`
+    #[command(
+        after_help = "Every button in the app is an action. `stackyard app` lists them by area, `stackyard app find wordpress users` shows matching ones with their arguments, and `stackyard app run wp_users '{\"domain\": \"shop.stack\"}'` runs one and prints its answer as JSON. Risky actions wait for your approval in the app. The app is started in the tray if it is not open."
+    )]
+    App {
+        #[command(subcommand)]
+        action: Option<AppAction>,
+    },
+}
+
+#[derive(Subcommand)]
+enum AppAction {
+    /// Show actions matching these words, with their arguments
+    Find { words: Vec<String> },
+    /// Run an action; arguments as a JSON object
+    Run {
+        action: String,
+        args: Option<String>,
+    },
 }
 
 #[derive(Subcommand)]
@@ -248,6 +267,8 @@ enum TasksAction {
 enum McpAction {
     /// Show how to add Stackyard to Claude Code, Cursor and other AI tools
     Setup,
+    /// Add Stackyard to an AI app's settings (claude-desktop, claude-code, codex, cursor...), or `connect all` for every app found
+    Connect { app: String },
     /// List the tools AI tools get, and which actions are allowed
     Tools,
     /// Let AI tools use an action, e.g. `allow start_service`, or `allow all`
@@ -1072,6 +1093,7 @@ fn run(cli: Cli) -> stackyard_core::Result<()> {
         Command::Mcp { action } => mcp(action)?,
         Command::Wp { args } => wp::run(args)?,
         Command::Ai { action } => ai_tools(action)?,
+        Command::App { action } => app_actions(action)?,
         Command::Tld { value: None } => println!("{}", Settings::load()?.tld),
         Command::Tld { value: Some(value) } => {
             let mut settings = Settings::load()?;
@@ -1221,6 +1243,40 @@ fn db(postgres: bool, action: Option<DbAction>) -> stackyard_core::Result<()> {
     Ok(())
 }
 
+fn app_actions(action: Option<AppAction>) -> stackyard_core::Result<()> {
+    use stackyard_core::appactions;
+    let home = paths::home();
+    let show = |value: &serde_json::Value| {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(value).unwrap_or_default()
+        );
+    };
+    match action {
+        None => show(&appactions::search(&appactions::list(&home)?, "", 0)),
+        Some(AppAction::Find { words }) => show(&appactions::search(
+            &appactions::list(&home)?,
+            &words.join(" "),
+            20,
+        )),
+        Some(AppAction::Run { action, args }) => {
+            let args = match args {
+                None => serde_json::json!({}),
+                Some(text) => serde_json::from_str(&text).map_err(|e| {
+                    stackyard_core::Error::Control(format!("the arguments are not JSON: {e}"))
+                })?,
+            };
+            show(&appactions::invoke(
+                &home,
+                &action,
+                args,
+                "stackyard command",
+            )?);
+        }
+    }
+    Ok(())
+}
+
 fn mcp(action: Option<McpAction>) -> stackyard_core::Result<()> {
     let home = paths::home();
     match action {
@@ -1241,12 +1297,33 @@ fn mcp(action: Option<McpAction>) -> stackyard_core::Result<()> {
                 println!("First switch the MCP server on: stackyard modules on mcp\n");
             }
             println!("Claude Code:\n  {}\n", setup.claude_code);
+            println!("Codex and the ChatGPT desktop app:\n  {}\n", setup.codex);
             println!("Cursor (~/.cursor/mcp.json), Claude Desktop, Windsurf and others:");
             println!("{}\n", setup.json);
+            println!(
+                "ChatGPT on the web, through OpenAI's tunnel-client:\n{}\n",
+                setup.chatgpt_web
+            );
+            println!("Or add it to every AI app on this computer: stackyard mcp connect all\n");
             println!(
                 "AI tools can read sites, services, runtimes and logs. To let them make changes,"
             );
             println!("allow actions with `stackyard mcp allow <tool>`; see `stackyard mcp tools`.");
+        }
+        Some(McpAction::Connect { app }) => {
+            let program = mcp::client_setup(&home, &own_program()?).program;
+            let apps = if app == "all" {
+                mcp::clients::add_to_all_found(&program)?
+            } else {
+                vec![mcp::clients::add(&app, &program)?]
+            };
+            for a in apps.iter().filter(|a| a.added) {
+                println!("{}: added ({})", a.name, a.file.display());
+            }
+            if apps.iter().all(|a| !a.added) {
+                println!("No AI app was found on this computer.");
+            }
+            println!("Restart the AI app to see Stackyard.");
         }
         Some(McpAction::Tools) => {
             let settings = Settings::load()?;

@@ -3,6 +3,7 @@
 
 pub mod agents;
 pub mod ai;
+pub mod appactions;
 pub mod apps;
 pub mod archive;
 pub mod catalog;
