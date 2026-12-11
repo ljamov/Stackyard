@@ -4,7 +4,7 @@ import { secretsIn } from "../../lib/secrets";
 import { SecretWarning } from "../SecretWarning";
 import { ChangeTree, rememberUnticked, startTicked, type TreeItem } from "../ChangeTree";
 import { ExternalLink } from "../ExternalLink";
-import { api, errorText } from "../../lib/api";
+import { api, errorText, type RemoteConnection } from "../../lib/api";
 import { useT } from "../../lib/i18n";
 import {
   wp,
@@ -85,21 +85,152 @@ export function LiveSiteTab({
   live,
   ask,
   onEditIgnore,
+  onRelinked,
 }: {
   domain: string;
   live: Live;
   ask?: LiveAsk | null;
   /** Opens the site's ignore list. */
   onEditIgnore?: () => void;
+  /** The copy was unlinked from its live site, or linked to another server. */
+  onRelinked?: () => void;
 }) {
+  const t = useT();
   const [main, setMain] = useState<string | null>(null);
+  const [servers, setServers] = useState<RemoteConnection[] | null>(null);
   useEffect(() => {
     wp.stagings(domain)
       .then((envs) => setMain(envs.main))
       .catch(() => setMain(domain));
-  }, [domain]);
+    api
+      .remoteConnections(domain)
+      .then((d) => setServers(d.connections))
+      .catch(() => setServers(null));
+  }, [domain, live.connection]);
   if (!main) return null;
-  return <LivePanel key={ask?.at ?? 0} domain={domain} main={main} live={live} ask={ask ?? undefined} onEditIgnore={onEditIgnore} />;
+  // Linked through a server that was removed since: nothing here can reach it.
+  const gone = live.route !== "files" && servers !== null && !servers.some((c) => c.id === live.connection);
+  if (gone) {
+    return (
+      <section className="stack" aria-label={t("Live site")}>
+        <h3 className="small">{t("Live site")}</h3>
+        <p className="muted small">
+          <ExternalLink url={live.url} />
+        </p>
+        <ServerGone domain={domain} live={live} servers={servers ?? []} onDone={() => onRelinked?.()} />
+      </section>
+    );
+  }
+  return (
+    <>
+      <LivePanel key={ask?.at ?? 0} domain={domain} main={main} live={live} ask={ask ?? undefined} onEditIgnore={onEditIgnore} />
+      {main === domain && <LinkAnotherHost domain={domain} live={live} onDone={() => onRelinked?.()} />}
+    </>
+  );
+}
+
+/** The address a plugin connection's host (its code) or another server's address gives the site, for matching. */
+function hostName(url: string) {
+  const m = /^(?:https?:\/\/)?([^/?#:\s]+)/i.exec(url.trim());
+  return m ? m[1].toLowerCase().replace(/^www\./, "") : "";
+}
+
+/** Shown when the server a copy was linked through was removed: link it to
+ * another saved server of the same site, or unlink it to put it on another host. */
+function ServerGone({ domain, live, servers, onDone }: { domain: string; live: Live; servers: RemoteConnection[]; onDone: () => void }) {
+  const t = useT();
+  const same = servers.filter((c) => c.protocol !== "plugin" || hostName(c.host) === hostName(live.url));
+  const [pick, setPick] = useState(same[0]?.id ?? "");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  async function relink() {
+    setBusy(true);
+    setError(null);
+    try {
+      await wp.relinkLive(domain, pick);
+      onDone();
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <div className="stack">
+      <p className="notice small" role="status">
+        {t("The server this copy was linked to was removed, so it can't push or pull. Use another saved server for {url}, or link the copy to another host.", { url: live.url })}
+      </p>
+      {same.length > 0 && (
+        <div className="row">
+          <select aria-label={t("Server")} value={pick} onChange={(e) => setPick(e.target.value)}>
+            {same.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name} · {c.host}
+              </option>
+            ))}
+          </select>
+          <button type="button" className="btn small" disabled={!pick || busy} onClick={() => void relink()}>
+            {t("Use this server")}
+          </button>
+        </div>
+      )}
+      <LinkAnotherHost domain={domain} live={live} onDone={onDone} open />
+      {error && (
+        <p className="error small" role="alert">
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** Unlinks the copy from its live site so it can be put on another host. */
+function LinkAnotherHost({ domain, live, onDone, open = false }: { domain: string; live: Live; onDone: () => void; open?: boolean }) {
+  const t = useT();
+  const [asking, setAsking] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  async function unlink() {
+    setBusy(true);
+    setError(null);
+    try {
+      await wp.unlinkLive(domain);
+      onDone();
+    } catch (e) {
+      setError(errorText(e));
+      setBusy(false);
+    }
+  }
+  return (
+    <div className="stack tight">
+      {asking ? (
+        <>
+          <p className="notice small">
+            {t("Unlink this copy from {url}? Nothing on that host is changed or deleted, and its backups stay here. You can then put the copy on another host.", { url: live.url })}
+          </p>
+          <div className="row">
+            <button type="button" className="btn small danger" disabled={busy} onClick={() => void unlink()}>
+              {t("Unlink and choose another host")}
+            </button>
+            <button type="button" className="btn small" disabled={busy} onClick={() => setAsking(false)}>
+              {t("Cancel")}
+            </button>
+          </div>
+        </>
+      ) : (
+        <div className="row">
+          <button type="button" className={open ? "btn small" : "btn small ghost"} onClick={() => setAsking(true)}>
+            {t("Link to another host…")}
+          </button>
+        </div>
+      )}
+      {error && (
+        <p className="error small" role="alert">
+          {error}
+        </p>
+      )}
+    </div>
+  );
 }
 
 /** Push to and pull from the live site this copy was cloned from: changes

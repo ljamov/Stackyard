@@ -386,3 +386,39 @@ fn against_a_system_postgres() {
         std::panic::resume_unwind(e);
     }
 }
+
+#[test]
+fn picks_a_database_server_whose_module_is_on() {
+    let on = |ids: &'static [&'static str]| move |id: &str| ids.contains(&id);
+    // MySQL installed with its module off, MariaDB asleep: nothing to start.
+    assert_eq!(
+        server_to_start(
+            on(&["mariadb"]),
+            on(&["mysql", "mariadb"]),
+            on(&["mariadb"])
+        ),
+        Ok(None)
+    );
+    // Neither up: MariaDB, since MySQL's module is off.
+    assert_eq!(
+        server_to_start(on(&[]), on(&["mysql", "mariadb"]), on(&["mariadb"])),
+        Ok(Some("mariadb"))
+    );
+    // Both on and neither has run: the usual order.
+    assert_eq!(
+        server_to_start(
+            on(&[]),
+            on(&["mysql", "mariadb"]),
+            on(&["mysql", "mariadb"])
+        ),
+        Ok(Some("mysql"))
+    );
+    // A server up whose module is off doesn't count.
+    assert_eq!(
+        server_to_start(on(&["mysql"]), on(&["mysql", "mariadb"]), on(&["mariadb"])),
+        Ok(Some("mariadb"))
+    );
+    let off = server_to_start(on(&[]), on(&["mysql"]), on(&["mariadb"])).unwrap_err();
+    assert!(off.contains("Settings › Modules"), "{off}");
+    assert!(server_to_start(on(&[]), on(&[]), on(&["mysql"])).is_err());
+}

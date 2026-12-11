@@ -108,6 +108,65 @@ pub struct Info {
     #[serde(default)]
     pub multisite: bool,
     pub export: Option<Export>,
+    /// Whether the code allows changes (plugin 0.5.0 and later; older
+    /// ones leave it out, and only say so when a change is refused).
+    #[serde(default)]
+    pub write: Option<bool>,
+    /// Requests the plugin answers besides the first ones, e.g. `putmany`
+    /// and `sums` (0.5.0 and later).
+    #[serde(default)]
+    pub ops: Vec<String>,
+    /// The host's limits on requests (0.5.0 and later).
+    #[serde(default)]
+    pub limits: Option<Limits>,
+}
+
+/// The host's limits on a request, as PHP has them; 0 is no limit.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+pub struct Limits {
+    #[serde(default)]
+    pub post_max_size: u64,
+    #[serde(default)]
+    pub upload_max_filesize: u64,
+    /// Seconds.
+    #[serde(default)]
+    pub max_execution_time: u64,
+    #[serde(default)]
+    pub memory_limit: u64,
+}
+
+impl Info {
+    /// Whether the plugin answers `op`.
+    pub fn has(&self, op: &str) -> bool {
+        self.ops.iter().any(|o| o == op)
+    }
+}
+
+/// How long to wait before each new try of a request that failed in a way
+/// that may pass: a timeout, a dropped connection, or a busy host (5xx,
+/// 429, 508). Three tries more, then the error stands.
+#[cfg(not(test))]
+const WAITS_MS: [u64; 3] = [1_000, 4_000, 10_000];
+#[cfg(test)]
+const WAITS_MS: [u64; 3] = [5, 10, 20];
+
+/// The longest wait a host's `Retry-After` gets.
+#[cfg(not(test))]
+const MAX_WAIT_MS: u64 = 60_000;
+#[cfg(test)]
+const MAX_WAIT_MS: u64 = 50;
+
+/// Whether an answer with `status` may come out fine when asked again.
+pub(crate) fn retryable(status: u16) -> bool {
+    status == 429 || status == 508 || (500..600).contains(&status)
+}
+
+/// Whether a request that got no answer may get one when sent again.
+fn transient(error: &ureq::Error) -> bool {
+    matches!(
+        error,
+        ureq::Error::Timeout(_) | ureq::Error::Io(_) | ureq::Error::ConnectionFailed
+    )
 }
 
 /// An export on the live site, finished or still being made.
@@ -215,6 +274,30 @@ struct Answer<T> {
     data: Option<T>,
 }
 
+/// An answer of the plugin's, read but not yet checked.
+pub(crate) struct Sent {
+    pub status: u16,
+    pub success: bool,
+    pub data: serde_json::Value,
+}
+
+impl Sent {
+    /// The answer's data as `T`, or the refusal as an error.
+    pub(crate) fn taken<T: DeserializeOwned>(self) -> Result<T> {
+        if !self.success {
+            return Err(fail(match self.data.as_str() {
+                Some(said) => format!("the live site said: {said}"),
+                None => format!("the live site answered {}", self.status),
+            }));
+        }
+        if !(200..300).contains(&self.status) {
+            return Err(fail(format!("the live site answered {}", self.status)));
+        }
+        serde_json::from_value(self.data)
+            .map_err(|e| fail(format!("Stackyard Connect's answer could not be read: {e}")))
+    }
+}
+
 impl Link {
     /// Reads a code as the plugin shows it. Spaces and line breaks a copy
     /// may add are ignored.
@@ -294,28 +377,73 @@ impl Link {
     ) -> Result<T> {
         let mut form = vec![("action", "stackyard_connect_api"), ("op", op)];
         form.extend_from_slice(params);
-        let response = agent
-            .post(&self.api)
-            .header("X-Stackyard-Key", &self.key)
-            .send_form(form)
-            .map_err(|e| fail(format!("could not reach {}: {e}", self.url)))?;
+        let response = self.retrying(|| {
+            agent
+                .post(&self.api)
+                .header("X-Stackyard-Key", &self.key)
+                .send_form(form.iter().copied())
+        })?;
         self.answer(response)
     }
 
+    /// Sends a request with `send`, again after a wait when it fails in a
+    /// way that may pass (see [`WAITS_MS`]), honouring the host's
+    /// `Retry-After`. The last answer is returned whatever its status.
+    pub(crate) fn retrying(
+        &self,
+        mut send: impl FnMut() -> std::result::Result<ureq::http::Response<ureq::Body>, ureq::Error>,
+    ) -> Result<ureq::http::Response<ureq::Body>> {
+        let mut tries = 0;
+        loop {
+            let wait = match send() {
+                Ok(response) if tries < WAITS_MS.len() && retryable(response.status().as_u16()) => {
+                    response
+                        .headers()
+                        .get("retry-after")
+                        .and_then(|v| v.to_str().ok())
+                        .and_then(|v| v.trim().parse::<u64>().ok())
+                        .map_or(WAITS_MS[tries], |secs| (secs * 1000).min(MAX_WAIT_MS))
+                }
+                Ok(response) => return Ok(response),
+                Err(e) if tries < WAITS_MS.len() && transient(&e) => WAITS_MS[tries],
+                Err(e) => return Err(fail(format!("could not reach {}: {e}", self.url))),
+            };
+            tries += 1;
+            std::thread::sleep(Duration::from_millis(wait));
+        }
+    }
+
     /// Sends `body` to be written as `params` say (`op=put`).
+    #[cfg(test)]
     pub(crate) fn put<T: DeserializeOwned>(
         &self,
         agent: &ureq::Agent,
         params: &[(&str, &str)],
         body: &[u8],
     ) -> Result<T> {
-        let response = agent
-            .post(&self.address("put", params))
-            .header("X-Stackyard-Key", &self.key)
-            .header("Content-Type", "application/octet-stream")
-            .send(body)
-            .map_err(|e| fail(format!("could not reach {}: {e}", self.url)))?;
-        self.answer(response)
+        self.send_body(agent, "put", params, body)?.taken()
+    }
+
+    /// Sends `body` with `op` (`put` or `putmany`), trying again as
+    /// [`Link::retrying`] does, and returns the answer's status and data
+    /// whether it says success or not, so a caller can read what a refusal
+    /// holds (a 409's `have`).
+    pub(crate) fn send_body(
+        &self,
+        agent: &ureq::Agent,
+        op: &str,
+        params: &[(&str, &str)],
+        body: &[u8],
+    ) -> Result<Sent> {
+        let address = self.address(op, params);
+        let response = self.retrying(|| {
+            agent
+                .post(&address)
+                .header("X-Stackyard-Key", &self.key)
+                .header("Content-Type", "application/octet-stream")
+                .send(body)
+        })?;
+        self.read_answer(response)
     }
 
     /// The live site's folder `path` (relative to WordPress's folder,
@@ -340,12 +468,15 @@ impl Link {
         params: &[(&str, &str)],
         from: u64,
     ) -> Result<ureq::http::Response<ureq::Body>> {
-        let response = agent
-            .get(&self.address(op, params))
-            .header("X-Stackyard-Key", &self.key)
-            .header("Range", &format!("bytes={from}-"))
-            .call()
-            .map_err(|e| fail(format!("could not reach {}: {e}", self.url)))?;
+        let address = self.address(op, params);
+        let range = format!("bytes={from}-");
+        let response = self.retrying(|| {
+            agent
+                .get(&address)
+                .header("X-Stackyard-Key", &self.key)
+                .header("Range", &range)
+                .call()
+        })?;
         match response.status().as_u16() {
             200 | 206 => Ok(response),
             _ => Err(self
@@ -355,10 +486,12 @@ impl Link {
         }
     }
 
-    fn answer<T: DeserializeOwned>(
-        &self,
-        mut response: ureq::http::Response<ureq::Body>,
-    ) -> Result<T> {
+    fn answer<T: DeserializeOwned>(&self, response: ureq::http::Response<ureq::Body>) -> Result<T> {
+        self.read_answer(response)?.taken()
+    }
+
+    /// An answer as the plugin gave it, success or not.
+    fn read_answer(&self, mut response: ureq::http::Response<ureq::Body>) -> Result<Sent> {
         let status = response.status().as_u16();
         let text = response
             .body_mut()
@@ -380,18 +513,11 @@ impl Link {
                 text.chars().take(200).collect::<String>()
             ))
         })?;
-        let data = answer.data.unwrap_or(serde_json::Value::Null);
-        if !answer.success {
-            return Err(fail(match data.as_str() {
-                Some(said) => format!("the live site said: {said}"),
-                None => format!("the live site answered {status}"),
-            }));
-        }
-        if !(200..300).contains(&status) {
-            return Err(fail(format!("the live site answered {status}")));
-        }
-        serde_json::from_value(data)
-            .map_err(|e| fail(format!("Stackyard Connect's answer could not be read: {e}")))
+        Ok(Sent {
+            status,
+            success: answer.success,
+            data: answer.data.unwrap_or(serde_json::Value::Null),
+        })
     }
 
     /// WordPress's folder on the server.
@@ -870,6 +996,9 @@ mod tests {
                 .current_dir(dir)
                 .env("STACKYARD_FAKE_SITE", &site)
                 .env("STACKYARD_FAKE_OPTIONS", &options)
+                .env("STACKYARD_FAKE_LOG", dir.join("requests.log"))
+                .env("STACKYARD_FAKE_BUSY", dir.join("busy.txt"))
+                .env("STACKYARD_FAKE_DROP", dir.join("drop.txt"))
                 .arg("-S")
                 .arg(format!("127.0.0.1:{port}"))
                 .arg(&router)
@@ -1226,6 +1355,302 @@ mod tests {
         assert!(
             names.iter().any(|n| n.contains("videos/intro.mp4")),
             "{names:?}"
+        );
+    }
+
+    /// The ops the fake site was asked for, in order, since the last call.
+    fn requests(dir: &Path) -> Vec<String> {
+        let log = dir.join("requests.log");
+        let text = std::fs::read_to_string(&log).unwrap_or_default();
+        let _ = std::fs::remove_file(&log);
+        text.lines().map(String::from).collect()
+    }
+
+    /// A plugin connection to the fake site, logged in.
+    fn plugin_connection(link: &Link) -> (crate::remote::Sessions, crate::remote::Connection) {
+        use crate::remote::{self, ConnectionInput, Protocol, Sessions};
+        let draft = remote::draft(ConnectionInput {
+            protocol: Some(Protocol::Plugin),
+            password: Some(link.code().to_string()),
+            ..ConnectionInput::default()
+        })
+        .unwrap();
+        let sessions = Sessions::default();
+        sessions
+            .login(&draft, Some(link.code().to_string()))
+            .unwrap();
+        (sessions, draft)
+    }
+
+    #[test]
+    fn the_plugin_tells_its_limits_and_whether_it_may_change_files_with_real_php() {
+        let dir = crate::testutil::tempdir();
+        let Some(site) = FakeSite::start(&dir) else {
+            return; // no PHP here
+        };
+        let info = site.link_with(false).info().unwrap();
+        assert_eq!(info.write, Some(false));
+        assert!(info.has("putmany") && info.has("sums"), "{:?}", info.ops);
+        let limits = info.limits.unwrap();
+        assert!(limits.post_max_size > 0, "{limits:?}");
+        assert_eq!(site.link_with(true).info().unwrap().write, Some(true));
+    }
+
+    #[test]
+    fn uploads_many_small_files_in_few_requests_with_real_php() {
+        use crate::remote::Upload;
+        let dir = crate::testutil::tempdir();
+        let Some(site) = FakeSite::start(&dir) else {
+            return; // no PHP here
+        };
+        let (sessions, live) = plugin_connection(&site.link_with(true));
+        let root = sessions.root(&live).unwrap();
+        let local = dir.join("local");
+        let mut files = Vec::new();
+        for i in 0..600 {
+            let rel = format!("wp-content/plugins/p{}/deep/er/file-{i}.php", i % 7);
+            let path = local.join(&rel);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(&path, format!("<?php // {i}")).unwrap();
+            files.push(Upload::of(&local, &rel));
+        }
+        // One big file goes on its own, in pieces.
+        let big: Vec<u8> = (0..3_000_000u32).map(|i| (i % 253) as u8).collect();
+        std::fs::write(local.join("big.bin"), &big).unwrap();
+        files.push(Upload::of(&local, "big.bin"));
+        requests(&dir);
+
+        let mut heard = 0;
+        let results = sessions
+            .upload_many(&live, &root, &files, &mut |_, r| {
+                assert!(r.is_ok(), "{r:?}");
+                heard += 1;
+                true
+            })
+            .unwrap();
+        assert_eq!(heard, files.len());
+        assert!(results.iter().all(|r| r.is_ok()));
+        let asked = requests(&dir);
+        assert!(!asked.iter().any(|op| op == "mkdir"), "{asked:?}");
+        let batches = asked.iter().filter(|op| *op == "putmany").count();
+        assert!((3..=6).contains(&batches), "{asked:?}");
+        assert!(asked.len() < 20, "{} requests", asked.len());
+        let site_dir = dir.join("site");
+        for f in &files[..600] {
+            let there = site_dir.join(&f.rel);
+            assert_eq!(
+                std::fs::read(&there).unwrap(),
+                std::fs::read(&f.local).unwrap()
+            );
+            let date = |p: &Path| crate::remote::mtime_of(&std::fs::metadata(p).unwrap());
+            assert_eq!(date(&there), date(&f.local));
+        }
+        assert_eq!(std::fs::read(site_dir.join("big.bin")).unwrap(), big);
+
+        // The checksums say which files the host has as they are here.
+        std::fs::write(site_dir.join(&files[0].rel), "changed on the host").unwrap();
+        let rels: Vec<String> = vec![
+            files[0].rel.clone(),
+            files[1].rel.clone(),
+            "missing.php".into(),
+        ];
+        let sums = sessions.checksums(&live, &root, &rels).unwrap().unwrap();
+        assert_eq!(sums.len(), 2);
+        assert_eq!(
+            sums.get(&files[1].rel).map(String::as_str),
+            crate::remote::md5_file(&files[1].local).as_deref()
+        );
+        assert_ne!(
+            sums.get(&files[0].rel).map(String::as_str),
+            crate::remote::md5_file(&files[0].local).as_deref()
+        );
+    }
+
+    #[test]
+    fn a_busy_host_is_asked_again_and_a_lost_piece_goes_on_with_real_php() {
+        use crate::remote::Upload;
+        let dir = crate::testutil::tempdir();
+        let Some(site) = FakeSite::start(&dir) else {
+            return; // no PHP here
+        };
+        let (sessions, live) = plugin_connection(&site.link_with(true));
+        let root = sessions.root(&live).unwrap();
+        let local = dir.join("local");
+        std::fs::create_dir_all(&local).unwrap();
+        std::fs::write(local.join("a.txt"), "aaa").unwrap();
+
+        // Two 503s, then the host answers.
+        std::fs::write(dir.join("busy.txt"), "2").unwrap();
+        let results = sessions
+            .upload_many(&live, &root, &[Upload::of(&local, "a.txt")], &mut |_, _| {
+                true
+            })
+            .unwrap();
+        assert!(results[0].is_ok(), "{:?}", results[0]);
+        assert_eq!(
+            std::fs::read_to_string(dir.join("site/a.txt")).unwrap(),
+            "aaa"
+        );
+
+        // Busy for longer than the tries: the error stands.
+        std::fs::write(dir.join("busy.txt"), "50").unwrap();
+        let results = sessions
+            .upload_many(&live, &root, &[Upload::of(&local, "a.txt")], &mut |_, _| {
+                true
+            })
+            .unwrap();
+        assert!(results[0].is_err());
+        std::fs::write(dir.join("busy.txt"), "0").unwrap();
+
+        // The host lost the end of the first piece: the upload goes on from
+        // what it has, and the file comes out whole.
+        let big: Vec<u8> = (0..5_000_000u32).map(|i| (i % 241) as u8).collect();
+        std::fs::write(local.join("big.bin"), &big).unwrap();
+        std::fs::write(dir.join("drop.txt"), "1000").unwrap();
+        let results = sessions
+            .upload_many(
+                &live,
+                &root,
+                &[Upload::of(&local, "big.bin")],
+                &mut |_, _| true,
+            )
+            .unwrap();
+        assert!(results[0].is_ok(), "{:?}", results[0]);
+        assert!(!dir.join("drop.txt").exists(), "the drop happened");
+        assert_eq!(std::fs::read(dir.join("site/big.bin")).unwrap(), big);
+    }
+
+    #[test]
+    fn several_files_in_one_request_stay_in_wordpress_folder_with_real_php() {
+        let dir = crate::testutil::tempdir();
+        let Some(site) = FakeSite::start(&dir) else {
+            return; // no PHP here
+        };
+        let link = site.link_with(true);
+        let agent = agent();
+        let root = link.root().unwrap();
+        let site_dir = dir.join("site");
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(&dir, site_dir.join("wp-content/out")).unwrap();
+
+        // Names as a hand-made tar may hold them, past what tar::Builder allows.
+        let mut body = Vec::new();
+        for name in [
+            "good.txt",
+            "../evil.php",
+            "/etc/evil.php",
+            "wp-content/out/evil.php",
+        ] {
+            let mut header = tar::Header::new_gnu();
+            header.set_size(4);
+            header.set_mode(0o644);
+            header.set_entry_type(tar::EntryType::Regular);
+            let bytes = header.as_mut_bytes();
+            bytes[..100].fill(0);
+            bytes[..name.len()].copy_from_slice(name.as_bytes());
+            header.set_cksum();
+            body.extend_from_slice(header.as_bytes());
+            body.extend_from_slice(b"evil");
+            body.extend_from_slice(&[0u8; 508]);
+        }
+        body.extend_from_slice(&[0u8; 1024]);
+        #[derive(Deserialize, Debug)]
+        struct File {
+            name: String,
+            #[serde(default)]
+            ok: bool,
+        }
+        #[derive(Deserialize)]
+        struct Many {
+            files: Vec<File>,
+        }
+        let many: Many = link
+            .send_body(&agent, "putmany", &[("path", root.as_str())], &body)
+            .unwrap()
+            .taken()
+            .unwrap();
+        let ok: Vec<&str> = many
+            .files
+            .iter()
+            .filter(|f| f.ok)
+            .map(|f| f.name.as_str())
+            .collect();
+        if cfg!(unix) {
+            assert_eq!(ok, ["good.txt"], "{:?}", many.files);
+        } else {
+            assert_eq!(ok.first(), Some(&"good.txt"), "{:?}", many.files);
+        }
+        assert_eq!(many.files.len(), 4);
+        assert!(site_dir.join("good.txt").is_file());
+        assert!(!dir.join("evil.php").exists());
+        assert!(!site_dir.join("evil.php").exists());
+
+        // A code that only copies can't write this way either.
+        let copy_only = site.link_with(false);
+        let refused = copy_only
+            .send_body(&agent, "putmany", &[("path", root.as_str())], &body)
+            .unwrap()
+            .taken::<serde_json::Value>()
+            .unwrap_err()
+            .to_string();
+        assert!(refused.contains("not change it"), "{refused}");
+    }
+
+    /// Times 5,000 small files sent one by one, as before, and with
+    /// `upload_many`. Run with `--ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn times_uploads_of_many_files_with_real_php() {
+        use crate::remote::Upload;
+        let dir = crate::testutil::tempdir();
+        let Some(site) = FakeSite::start(&dir) else {
+            return; // no PHP here
+        };
+        let link = site.link_with(true);
+        let agent = agent();
+        let (sessions, live) = plugin_connection(&link);
+        let root = sessions.root(&live).unwrap();
+        let local = dir.join("local");
+        let mut files = Vec::new();
+        for i in 0..5000 {
+            let rel = format!("wp-content/plugins/p{}/inc/sub/file-{i}.php", i % 40);
+            let path = local.join(&rel);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(&path, "<?php // a small file of a plugin\n".repeat(20)).unwrap();
+            files.push(Upload::of(&local, &rel));
+        }
+        requests(&dir);
+        let started = std::time::Instant::now();
+        for f in &files {
+            // As push and install sent files before: a mkdir for each
+            // folder on the path, then one put.
+            let remote_file = crate::remote::join(&root, &f.rel);
+            let mut so_far = String::new();
+            for part in remote_file
+                .rsplit_once('/')
+                .unwrap()
+                .0
+                .split('/')
+                .filter(|p| !p.is_empty())
+            {
+                so_far.push('/');
+                so_far.push_str(part);
+                let _: std::result::Result<serde_json::Value, _> =
+                    link.request(&agent, "mkdir", &[("path", so_far.as_str())]);
+            }
+            sessions.upload(&live, &f.local, &remote_file).unwrap();
+        }
+        let before = (started.elapsed(), requests(&dir).len());
+        let _ = std::fs::remove_dir_all(dir.join("site/wp-content/plugins"));
+        let started = std::time::Instant::now();
+        let results = sessions
+            .upload_many(&live, &root, &files, &mut |_, _| true)
+            .unwrap();
+        assert!(results.iter().all(|r| r.is_ok()));
+        let after = (started.elapsed(), requests(&dir).len());
+        println!(
+            "before: {:?}, {} requests; after: {:?}, {} requests",
+            before.0, before.1, after.0, after.1
         );
     }
 

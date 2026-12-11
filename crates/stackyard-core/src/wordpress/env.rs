@@ -113,6 +113,44 @@ pub fn rename(home: &Path, old: &str, new: &str) {
     let _ = std::fs::rename(file(home, old), file(home, new));
 }
 
+/// Where the record of how a copy and its live site last matched (the
+/// sync base) is kept.
+pub fn sync_base_file(home: &Path, domain: &str) -> PathBuf {
+    home.join("wordpress")
+        .join("sync")
+        .join(format!("{domain}.json.gz"))
+}
+
+/// Unlinks a copy from its live site, keeping the rest of its environment
+/// (made safe, staging, …), and forgets how the two last matched, so a
+/// host linked next isn't compared with the old one. Nothing on the old
+/// host changes. Returns the link that was there.
+pub fn unlink_live(home: &Path, domain: &str) -> Result<Option<Live>> {
+    let Some(mut env) = load(home, domain)? else {
+        return Ok(None);
+    };
+    let old = env.live.take();
+    if old.is_some() {
+        save(home, domain, &env)?;
+    }
+    let _ = std::fs::remove_file(sync_base_file(home, domain));
+    Ok(old)
+}
+
+/// Points a copy's live site at another saved connection to the same site,
+/// e.g. after the one it was cloned with was removed and added again.
+pub fn set_live_connection(home: &Path, domain: &str, connection: &str) -> Result<Live> {
+    let mut env = load(home, domain)?.unwrap_or_default();
+    let live = env
+        .live
+        .as_mut()
+        .ok_or_else(|| crate::Error::WordPress(format!("{domain} is not linked to a live site")))?;
+    live.connection = Some(connection.to_string());
+    let live = live.clone();
+    save(home, domain, &env)?;
+    Ok(live)
+}
+
 pub fn now() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -122,6 +160,40 @@ pub fn now() -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unlinking_keeps_the_rest_and_forgets_the_sync_base() {
+        let home = crate::testutil::tempdir();
+        let env = Environment {
+            kind: Kind::default(),
+            safe: true,
+            live: Some(Live {
+                url: "https://old.example".into(),
+                connection: Some("eq462hpz".into()),
+                path: "/home/old/public_html".into(),
+                route: Route::Helper,
+                media: Media::default(),
+                synced_at: 5,
+                left_out: Vec::new(),
+            }),
+            ..Environment::default()
+        };
+        save(&home, "de-lo.stack", &env).unwrap();
+        let base = sync_base_file(&home, "de-lo.stack");
+        std::fs::create_dir_all(base.parent().unwrap()).unwrap();
+        std::fs::write(&base, b"old").unwrap();
+
+        let moved = set_live_connection(&home, "de-lo.stack", "ipw739n8").unwrap();
+        assert_eq!(moved.connection.as_deref(), Some("ipw739n8"));
+        let old = unlink_live(&home, "de-lo.stack").unwrap().unwrap();
+        assert_eq!(old.url, "https://old.example");
+        let now = load(&home, "de-lo.stack").unwrap().unwrap();
+        assert!(now.live.is_none());
+        assert!(now.safe, "the rest stays");
+        assert!(!base.exists());
+        assert!(set_live_connection(&home, "de-lo.stack", "x").is_err());
+        assert!(unlink_live(&home, "none.stack").unwrap().is_none());
+    }
 
     #[test]
     fn saves_and_loads() {

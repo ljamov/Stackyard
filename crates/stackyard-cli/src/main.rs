@@ -1652,21 +1652,17 @@ fn ensure_database(what: &str) -> stackyard_core::Result<()> {
         Response::Services { services } => services,
         _ => Vec::new(),
     };
-    let running = |id: &str| {
-        services
-            .iter()
-            .any(|s| s.id == id && matches!(s.state, ProcessState::Running { .. }))
-    };
-    if !running("mysql") && !running("mariadb") {
-        let services = ServiceManager::open();
-        let id = ["mysql", "mariadb"]
-            .into_iter()
-            .find(|id| services.get(id).is_some())
-            .ok_or_else(|| {
-                Error::Shell(format!(
-                    "{what} needs MySQL or MariaDB; install one with `stackyard services install mysql`"
-                ))
-            })?;
+    // Asleep (started by the first connection) counts as up.
+    let up = |id: &str| services.iter().any(|s| s.id == id && s.state.is_up());
+    let manager = ServiceManager::open();
+    let settings = Settings::load().unwrap_or_default();
+    let pick = stackyard_core::databases::server_to_start(
+        up,
+        |id| manager.get(id).is_some(),
+        |id| settings.module_enabled(id),
+    )
+    .map_err(|e| Error::Shell(format!("{what} needs a database: {e}")))?;
+    if let Some(id) = pick {
         client.send(Request::Start {
             ids: vec![id.to_string()],
         })?;

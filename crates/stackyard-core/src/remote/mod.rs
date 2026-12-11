@@ -17,7 +17,7 @@ pub mod secrets;
 mod sftp;
 pub mod sync;
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Component, Path, PathBuf};
 use std::sync::Mutex;
 
@@ -92,6 +92,10 @@ pub struct Connection {
     /// trust a certificate the system does not.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub server_key: Option<String>,
+    /// Upload requests sent at once through the plugin; `None` is
+    /// [`DEFAULT_AT_ONCE`]. 1 for hosts that refuse more.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub at_once: Option<u8>,
 }
 
 pub fn default_skip() -> Vec<String> {
@@ -116,6 +120,9 @@ pub struct ConnectionInput {
     #[serde(default)]
     pub local_dir: String,
     pub skip: Option<Vec<String>>,
+    /// Upload requests at once; `None` keeps the connection's.
+    #[serde(default)]
+    pub at_once: Option<u8>,
     /// The password, or the key's passphrase. `None` keeps the stored one;
     /// an empty string removes it. Never written out.
     #[serde(default, skip_serializing)]
@@ -277,6 +284,7 @@ pub fn input_of(connection: &Connection) -> Result<ConnectionInput> {
         remote_dir: connection.remote_dir.clone(),
         local_dir: connection.local_dir.clone(),
         skip: Some(connection.skip.clone()),
+        at_once: connection.at_once,
         password: secrets::get(&secret_account(&connection.id))?,
     })
 }
@@ -389,6 +397,10 @@ fn validate(id: String, input: ConnectionInput, old: Option<&Connection>) -> Res
         local_dir,
         skip,
         server_key,
+        at_once: input
+            .at_once
+            .map(|n| n.clamp(1, 8))
+            .or_else(|| old.and_then(|o| o.at_once)),
     })
 }
 
@@ -422,6 +434,116 @@ pub struct Entry {
 
 /// Reports bytes moved so far for the current file; returning `false` stops the transfer.
 pub type OnBytes<'a> = &'a mut dyn FnMut(u64) -> bool;
+
+/// Hears of each file of [`Sessions::upload_many`] as it finishes, by its
+/// index; returning `false` stops the rest.
+pub type OnFile<'a> = &'a mut dyn FnMut(usize, &Result<()>) -> bool;
+
+/// A file to upload: where it is here, and its path on the server
+/// relative to the folder it goes in.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Upload {
+    pub local: PathBuf,
+    pub rel: String,
+    pub size: u64,
+}
+
+impl Upload {
+    /// `rel` in `local_root`, with its size read now (0 when it can't be).
+    pub fn of(local_root: &Path, rel: &str) -> Upload {
+        let local = local_root.join(rel);
+        let size = std::fs::metadata(&local).map(|m| m.len()).unwrap_or(0);
+        Upload {
+            local,
+            rel: rel.trim_matches('/').to_string(),
+            size,
+        }
+    }
+}
+
+/// The MD5 checksum of a file here, as the plugin's `sums` gives them.
+pub fn md5_file(path: &Path) -> Option<String> {
+    use std::io::Read;
+    let mut file = std::fs::File::open(path).ok()?;
+    let mut context = md5::Context::new();
+    let mut buf = vec![0u8; 256 * 1024];
+    loop {
+        let n = file.read(&mut buf).ok()?;
+        if n == 0 {
+            break;
+        }
+        context.consume(&buf[..n]);
+    }
+    Some(format!("{:x}", context.finalize()))
+}
+
+/// Uploads that fail one after another before the rest are left unsent:
+/// the server or the connection is likely down.
+pub const MAX_FAILURES_IN_A_ROW: usize = 5;
+
+/// Requests at once for uploads when a connection doesn't say.
+pub const DEFAULT_AT_ONCE: u8 = 3;
+
+/// The error of a file left unsent because the uploads stopped.
+pub(crate) fn not_sent(why: &str) -> Error {
+    Error::Remote(format!("not sent: {why}"))
+}
+
+/// Makes the folders `rel`'s file goes in under `root`, each only once
+/// per run (`made` holds those made).
+pub(crate) fn make_parents(
+    remote: &mut (impl Remote + ?Sized),
+    root: &str,
+    rel: &str,
+    made: &mut HashSet<String>,
+) {
+    if remote.makes_folders() {
+        return;
+    }
+    let Some((parent, _)) = rel.rsplit_once('/') else {
+        return;
+    };
+    let mut so_far = String::new();
+    for part in parent.split('/').filter(|p| !p.is_empty()) {
+        if !so_far.is_empty() {
+            so_far.push('/');
+        }
+        so_far.push_str(part);
+        if made.insert(so_far.clone()) {
+            let _ = remote.make_dir(&join(root, &so_far));
+        }
+    }
+}
+
+/// Uploads one file after another, as [`Remote::upload_many`] does for
+/// protocols that send one file at a time.
+pub(crate) fn upload_each(
+    remote: &mut (impl Remote + ?Sized),
+    root: &str,
+    files: &[Upload],
+    made: &mut HashSet<String>,
+    on_file: OnFile,
+) -> Vec<Result<()>> {
+    let mut results = Vec::with_capacity(files.len());
+    let mut in_a_row = 0;
+    let mut stop: Option<&str> = None;
+    for (i, file) in files.iter().enumerate() {
+        if let Some(why) = stop {
+            results.push(Err(not_sent(why)));
+            continue;
+        }
+        make_parents(remote, root, &file.rel, made);
+        let result = remote.upload(&file.local, &join(root, &file.rel), &mut |_| true);
+        in_a_row = if result.is_ok() { 0 } else { in_a_row + 1 };
+        if !on_file(i, &result) {
+            stop = Some("stopped");
+        } else if in_a_row >= MAX_FAILURES_IN_A_ROW {
+            stop = Some("too many files in a row failed");
+        }
+        results.push(result);
+    }
+    results
+}
 
 /// What every protocol offers. Paths are absolute, `/`-separated server paths.
 pub(crate) trait Remote: Send {
@@ -470,6 +592,38 @@ pub(crate) trait Remote: Send {
     }
     /// Makes a folder; succeeds when it already exists.
     fn make_dir(&mut self, dir: &str) -> Result<()>;
+    /// Whether an upload makes the folders it goes in by itself (the
+    /// plugin), so no folder needs making first.
+    fn makes_folders(&self) -> bool {
+        false
+    }
+    /// Uploads `files` into the server folder `root`, as many at a time
+    /// as the protocol can (up to `at_once` requests), making each folder
+    /// once. `on_file` hears of each file as it finishes (its index in
+    /// `files`); returning `false` stops the rest, which come back as
+    /// stopped. A result for each file, in order.
+    fn upload_many(
+        &mut self,
+        root: &str,
+        files: &[Upload],
+        at_once: usize,
+        on_file: OnFile,
+    ) -> Vec<Result<()>> {
+        let _ = at_once;
+        let mut made = HashSet::new();
+        upload_each(self, root, files, &mut made, on_file)
+    }
+    /// Whether the login allows changing files, when the protocol can tell
+    /// before trying (a Stackyard Connect code, plugin 0.5.0 and later).
+    fn may_write(&mut self) -> Option<bool> {
+        None
+    }
+    /// The MD5 checksum of each server file (absolute paths), `None` for
+    /// one that isn't there, when the protocol can tell them; `Ok(None)`
+    /// when it can't.
+    fn checksums(&mut self, _paths: &[String]) -> Result<Option<Vec<Option<String>>>> {
+        Ok(None)
+    }
     fn remove_file(&mut self, path: &str) -> Result<()>;
     /// The folder the server starts in, which also checks the connection is alive.
     fn start_dir(&mut self) -> Result<String>;
@@ -815,18 +969,72 @@ impl Sessions {
         })
     }
 
-    /// Uploads one file, making the folders it goes in first.
+    /// Uploads one file, making the folders it goes in first (unless the
+    /// protocol makes them itself).
     pub fn upload_into(&self, connection: &Connection, local: &Path, remote: &str) -> Result<()> {
         self.with(connection, |r| {
-            if let Some((parent, _)) = remote.rsplit_once('/') {
-                let mut so_far = String::new();
-                for part in parent.split('/').filter(|p| !p.is_empty()) {
-                    so_far.push('/');
-                    so_far.push_str(part);
-                    let _ = r.make_dir(&so_far);
+            if !r.makes_folders() {
+                if let Some((parent, _)) = remote.rsplit_once('/') {
+                    let mut so_far = String::new();
+                    for part in parent.split('/').filter(|p| !p.is_empty()) {
+                        so_far.push('/');
+                        so_far.push_str(part);
+                        let _ = r.make_dir(&so_far);
+                    }
                 }
             }
             r.upload(local, remote, &mut |_| true)
+        })
+    }
+
+    /// Uploads `files` into the server folder `root` (absolute) as fast as
+    /// the connection allows: through the plugin, small files many to a
+    /// request and several requests at once (the connection's
+    /// `at_once`); otherwise one after another, each folder made once.
+    /// A request that fails in a way that may pass is tried again. A
+    /// result for each file, in order; after [`MAX_FAILURES_IN_A_ROW`]
+    /// failures, or when `on_file` says stop, the rest come back unsent.
+    pub fn upload_many(
+        &self,
+        connection: &Connection,
+        root: &str,
+        files: &[Upload],
+        on_file: OnFile,
+    ) -> Result<Vec<Result<()>>> {
+        let at_once = connection.at_once.unwrap_or(DEFAULT_AT_ONCE).clamp(1, 8) as usize;
+        self.with(connection, |r| {
+            Ok(r.upload_many(root, files, at_once, on_file))
+        })
+    }
+
+    /// Whether this connection may change the server's files, when that can
+    /// be told before trying: a Stackyard Connect code made without
+    /// "Also let Stackyard push changes" says no. `None` when it can't be
+    /// told (FTP, SFTP, older plugins).
+    pub fn may_write(&self, connection: &Connection) -> Result<Option<bool>> {
+        self.with(connection, |r| Ok(r.may_write()))
+    }
+
+    /// The MD5 checksum of each file (paths relative to the server folder
+    /// `root`) that the server has, when the connection can tell
+    /// (Stackyard Connect 0.5.0 and later); `None` when it can't.
+    pub fn checksums(
+        &self,
+        connection: &Connection,
+        root: &str,
+        rels: &[String],
+    ) -> Result<Option<HashMap<String, String>>> {
+        if rels.is_empty() {
+            return Ok(Some(HashMap::new()));
+        }
+        self.with(connection, |r| {
+            let paths: Vec<String> = rels.iter().map(|rel| join(root, rel)).collect();
+            Ok(r.checksums(&paths)?.map(|sums| {
+                rels.iter()
+                    .zip(sums)
+                    .filter_map(|(rel, sum)| sum.map(|s| (rel.clone(), s)))
+                    .collect()
+            }))
         })
     }
 

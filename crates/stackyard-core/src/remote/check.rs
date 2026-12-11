@@ -402,6 +402,7 @@ mod tests {
             local_dir: String::new(),
             skip: Vec::new(),
             server_key: None,
+            at_once: None,
         }
     }
 

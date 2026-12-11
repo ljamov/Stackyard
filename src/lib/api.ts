@@ -775,6 +775,8 @@ export type RemoteConnection = {
   skip: string[];
   /** The trusted server key (SFTP) or certificate (FTPS). */
   server_key?: string | null;
+  /** Upload requests sent at once through the plugin; unset is 3. */
+  at_once?: number | null;
   has_password: boolean;
   busy: boolean;
 };
@@ -792,6 +794,8 @@ export type RemoteInput = {
   remote_dir: string;
   local_dir: string;
   skip: string[];
+  /** Upload requests at once through the plugin (1-8); null keeps the saved number. */
+  at_once?: number | null;
   /** null keeps the saved password; "" removes it. */
   password: string | null;
 };

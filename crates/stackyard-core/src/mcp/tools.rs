@@ -164,6 +164,11 @@ pub const TOOLS: &[ToolInfo] = &[
         "Saves a MySQL, MariaDB or PostgreSQL database to a new gzipped file in Stackyard's backups folder, which the user can restore on the Databases screen. Make one before changing a database.",
     ),
     action(
+        "add_upload_ignore",
+        "Keep files off servers",
+        "Adds files or folders to a site's ignore list, so they are never uploaded to a server or pushed to a live site: notes, review folders, prompts, exports. A name without / matches anywhere (* and ? work); a path with / is from the site's top folder. It only adds: taking an entry off is left to the user in Stackyard.",
+    ),
+    action(
         "backup_site",
         "Back up a site",
         "Packs a site's files and its database into a new zip in Stackyard's backups folder, which the user can restore in Sites › Manage › Backups. Make one before a big change.",
@@ -324,6 +329,20 @@ pub fn input_schema(name: &str) -> Value {
                 },
             }),
             &[],
+        ),
+        "add_upload_ignore" => (
+            json!({
+                "site": {
+                    "type": "string",
+                    "description": "The site's domain (shop.stack) or name (shop)",
+                },
+                "entries": {
+                    "type": "array",
+                    "items": { "type": "string" },
+                    "description": "Names or paths to keep off servers, e.g. [\"photo-review\", \"notes/*.md\"]",
+                },
+            }),
+            &["site", "entries"],
         ),
         "backup_site" => (
             json!({
@@ -631,6 +650,7 @@ pub(super) fn call(ctx: &Ctx, tool: &ToolInfo, args: &Args) -> Outcome {
         "list_tasks" => list_tasks(ctx),
         "list_backups" => list_backups(ctx, args),
         "upload_ignore_list" => upload_ignore_list(ctx, args),
+        "add_upload_ignore" => add_upload_ignore(ctx, args),
         "install_runtime" => install_runtime(ctx, args),
         "backup_database" => backup_database(ctx, args),
         "backup_site" => backup_site(ctx, args),
@@ -665,6 +685,18 @@ pub(super) fn summarize(tool: &str, args: &Args) -> String {
             args.get("folder").and_then(Value::as_str).unwrap_or("")
         ),
         "read_project_file" => format!("{} {}", text("site"), text("path")),
+        "add_upload_ignore" => format!(
+            "{}: {}",
+            text("site"),
+            args.get("entries")
+                .and_then(Value::as_array)
+                .map(|a| a
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .collect::<Vec<_>>()
+                    .join(", "))
+                .unwrap_or_default()
+        ),
         "upload_ignore_list" => args
             .get("site")
             .and_then(Value::as_str)
@@ -1263,6 +1295,48 @@ fn upload_ignore_list(ctx: &Ctx, args: &Args) -> Result<Value, String> {
             }))
         }
     }
+}
+
+fn add_upload_ignore(ctx: &Ctx, args: &Args) -> Result<Value, String> {
+    let wanted = text(args, "site")?.ok_or("give the site")?;
+    let domain = find_site(ctx, wanted)?.domain();
+    let entries: Vec<String> = args
+        .get("entries")
+        .and_then(Value::as_array)
+        .ok_or("give the entries to add, as a list")?
+        .iter()
+        .filter_map(Value::as_str)
+        .map(|e| e.trim().trim_matches('/').to_string())
+        .collect();
+    // Only adds: a `!name` would take a name off the list.
+    if let Some(bad) = entries
+        .iter()
+        .find(|e| e.is_empty() || e.starts_with('!') || e.contains(".."))
+    {
+        return Err(format!(
+            "{bad:?} can't be added; give names or paths inside the site (taking names off the list is up to the user)"
+        ));
+    }
+    if entries.is_empty() {
+        return Err("give at least one name or path".into());
+    }
+    let file = ctx.home.join("settings.toml");
+    let mut settings = Settings::load_from(&file).map_err(fail)?;
+    let mut list = settings.upload_ignore.site(&domain);
+    let mut added: Vec<String> = Vec::new();
+    for entry in entries {
+        if !list.contains(&entry) && !added.contains(&entry) {
+            added.push(entry);
+        }
+    }
+    list.extend(added.iter().cloned());
+    settings.upload_ignore.set_site(&domain, list);
+    settings.save_to(&file).map_err(fail)?;
+    Ok(json!({
+        "site": domain,
+        "added": added,
+        "site_entries": settings.upload_ignore.site(&domain),
+    }))
 }
 
 fn list_backups(ctx: &Ctx, args: &Args) -> Result<Value, String> {

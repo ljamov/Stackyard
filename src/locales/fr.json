@@ -910,5 +910,15 @@
   "{count} not excluded yet": "{count} pas encore exclus",
   "not excluded": "non exclu",
   "Waiting for Windows…": "En attente de Windows…",
-  "Add exclusions": "Ajouter les exclusions"
+  "Add exclusions": "Ajouter les exclusions",
+  "Continue": "Continuer",
+  "Never upload this": "Ne jamais envoyer",
+  "Use this server": "Utiliser ce serveur",
+  "Link to another host…": "Lier à un autre hébergeur…",
+  "Unlink and choose another host": "Délier et choisir un autre hébergeur",
+  "Unlink this copy from {url}? Nothing on that host is changed or deleted, and its backups stay here. You can then put the copy on another host.": "Délier cette copie de {url} ? Rien n'est modifié ni supprimé chez cet hébergeur, et ses sauvegardes restent ici. Vous pourrez ensuite mettre la copie chez un autre hébergeur.",
+  "The server this copy was linked to was removed, so it can't push or pull. Use another saved server for {url}, or link the copy to another host.": "Le serveur auquel cette copie était liée a été supprimé : elle ne peut ni envoyer ni récupérer. Utilisez un autre serveur enregistré pour {url}, ou liez la copie à un autre hébergeur.",
+  "Up to {count} files ({size}) are sent; files the host already has as they are here are left out.": "Jusqu'à {count} fichiers ({size}) sont envoyés ; ceux que l'hébergeur a déjà tels qu'ici sont laissés de côté.",
+  "These aren't part of WordPress and would go to the host too. Keep them here?": "Ceci ne fait pas partie de WordPress et partirait aussi chez l'hébergeur. Le garder ici ?",
+  "Continue sends only what is still missing: files already on the host as they are here are left out.": "Continuer n'envoie que ce qui manque encore : les fichiers déjà chez l'hébergeur tels qu'ici sont laissés de côté."
 }

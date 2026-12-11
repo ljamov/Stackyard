@@ -82,7 +82,12 @@ stackyard wp push shop.stack                      # what changed since the last 
 stackyard wp pull shop.stack --level settings --yes
 stackyard wp push shop.stack --level everything --confirm shop --yes
 stackyard wp snapshots shop.stack                 # --undo <id> puts the site back
+stackyard wp unlink shop.stack                    # unlink a copy from its live site; --yes does it
+stackyard wp install shop.stack --server "New host" --url https://example.com --confirm example.com --yes
 ```
+
+`wp push`, `wp pull` and the other commands that need a database start MySQL or MariaDB,
+whichever is installed with its module on; a database asleep until first used counts as running.
 
 ## Scheduled tasks
 
