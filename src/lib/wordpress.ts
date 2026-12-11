@@ -236,6 +236,16 @@ export type WpSyncChanges = {
 };
 export type WpPushed = { backup: string; files: number; switches: number; settings: number; site_answers: boolean; notes: string[] };
 export type WpInstalled = { backup: string; files: number; site_answers: boolean; notes: string[] };
+/** Files of one kind that putting a site on a host would send. */
+export type WpSendGroup = { name: "core" | "plugins" | "themes" | "media" | "other"; files: number; bytes: number };
+/** What putting a site on a host would send, before anything is compared with the host. */
+export type WpInstallPreview = {
+  files: number;
+  bytes: number;
+  groups: WpSendGroup[];
+  /** Folders and files at the top that aren't WordPress's, e.g. `photo-review`. */
+  outside: { path: string; files: number; bytes: number }[];
+};
 export type WpPulled = { snapshot: string; files: number; switches: number; settings: number; notes: string[] };
 export type WpLiveBackup = { id: string; domain: string; created_at: number; database: string[]; saved: string[]; added: string[]; bytes: number };
 export type WpLiveLink = {
@@ -341,6 +351,12 @@ export interface WpApi {
   pull(domain: string, choice: WpMergeChoice): Promise<WpPulled>;
   /** Puts a site made here on a host through one of its servers, replacing what is there. */
   install(domain: string, connection: string, url: string, confirm: string): Promise<WpInstalled>;
+  /** What putting the site on a host would send, by kind. */
+  installPreview(domain: string): Promise<WpInstallPreview>;
+  /** Unlinks the copy from its live site (nothing on the host changes), so it can be put on another host. */
+  unlinkLive(domain: string): Promise<void>;
+  /** Points the copy's live site at another saved server for the same site. */
+  relinkLive(domain: string, connection: string): Promise<void>;
   syncStop(): Promise<void>;
   onSyncProgress(handler: (p: WpSyncProgress) => void): Promise<() => void>;
   liveBackups(domain: string): Promise<WpLiveBackup[]>;
@@ -424,6 +440,9 @@ const tauriWp: WpApi = {
   liveSetCode: (domain, code) => invoke("pro_wp_live_set_code", { domain, code }),
   pull: (domain, choice) => invoke("pro_wp_pull", { domain, choice }),
   install: (domain, connection, url, confirm) => invoke("pro_wp_install", { domain, connection, url, confirm }),
+  installPreview: (domain) => invoke("pro_wp_install_preview", { domain }),
+  unlinkLive: (domain) => invoke("pro_wp_unlink_live", { domain }),
+  relinkLive: (domain, connection) => invoke("pro_wp_relink_live", { domain, connection }),
   syncStop: () => invoke("pro_wp_sync_stop"),
   onSyncProgress: (handler) => listen<WpSyncProgress>("wp-sync-progress", (e) => handler(e.payload)),
   liveBackups: (domain) => invoke("pro_wp_live_backups", { domain }),
@@ -890,6 +909,30 @@ function mockWp(): WpApi {
     install: async () => {
       await wait(1500);
       return { backup: `${Date.now()}`, files: 4210, site_answers: true, notes: [] };
+    },
+    installPreview: async () => {
+      await wait(400);
+      return {
+        files: 11604,
+        bytes: 190e6,
+        groups: [
+          { name: "core", files: 3343, bytes: 52e6 },
+          { name: "plugins", files: 5786, bytes: 88e6 },
+          { name: "themes", files: 406, bytes: 9e6 },
+          { name: "media", files: 1699, bytes: 39e6 },
+          { name: "other", files: 370, bytes: 2e6 },
+        ],
+        outside: [
+          { path: "photo-refresh-review", files: 120, bytes: 14e6 },
+          { path: "product-photo-review", files: 80, bytes: 9e6 },
+        ],
+      };
+    },
+    unlinkLive: async () => {
+      await wait(300);
+    },
+    relinkLive: async () => {
+      await wait(300);
     },
     liveLink: async () => {
       await wait(600);

@@ -89,6 +89,34 @@ pub fn sites_file() -> PathBuf {
     home().join("sites.toml")
 }
 
+/// Removes work folders a push, pull or putting a site on a host left in
+/// `<home>/tmp` (`sync-*`, `install-*`) when it was cut off, once they are
+/// a day old, so one still running is never touched. Returns how many went.
+pub fn clean_old_work(home: &Path) -> usize {
+    const DAY: std::time::Duration = std::time::Duration::from_secs(24 * 60 * 60);
+    let Ok(entries) = std::fs::read_dir(home.join("tmp")) else {
+        return 0;
+    };
+    let mut removed = 0;
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if !(name.starts_with("sync-") || name.starts_with("install-")) {
+            continue;
+        }
+        let old = entry
+            .metadata()
+            .ok()
+            .filter(|m| m.is_dir())
+            .and_then(|m| m.modified().ok())
+            .and_then(|at| at.elapsed().ok())
+            .is_some_and(|age| age > DAY);
+        if old && std::fs::remove_dir_all(entry.path()).is_ok() {
+            removed += 1;
+        }
+    }
+    removed
+}
+
 pub fn logs_dir() -> PathBuf {
     home().join("logs")
 }
@@ -143,5 +171,33 @@ pub fn free_space(path: &Path) -> Option<u64> {
     {
         let _ = existing;
         None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    #[cfg(unix)]
+    fn cleans_only_old_work_folders() {
+        let home = crate::testutil::tempdir();
+        let tmp = home.join("tmp");
+        for name in ["sync-a-1", "install-b-2", "sync-new-3", "keep-me"] {
+            std::fs::create_dir_all(tmp.join(name).join("inside")).unwrap();
+        }
+        let old = std::time::SystemTime::now() - std::time::Duration::from_secs(3 * 24 * 60 * 60);
+        for name in ["sync-a-1", "install-b-2", "keep-me"] {
+            std::fs::File::open(tmp.join(name))
+                .unwrap()
+                .set_modified(old)
+                .unwrap();
+        }
+        assert_eq!(clean_old_work(&home), 2);
+        assert!(!tmp.join("sync-a-1").exists());
+        assert!(!tmp.join("install-b-2").exists());
+        assert!(tmp.join("sync-new-3").exists(), "still young");
+        assert!(tmp.join("keep-me").exists(), "not a work folder");
+        assert_eq!(clean_old_work(&crate::testutil::tempdir()), 0);
     }
 }

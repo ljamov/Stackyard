@@ -5463,6 +5463,7 @@ dependencies = [
  "image",
  "libc",
  "liblzma",
+ "md5",
  "oxipng",
  "ravif",
  "russh",

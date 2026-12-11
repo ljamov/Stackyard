@@ -23,6 +23,36 @@ use std::time::UNIX_EPOCH;
 use serde::Serialize;
 
 use crate::shell::{Context, Launch, Tool};
+
+/// Which MySQL-type server to start for work that needs a database: `None`
+/// when one is already up (running, or asleep and woken by the first
+/// connection), otherwise the first of MySQL and MariaDB that is installed
+/// and whose module is on. `up` tells whether a service is up, `installed`
+/// whether it is installed. Fails, saying what to do, when neither can be
+/// started.
+pub fn server_to_start(
+    up: impl Fn(&str) -> bool,
+    installed: impl Fn(&str) -> bool,
+    module_on: impl Fn(&str) -> bool,
+) -> std::result::Result<Option<&'static str>, String> {
+    const SERVERS: [&str; 2] = ["mysql", "mariadb"];
+    if SERVERS.iter().any(|id| module_on(id) && up(id)) {
+        return Ok(None);
+    }
+    if let Some(id) = SERVERS
+        .into_iter()
+        .find(|id| module_on(id) && installed(id))
+    {
+        return Ok(Some(id));
+    }
+    Err(match SERVERS.into_iter().find(|id| installed(id)) {
+        Some(id) => format!(
+            "{} is installed but its module is switched off; switch it on in Settings › Modules, or install the other one",
+            if id == "mysql" { "MySQL" } else { "MariaDB" }
+        ),
+        None => "this needs MySQL or MariaDB; install one under Services first".into(),
+    })
+}
 use crate::{Error, Result};
 
 pub use xml::ResultSet;

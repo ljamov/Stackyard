@@ -1249,6 +1249,7 @@ pub fn kept_apart(rel: &str, content: &str) -> bool {
         || rel == format!("{content}/debug.log")
         || rel == format!("{content}/object-cache.php.stackyard-off")
         || rel.starts_with(&format!("{content}/upgrade/"))
+        || rel.starts_with(&format!("{content}/upgrade-temp-backup/"))
         || rel.starts_with(&format!("{content}/cache/"))
         || rel.ends_with(".stackyard-part")
 }

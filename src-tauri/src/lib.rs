@@ -882,12 +882,7 @@ pub(crate) async fn open_phpmyadmin(app: AppHandle, database: Option<String>) ->
         if !running("caddy") {
             engine.start("caddy").map_err(err)?;
         }
-        let database = ["mysql", "mariadb"]
-            .into_iter()
-            .find(|id| engine.manager().get(id).is_some());
-        if let Some(id) =
-            database.filter(|id| !running(id) && !running("mysql") && !running("mariadb"))
-        {
+        if let Ok(Some(id)) = database_to_start(&engine) {
             engine.start(id).map_err(err)?;
         }
         let view = phpmyadmin_view(&Installs::default());
@@ -1952,17 +1947,21 @@ async fn add_starter_site(
 
 /// Starts MySQL or MariaDB, whichever is installed, unless one runs.
 fn start_database(engine: &Engine, needed_by: &str) -> CmdResult<()> {
-    let running = |id: &str| engine.state(id).is_up();
-    if running("mysql") || running("mariadb") {
-        return Ok(());
+    match database_to_start(engine).map_err(|e| format!("{needed_by} needs a database: {e}"))? {
+        Some(id) => engine.start(id).map_err(err),
+        None => Ok(()),
     }
-    let id = ["mysql", "mariadb"]
-        .into_iter()
-        .find(|id| engine.manager().get(id).is_some())
-        .ok_or_else(|| {
-            format!("{needed_by} needs MySQL or MariaDB. Install one under Services first.")
-        })?;
-    engine.start(id).map_err(err)
+}
+
+/// MySQL or MariaDB to start for work that needs a database, or `None` when
+/// one is up; see [`stackyard_core::databases::server_to_start`].
+pub(crate) fn database_to_start(engine: &Engine) -> CmdResult<Option<&'static str>> {
+    let settings = Settings::load().unwrap_or_default();
+    stackyard_core::databases::server_to_start(
+        |id| engine.state(id).is_up(),
+        |id| engine.manager().get(id).is_some(),
+        |id| settings.module_enabled(id),
+    )
 }
 
 /// Makes a WordPress theme or plugin project: its folder, with a starting
@@ -2259,15 +2258,10 @@ fn unpark_folder(app: AppHandle, path: String) -> CmdResult<Vec<String>> {
 /// background so the interface stays responsive.
 /// Starts MySQL or MariaDB unless one is running, for work that needs a database.
 pub(crate) fn ensure_database(engine: &Engine) -> CmdResult<()> {
-    let running = |id: &str| engine.state(id).is_up();
-    if running("mysql") || running("mariadb") {
-        return Ok(());
+    match database_to_start(engine)? {
+        Some(id) => engine.start(id).map_err(err),
+        None => Ok(()),
     }
-    let id = ["mysql", "mariadb"]
-        .into_iter()
-        .find(|id| engine.manager().get(id).is_some())
-        .ok_or("this needs MySQL or MariaDB; install one under Services first")?;
-    engine.start(id).map_err(err)
 }
 
 /// Starts the web server unless it is running.
@@ -2886,6 +2880,7 @@ pub fn run() {
             }
             updates::watch(app.handle());
             detach_old_projects();
+            std::thread::spawn(|| paths::clean_old_work(&paths::home()));
             let handle = app.handle().clone();
             Engine::watch_parked(&app.state::<Arc<Engine>>(), &paths::home(), move || {
                 let _ = handle.emit("sites-changed", ());

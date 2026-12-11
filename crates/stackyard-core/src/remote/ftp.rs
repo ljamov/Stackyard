@@ -1019,6 +1019,7 @@ mod tests {
             local_dir: String::new(),
             skip: Vec::new(),
             server_key: None,
+            at_once: None,
         };
         let mut ftp = Ftp::connect(&connection, Some("secret")).unwrap();
         assert_eq!(ftp.start_dir().unwrap(), "/home/sam");

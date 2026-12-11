@@ -883,3 +883,39 @@ fn the_ignore_list_tells_ai_tools_what_stays_local() {
     );
     assert!(!message.is_empty());
 }
+
+#[test]
+fn ai_tools_can_only_add_to_a_sites_ignore_list() {
+    let home = home();
+    parked_wordpress(&home);
+    change_settings(&home, |s| {
+        set_allowed(s, "add_upload_ignore", true).unwrap()
+    });
+    let mut server = server(&home);
+    let site = "blog.stack";
+    let added = ok(
+        &mut server,
+        "add_upload_ignore",
+        json!({ "site": site, "entries": ["photo-review", "/notes/", "photo-review"] }),
+    );
+    assert_eq!(added["added"], json!(["photo-review", "notes"]));
+    let listed = ok(&mut server, "upload_ignore_list", json!({ "site": site }));
+    let all: Vec<&str> = listed["ignored"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    assert!(
+        all.contains(&"photo-review") && all.contains(&".claude"),
+        "{all:?}"
+    );
+    for bad in [json!(["!.env"]), json!(["../x"]), json!([])] {
+        let message = failed(
+            &mut server,
+            "add_upload_ignore",
+            json!({ "site": site, "entries": bad }),
+        );
+        assert!(!message.is_empty());
+    }
+}

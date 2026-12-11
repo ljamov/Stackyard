@@ -70,7 +70,7 @@ export function SiteRemote({
   site: Site;
   live?: WpLive | null;
   liveAsk?: LiveAsk | null;
-  /** The site was put on a host and is now a copy of it. */
+  /** The site was put on a host and is now a copy of it, or its live link changed. */
   onLinked?: () => void;
 }) {
   const { isOn } = useModules();
@@ -113,7 +113,7 @@ export function SiteRemote({
       )}
       {tabs.includes("Live site") && live && (
         <Keep shown={shown === "Live site"}>
-          <LiveSiteTab domain={site.domain} live={live} ask={liveAsk} onEditIgnore={editIgnore} />
+          <LiveSiteTab domain={site.domain} live={live} ask={liveAsk} onEditIgnore={editIgnore} onRelinked={() => onLinked?.()} />
         </Keep>
       )}
       {tabs.includes("Live site") && proLive && !live && (
@@ -238,6 +238,7 @@ function ConnectionForm({
     remote_dir: existing?.remote_dir ?? "",
     local_dir: existing?.local_dir ?? "",
     skip: existing?.skip ?? DEFAULT_SKIP,
+    at_once: existing?.at_once ?? null,
     password: null,
   }));
   const [useKey, setUseKey] = useState(Boolean(existing?.key_file));
@@ -454,6 +455,32 @@ function ConnectionForm({
             <span className="mono">public</span>. Leave it empty to sync the whole site folder.
           </Tip>
         </div>
+        {plugin && (
+          <div className="field has-tip">
+            <label htmlFor={`r-atonce-${id}`}>
+              Uploads at once
+              <TipMark />
+            </label>
+            <select
+              id={`r-atonce-${id}`}
+              value={form.at_once ?? 3}
+              aria-describedby={`r-atonce-tip-${id}`}
+              onChange={(e) => set("at_once", Number(e.target.value))}
+            >
+              {[1, 2, 3, 4, 6, 8].map((n) => (
+                <option key={n} value={n}>
+                  {n === 1 ? "1 (one request at a time)" : `${n} requests`}
+                  {n === 3 ? " (default)" : ""}
+                </option>
+              ))}
+            </select>
+            <Tip id={`r-atonce-tip-${id}`}>
+              How many upload requests go to the site at the same time. Small files already go many to a request.
+              If the host answers with errors such as 429 or 508 (too many requests), pick fewer; 1 sends one after
+              another.
+            </Tip>
+          </div>
+        )}
       </div>
       {form.protocol === "sftp" && (
         <div className="stack tight">

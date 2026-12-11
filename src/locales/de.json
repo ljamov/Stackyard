@@ -910,5 +910,15 @@
   "{count} not excluded yet": "{count} noch nicht ausgenommen",
   "not excluded": "nicht ausgenommen",
   "Waiting for Windows…": "Warte auf Windows…",
-  "Add exclusions": "Ausnahmen hinzufügen"
+  "Add exclusions": "Ausnahmen hinzufügen",
+  "Continue": "Fortsetzen",
+  "Never upload this": "Nie hochladen",
+  "Use this server": "Diesen Server verwenden",
+  "Link to another host…": "Mit einem anderen Host verbinden…",
+  "Unlink and choose another host": "Trennen und anderen Host wählen",
+  "Unlink this copy from {url}? Nothing on that host is changed or deleted, and its backups stay here. You can then put the copy on another host.": "Diese Kopie von {url} trennen? Auf diesem Host wird nichts geändert oder gelöscht, und seine Sicherungen bleiben hier. Danach kannst du die Kopie auf einen anderen Host bringen.",
+  "The server this copy was linked to was removed, so it can't push or pull. Use another saved server for {url}, or link the copy to another host.": "Der Server, mit dem diese Kopie verbunden war, wurde entfernt, daher kann sie nicht pushen oder pullen. Verwende einen anderen gespeicherten Server für {url} oder verbinde die Kopie mit einem anderen Host.",
+  "Up to {count} files ({size}) are sent; files the host already has as they are here are left out.": "Bis zu {count} Dateien ({size}) werden gesendet; Dateien, die der Host schon genau so hat, werden ausgelassen.",
+  "These aren't part of WordPress and would go to the host too. Keep them here?": "Diese gehören nicht zu WordPress und würden auch auf den Host gehen. Hier behalten?",
+  "Continue sends only what is still missing: files already on the host as they are here are left out.": "Fortsetzen sendet nur, was noch fehlt: Dateien, die schon genau so auf dem Host sind, werden ausgelassen."
 }

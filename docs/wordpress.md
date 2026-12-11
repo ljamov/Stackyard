@@ -228,6 +228,42 @@ a connection; a push reads it again just before it moves anything, under the mai
 new post numbers it gives out are free. A push of single posts backs up the live database first; a
 pull takes a snapshot of the copy.
 
+### Sending files fast, and when a step fails
+
+Pushes and putting a site on a host send files the quickest way the connection allows. Through the
+Stackyard Connect plugin (0.5.0 or newer), small files go many to a request, three requests at a
+time (**Uploads at once** in the server's settings: pick fewer, down to 1, for hosts that answer
+429 or 508), pieces of big files are sized to the host's upload limits, and no request is spent
+making folders. Over FTP and SFTP each folder is made once. Before sending, Stackyard asks the plugin
+for checksums of files whose size matches but whose date doesn't, so WordPress itself and plugins the
+host already has aren't sent again.
+
+A request that times out, or that a busy host refuses (5xx, 429, 508), is tried again three times,
+waiting as long as the host asks. A piece the host lost goes on from the byte it has. After five
+failures in a row Stackyard stops, says how many files were sent, and keeps the host's database as
+it was; **Continue** sends only what is still missing. Each push and install writes `report.json`
+beside its backup (files sent, left out and failed, the error and the time it took) and a line to
+the background service's log. After the files, Stackyard lists the host again and notes any file
+that didn't arrive whole.
+
+The ignore list (Settings › Ignore list, and each site's own) applies to pushes and to putting a
+site on a host, as do `wp-content/upgrade` and `wp-content/upgrade-temp-backup`. Before putting a
+site on a host, the Live site tab shows how many files of each kind would go, and offers **Never
+upload this** for folders at the top that aren't WordPress's, such as review or notes folders. AI
+tools can add to a site's ignore list with the `add_upload_ignore` MCP tool, never take from it.
+
+### Moving a copy to another host
+
+When a site moves host, open **Live site** and click **Link to another host…**. The copy is
+unlinked from the old live site (nothing there is changed or deleted, and its backups stay listed)
+and forgets how the two last matched, so the new host is compared afresh. Then **Put it on the host**
+with a server for the new host; for a Stackyard Connect server, the address is filled in from its
+code. If the server a copy was linked through was removed, the Live site tab says so and offers the
+other saved servers for the same site, or **Link to another host**.
+
+A Stackyard Connect code made without **Also let Stackyard push changes** only copies; Stackyard
+says so before a push or install starts (plugin 0.5.0 or newer) instead of failing halfway.
+
 ### Snapshots
 
 Before Stackyard changes a copy (merges and pulls), it takes a snapshot: the whole database

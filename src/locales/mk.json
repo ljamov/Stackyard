@@ -1022,5 +1022,15 @@
   "Stackyard doesn't change Defender's settings itself, because Windows treats programs that do as malware. To add them: right-click the Start button, choose Terminal (Admin), paste this command and press Enter.": "Stackyard не ги менува поставките на Defender сам, бидејќи Windows ги смета програмите што го прават тоа за малициозни. За да ги додадеш: десен клик на копчето Start, избери Terminal (Admin), залепи ја командата и притисни Enter.",
   "Copy command": "Копирај команда",
   "Copied": "Копирано",
-  "I've added them": "Ги додадов"
+  "I've added them": "Ги додадов",
+  "Continue": "Продолжи",
+  "Never upload this": "Никогаш не го поставувај",
+  "Use this server": "Користи го овој сервер",
+  "Link to another host…": "Поврзи со друг хостинг…",
+  "Unlink and choose another host": "Откачи и избери друг хостинг",
+  "Unlink this copy from {url}? Nothing on that host is changed or deleted, and its backups stay here. You can then put the copy on another host.": "Да се откачи оваа копија од {url}? На тој хостинг ништо не се менува ниту брише, а неговите резервни копии остануваат тука. Потоа копијата можете да ја ставите на друг хостинг.",
+  "The server this copy was linked to was removed, so it can't push or pull. Use another saved server for {url}, or link the copy to another host.": "Серверот со кој беше поврзана оваа копија е отстранет, па таа не може да испраќа ниту да презема. Користете друг зачуван сервер за {url} или поврзете ја копијата со друг хостинг.",
+  "Up to {count} files ({size}) are sent; files the host already has as they are here are left out.": "Се испраќаат до {count} датотеки ({size}); датотеките што хостингот веќе ги има исти како тука се прескокнуваат.",
+  "These aren't part of WordPress and would go to the host too. Keep them here?": "Ова не е дел од WordPress и исто така би отишло на хостингот. Да остане тука?",
+  "Continue sends only what is still missing: files already on the host as they are here are left out.": "Продолжи го испраќа само она што уште недостасува: датотеките што се веќе на хостингот исти како тука се прескокнуваат."
 }

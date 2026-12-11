@@ -42,6 +42,7 @@ with `stackyard mcp allow <tool>` (`stackyard mcp allow all` for every one, `den
 | `install_runtime` | Download and install a runtime version, e.g. PHP 8.3 before switching a site to it |
 | `backup_database` | Save a MySQL, MariaDB or PostgreSQL database to a new backup file |
 | `backup_site` | Pack a site's files and database into a new backup zip (needs the *Site backups* module) |
+| `add_upload_ignore` | Add files or folders to a site's ignore list so they never go to a server; it can only add |
 | `query_database` | Run one `SELECT`, `SHOW`, `DESCRIBE` or `EXPLAIN` statement and return the rows |
 | `change_database` | Run SQL that changes data or tables (`INSERT`, `UPDATE`, `DELETE`, `CREATE TABLE`...) |
 | `create_wordpress_staging` | Make a staging of a WordPress site, from the main site, another staging or the live site |
