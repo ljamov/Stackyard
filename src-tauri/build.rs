@@ -22,6 +22,10 @@ struct Param {
 
 struct Command {
     name: String,
+    /// The file it is in, to tell apart same-named argument types.
+    place: String,
+    /// What the file's `use` lines name: `Kind` → `stackyard_core::wordpress::Kind`.
+    imports: BTreeMap<String, String>,
     doc: String,
     area: String,
     params: Vec<Param>,
@@ -32,6 +36,7 @@ struct Command {
 
 /// A struct or enum that arguments can be, with what goes in it.
 struct Shape {
+    place: String,
     doc: String,
     /// Fields of a struct, or variants of an enum, as `name: type`.
     parts: Vec<String>,
@@ -62,13 +67,25 @@ fn actions() {
                 continue;
             };
             let area = area_of(&file, dir);
+            let place = file.display().to_string().replace('\\', "/");
+            let mut imports = BTreeMap::new();
+            for item in &parsed.items {
+                if let syn::Item::Use(u) = item {
+                    flatten_use(&u.tree, String::new(), &mut imports);
+                }
+            }
+            let first = commands.len();
             walk(
                 &parsed.items,
                 &area,
+                &place,
                 with_commands,
                 &mut commands,
                 &mut shapes,
             );
+            for c in &mut commands[first..] {
+                c.imports = imports.clone();
+            }
         }
     }
 
@@ -114,7 +131,7 @@ fn actions() {
                         "type": tidy(&p.ty),
                         "optional": p.ty.starts_with("Option <"),
                     });
-                    if let Some(shape) = shape_of(&p.ty, &shapes) {
+                    if let Some(shape) = shape_of(&p.ty, c, &shapes) {
                         param["shape"] = shape;
                     }
                     param
@@ -137,6 +154,31 @@ fn actions() {
         .collect();
     let out = PathBuf::from(std::env::var("OUT_DIR").unwrap()).join("agent_actions.json");
     std::fs::write(out, serde_json::to_string(&list).unwrap()).unwrap();
+}
+
+fn flatten_use(tree: &syn::UseTree, prefix: String, out: &mut BTreeMap<String, String>) {
+    let join = |name: &str| {
+        if prefix.is_empty() {
+            name.to_string()
+        } else {
+            format!("{prefix}::{name}")
+        }
+    };
+    match tree {
+        syn::UseTree::Path(p) => flatten_use(&p.tree, join(&p.ident.to_string()), out),
+        syn::UseTree::Name(n) => {
+            out.insert(n.ident.to_string(), join(&n.ident.to_string()));
+        }
+        syn::UseTree::Rename(r) => {
+            out.insert(r.rename.to_string(), join(&r.ident.to_string()));
+        }
+        syn::UseTree::Group(g) => {
+            for t in &g.items {
+                flatten_use(t, prefix.clone(), out);
+            }
+        }
+        syn::UseTree::Glob(_) => {}
+    }
 }
 
 fn rust_files(dir: &Path) -> Vec<PathBuf> {
@@ -186,20 +228,21 @@ fn area_of(file: &Path, dir: &Path) -> String {
 fn walk(
     items: &[syn::Item],
     area: &str,
+    place: &str,
     with_commands: bool,
     commands: &mut Vec<Command>,
-    shapes: &mut BTreeMap<String, Shape>,
+    shapes: &mut BTreeMap<String, Vec<Shape>>,
 ) {
     for item in items {
         match item {
             syn::Item::Fn(f) if with_commands => {
                 if let Some(snake) = command_attr(&f.attrs) {
-                    commands.push(command(f, area, snake));
+                    commands.push(command(f, area, place, snake));
                 }
             }
             syn::Item::Mod(m) => {
                 if let Some((_, inner)) = &m.content {
-                    walk(inner, area, with_commands, commands, shapes);
+                    walk(inner, area, place, with_commands, commands, shapes);
                 }
             }
             syn::Item::Struct(s) if derives_deserialize(&s.attrs) => {
@@ -221,13 +264,11 @@ fn walk(
                         ))
                     })
                     .collect();
-                shapes.insert(
-                    s.ident.to_string(),
-                    Shape {
-                        doc: doc_of(&s.attrs),
-                        parts,
-                    },
-                );
+                shapes.entry(s.ident.to_string()).or_default().push(Shape {
+                    place: place.to_string(),
+                    doc: doc_of(&s.attrs),
+                    parts,
+                });
             }
             syn::Item::Enum(e) if derives_deserialize(&e.attrs) => {
                 let rename = serde_rename(&e.attrs);
@@ -246,13 +287,33 @@ fn walk(
                         }
                     })
                     .collect();
-                shapes.insert(
-                    e.ident.to_string(),
-                    Shape {
-                        doc: doc_of(&e.attrs),
-                        parts,
-                    },
-                );
+                // How a variant with fields is written in JSON.
+                let serde = serde_attrs(&e.attrs);
+                let quoted = |key: &str| {
+                    let at = serde.find(&format!("{key} = \""))? + key.len() + 4;
+                    let rest = &serde[at..];
+                    Some(rest[..rest.find('"')?].to_string())
+                };
+                let form = match (quoted("tag"), quoted("content")) {
+                    (Some(tag), Some(content)) => {
+                        format!("Write it as {{\"{tag}\": variant, \"{content}\": fields}}.")
+                    }
+                    (Some(tag), None) => format!("Write it as {{\"{tag}\": variant, ...fields}}."),
+                    _ if serde.contains("untagged") => "Write just the fields.".into(),
+                    _ => "Write a variant with fields as {variant: {fields}}.".into(),
+                };
+                let mut doc = doc_of(&e.attrs);
+                if e.variants
+                    .iter()
+                    .any(|v| !matches!(v.fields, syn::Fields::Unit))
+                {
+                    doc = format!("{doc} {form}").trim().to_string();
+                }
+                shapes.entry(e.ident.to_string()).or_default().push(Shape {
+                    place: place.to_string(),
+                    doc,
+                    parts,
+                });
             }
             _ => {}
         }
@@ -269,7 +330,7 @@ fn command_attr(attrs: &[syn::Attribute]) -> Option<bool> {
     Some(attr.to_token_stream().to_string().contains("snake_case"))
 }
 
-fn command(f: &syn::ItemFn, area: &str, snake: bool) -> Command {
+fn command(f: &syn::ItemFn, area: &str, place: &str, snake: bool) -> Command {
     let params = f
         .sig
         .inputs
@@ -298,6 +359,8 @@ fn command(f: &syn::ItemFn, area: &str, snake: bool) -> Command {
         .collect();
     Command {
         name: f.sig.ident.to_string(),
+        place: place.to_string(),
+        imports: BTreeMap::new(),
         doc: doc_of(&f.attrs),
         area: area.to_string(),
         params,
@@ -416,23 +479,72 @@ fn tidy(ty: &str) -> String {
     out.replace("crate::", "")
 }
 
-/// The fields of a struct (or the choices of an enum) an argument is.
-fn shape_of(ty: &str, shapes: &BTreeMap<String, Shape>) -> Option<Value> {
-    let name = ty
+/// The type's own name and the module it is named with, if any:
+/// `("Choice", Some("merge"))` for `Option<merge::Choice>`.
+fn type_name(ty: &str) -> Option<(&str, Option<&str>)> {
+    let words: Vec<&str> = ty
         .split(|c: char| !c.is_alphanumeric() && c != '_')
-        .rfind(|w| {
-            !w.is_empty() && !["Option", "Vec", "String", "HashMap", "BTreeMap", "Box"].contains(w)
-        })?;
-    let shape = shapes.get(name)?;
+        .filter(|w| !w.is_empty())
+        .collect();
+    let at = words
+        .iter()
+        .rposition(|w| !["Option", "Vec", "String", "HashMap", "BTreeMap", "Box"].contains(w))?;
+    let module = at
+        .checked_sub(1)
+        .map(|i| words[i])
+        .filter(|w| w.starts_with(|c: char| c.is_lowercase()) && ty.contains("::"));
+    Some((words[at], module))
+}
+
+/// The type of that name meant here: from the module it is named with, else
+/// the one nearest to `place` (same crate, same folder).
+fn pick<'a>(
+    shapes: &'a BTreeMap<String, Vec<Shape>>,
+    name: &str,
+    module: Option<&str>,
+    place: &str,
+) -> Option<&'a Shape> {
+    let all = shapes.get(name)?;
+    if let Some(module) = module {
+        let own = |s: &&Shape| {
+            s.place.ends_with(&format!("/{module}.rs"))
+                || s.place.ends_with(&format!("/{module}/mod.rs"))
+        };
+        let inside = |s: &&Shape| s.place.contains(&format!("/{module}/"));
+        if let Some(found) = all.iter().find(own).or_else(|| all.iter().find(inside)) {
+            return Some(found);
+        }
+    }
+    let shared = |s: &Shape| {
+        s.place
+            .chars()
+            .zip(place.chars())
+            .take_while(|(a, b)| a == b)
+            .count()
+    };
+    all.iter().max_by_key(|s| shared(s))
+}
+
+/// The fields of a struct (or the choices of an enum) an argument is.
+fn shape_of(ty: &str, command: &Command, shapes: &BTreeMap<String, Vec<Shape>>) -> Option<Value> {
+    let (name, module) = type_name(ty)?;
+    // `use stackyard_core::wordpress::Kind` says which Kind.
+    let imported = command
+        .imports
+        .get(name)
+        .and_then(|path| path.rsplit("::").nth(1))
+        .filter(|m| !["crate", "super", "self"].contains(m));
+    let shape = pick(shapes, name, module.or(imported), &command.place)?;
     let nested: Vec<Value> = shape
         .parts
         .iter()
         .filter_map(|part| {
             let ty = part.split_once(": ")?.1;
-            let inner = ty
-                .split(|c: char| !c.is_alphanumeric() && c != '_')
-                .rfind(|w| !w.is_empty())?;
-            let s = shapes.get(inner).filter(|_| inner != name)?;
+            let (inner, module) = type_name(ty)?;
+            if inner == name {
+                return None;
+            }
+            let s = pick(shapes, inner, module, &shape.place)?;
             Some(json!({ "name": inner, "parts": s.parts, "about": s.doc }))
         })
         .collect();
