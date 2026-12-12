@@ -4,7 +4,9 @@ Each release has a section headed `## <version>`. The Installers workflow puts t
 version it builds into the release notes and into `latest.json`, so the app shows it next to the
 Update button, and the app shows its own version's section after it updates.
 
-## 0.27.0
+## 0.28.0
+
+This release also carries everything from 0.27.0, which was never published on its own.
 
 ### Free and Pro
 
@@ -13,6 +15,39 @@ Update button, and the app shows its own version's section after it updates.
   stagings, merge, push and pull), site copies, site checks with HTML export, the side-by-side
   server browser extras, the Agents board and share link visits are Pro. Without an active licence
   these parts are not shown at all and everything else works as before.
+
+### AI tools
+
+- **AI tools can do everything the app can do.** Every action in the app (WordPress plugins and
+  users, PHP settings, git, sharing, webhooks, the scheduler, workers, settings and more) is now an
+  action an AI tool can find and run through the MCP server, with the new tools
+  `find_app_actions`, `get_app_info` and `run_app_action`. Agents with only a shell can use
+  `stackyard app find` and `stackyard app run`. Risky actions ask first on an approval card, and
+  anything that touches a live server, pushes with git or shares on the internet always asks.
+- **One-click setup for more AI apps:** Codex and the ChatGPT desktop app, Cline, Gemini CLI,
+  GitHub Copilot CLI, opencode, Qwen Code, Kiro, LM Studio and Antigravity join Claude Desktop,
+  Claude Code, Cursor, Windsurf and VS Code. **Add to every app found** sets them all up at once,
+  and `stackyard mcp connect <app|all>` does the same from the command line.
+- Pro's work (push, pull, merge, copies, site checks) is offered to AI tools as well; pushing to a
+  live site always asks first (Pro).
+
+### Live sites
+
+- **Much faster uploads to live sites.** Small files go many to a request through the Stackyard
+  Connect plugin, several requests run at once (**Uploads at once** per server), and piece sizes
+  follow the host's limits. Sending 5,000 small files went from 86 seconds to under a second in
+  tests.
+- **Uploads keep going on busy hosts.** A timeout, a dropped connection or a busy answer (429, 503,
+  508) is tried again after a short wait, and a broken-off piece continues where it stopped.
+- Push and putting a site on a host check files by checksum, say "Sent X of Y files", check that
+  every file arrived whole afterwards, and offer **Continue** after a failure (Pro).
+- **Link a copy to another host**, or unlink it, from the Live site tab; a link to a server you
+  removed is noticed (Pro).
+- **Update the Stackyard Connect plugin on a live site from Stackyard**: the Live site tab says when
+  a newer plugin is available and offers Update the plugin (Pro). Plugin 0.6.0 codes last 30 days.
+- The Sites list warns about sites that brought live-server settings with them (such as
+  Wordfence's `auto_prepend_file`), with Open to fix; `stackyard sites live-paths <site> --fix`
+  does it from the command line.
 
 ### New
 
@@ -33,6 +68,13 @@ Update button, and the app shows its own version's section after it updates.
 - A new logo and app icon that stay sharp at small sizes in the taskbar, and new fonts: Outfit for
   headings, Onest for text and Geist Mono for code and the terminal.
 
+### Speed
+
+- The Sites list loads every site's database in one request, and 22 commands that read files no
+  longer hold up the window.
+- A terminal printing a lot no longer slows the window, and a popped-out terminal is drawn only in
+  its own window.
+
 ### Fixes
 
 - **Windows Defender no longer flags `node.exe` and the other commands as a trojan.** The commands
@@ -43,6 +85,9 @@ Update button, and the app shows its own version's section after it updates.
   this computer only.
 - Caddy, FFmpeg and Python downloads retry when their checksum list is still being updated after a
   new release upstream.
+- The database for a WordPress push or command is now the one you use (MariaDB or MySQL), even when
+  it is asleep.
+- Old temporary work folders are cleaned up at start-up.
 
 ## 0.26.0
 
