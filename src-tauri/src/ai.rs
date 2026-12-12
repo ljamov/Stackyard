@@ -51,7 +51,7 @@ fn require_ai() -> CmdResult<()> {
 
 /// The tools and which are installed; no network.
 #[tauri::command]
-pub fn ai_tools(app: AppHandle) -> Vec<AiToolView> {
+pub async fn ai_tools(app: AppHandle) -> Vec<AiToolView> {
     views(&app, ai::list(&paths::home()))
 }
 

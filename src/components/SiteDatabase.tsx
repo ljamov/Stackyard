@@ -115,12 +115,44 @@ export function SiteDatabaseNotice({ site, state }: { site: Site; state: SiteDat
   );
 }
 
+/**
+ * Every site's database, checked again every ten seconds while the list is
+ * shown: one request for the whole list, not one a row.
+ */
+export function useSiteDatabases() {
+  const [dbs, setDbs] = useState<Record<string, SiteDb>>({});
+  const reload = useCallback(() => {
+    api.siteDatabases().then(setDbs).catch(() => {});
+  }, []);
+  const shown = useActive();
+  useEffect(() => {
+    if (!shown) return;
+    reload();
+    const timer = setInterval(reload, 10000);
+    return () => clearInterval(timer);
+  }, [reload, shown]);
+  return { dbs, reload };
+}
+
 /** A short line for the site list: which database the site uses, and a warning when its server is off. */
-export function SiteDatabaseLine({ domain }: { domain: string }) {
+export function SiteDatabaseLine({ domain, db, onChanged }: { domain: string; db?: SiteDb; onChanged: () => void }) {
   const t = useT();
-  const state = useSiteDatabase(domain, 10000);
-  const { db } = state;
+  const [busy, setBusy] = useState(false);
+  useBusy(busy);
+  const [error, setError] = useState<string | null>(null);
   if (!db) return null;
+  async function start() {
+    setBusy(true);
+    setError(null);
+    try {
+      await api.startSiteDatabase(domain);
+      onChanged();
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  }
   if (db.running) {
     return (
       <div className="muted small">
@@ -136,11 +168,11 @@ export function SiteDatabaseLine({ domain }: { domain: string }) {
           : t("No database server has {database} yet", { database: db.database })}
       </span>
       {db.service && db.installed && (
-        <button type="button" className="btn small" disabled={state.busy} onClick={state.start}>
+        <button type="button" className="btn small" disabled={busy} onClick={() => void start()}>
           {db.blocked_by ? t("Switch to {server}", { server: db.service_name ?? "" }) : t("Start {server}", { server: db.service_name ?? "" })}
         </button>
       )}
-      {state.error && <span className="error small">{state.error}</span>}
+      {error && <span className="error small">{error}</span>}
     </div>
   );
 }

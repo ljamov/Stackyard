@@ -119,6 +119,10 @@ pub struct Info {
     /// The host's limits on requests (0.5.0 and later).
     #[serde(default)]
     pub limits: Option<Limits>,
+    /// The plugin's own folder from WordPress's folder, such as
+    /// `wp-content/plugins/stackyard-connect` (0.6.0 and later).
+    #[serde(default)]
+    pub plugin_dir: Option<String>,
 }
 
 /// The host's limits on a request, as PHP has them; 0 is no limit.

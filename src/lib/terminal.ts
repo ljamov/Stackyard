@@ -347,7 +347,11 @@ function start(): Promise<void> {
     void api.onConsoleOutput((id, data, seq) => {
       const s = byId(id);
       if (s && seq > (skipUpTo.get(id) ?? 0)) {
-        s.screen.term.write(data);
+        // A shell in a window of its own is drawn there only; this screen
+        // is filled from its history when it comes back.
+        const held = redrawing.get(id);
+        if (held) held.push({ seq, data });
+        else if (!s.poppedOut) s.screen.term.write(data);
         noteOutput(s.key, data);
       }
     });
@@ -360,11 +364,14 @@ function start(): Promise<void> {
     void api.onConsolePlaced((info) => {
       const s = byId(info.id);
       if (s) {
+        const wasAway = s.poppedOut;
         update(s.key, { poppedOut: info.window !== null, window: info.window });
-        // Back here: the window it was in had its own size.
+        // Back here: the window it was in had its own size, and what it
+        // printed meanwhile was drawn only there.
         if (info.window === null) {
           const { term } = s.screen;
           void api.consoleResize(info.id, term.cols, term.rows).catch(() => {});
+          if (wasAway) void redraw(s.key, info.id);
         }
       } else if (info.window !== null) {
         // Started in a terminal window: listed here too.
@@ -383,6 +390,26 @@ function start(): Promise<void> {
   })();
   return started;
 }
+
+/** Draws a shell's screen again from the history the backend keeps. */
+async function redraw(key: number, id: number) {
+  const held: { seq: number; data: string }[] = [];
+  redrawing.set(id, held);
+  const history = await api.consoleHistory(id).catch(() => null);
+  redrawing.delete(id);
+  const s = byKey(key);
+  if (!s || s.id !== id) return;
+  if (history) {
+    skipUpTo.set(id, history.seq);
+    s.screen.term.reset();
+    s.screen.term.write(history.text);
+  }
+  const after = history?.seq ?? 0;
+  for (const h of held) if (h.seq > after && !s.poppedOut) s.screen.term.write(h.data);
+}
+
+/** Output that came while a screen is being drawn again, by shell. */
+const redrawing = new Map<number, { seq: number; data: string }[]>();
 
 const adopting = new Set<number>();
 

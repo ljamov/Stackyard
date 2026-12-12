@@ -228,6 +228,16 @@ a connection; a push reads it again just before it moves anything, under the mai
 new post numbers it gives out are free. A push of single posts backs up the live database first; a
 pull takes a snapshot of the copy.
 
+### Keeping the Stackyard Connect plugin up to date
+
+When the live site has an older Stackyard Connect than the one that comes with Stackyard, the Live
+site tab says so and offers **Update the plugin**. Stackyard sends the new plugin's files into the
+plugin's folder through the site's own code, its main file last, so the site never loads half a
+plugin; the code must allow changes ("Also let Stackyard push changes"). `stackyard wp update-plugin`
+does the same. A code normally stops working after a day without use; tick **Keep the code working
+for 30 days** on Tools › Stackyard Connect (0.6.0 and newer) for one that lasts 30 days without use
+and 90 days at most.
+
 ### Sending files fast, and when a step fails
 
 Pushes and putting a site on a host send files the quickest way the connection allows. Through the

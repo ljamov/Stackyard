@@ -371,6 +371,16 @@ enum SitesCommand {
     Backup { site: String },
     /// List a site's backups
     Backups { site: String },
+    /// Find settings a copied site brought from its live server (Wordfence's auto_prepend_file…) that break it here; --fix switches them off, --undo puts them back
+    LivePaths {
+        site: String,
+        /// Switch them off, keeping each file as it was beside it (`.live`)
+        #[arg(long, conflicts_with = "undo")]
+        fix: bool,
+        /// Put back the files an earlier --fix changed
+        #[arg(long)]
+        undo: bool,
+    },
     /// Put a site back as it was in a backup (the site as it is now is backed up first)
     Restore {
         site: String,
@@ -717,6 +727,48 @@ fn run(cli: Cli) -> stackyard_core::Result<()> {
             }
             for folder in &settings.parked {
                 println!("{}", folder.display());
+            }
+        }
+        Command::Sites {
+            action: Some(SitesCommand::LivePaths { site, fix, undo }),
+        } => {
+            let domain = find_site(&site)?.domain();
+            let manager = ServiceManager::open();
+            if fix {
+                let changed = stackyard_core::livepaths::fix_files(&manager, &domain)?;
+                if changed.is_empty() {
+                    println!("Nothing to switch off in {domain}.");
+                }
+                for c in changed {
+                    println!("Switched off in {} (as it was: {})", c.file, c.backup);
+                }
+                println!("PHP reads the change within a few seconds.");
+            } else if undo {
+                let restored = stackyard_core::livepaths::undo_files(&manager, &domain)?;
+                if restored.is_empty() {
+                    println!("Nothing to put back in {domain}.");
+                }
+                for file in restored {
+                    println!("Put back {file}");
+                }
+            } else {
+                let report = stackyard_core::livepaths::scan_site(&manager, &domain)?;
+                if report.findings.is_empty() && report.leftovers.is_empty() {
+                    println!("{domain} has no settings from a live server that break it here.");
+                }
+                for f in &report.findings {
+                    let note = if f.apache_only { " (Apache only, skipped here)" } else { "" };
+                    println!("{}:{}  {} = {}  ({} is not on this computer){note}", f.file, f.line, f.directive, f.value, f.missing);
+                }
+                for l in &report.leftovers {
+                    println!("{}  {}", l.file, l.text);
+                }
+                for c in &report.changed {
+                    println!("Switched off earlier: {} (as it was: {})", c.file, c.backup);
+                }
+                if report.findings.iter().any(|f| !f.apache_only) {
+                    println!("Run again with --fix to switch them off.");
+                }
             }
         }
         Command::Sites {

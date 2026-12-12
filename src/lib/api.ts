@@ -1370,6 +1370,8 @@ export interface Api {
   /** A picture of the site's home page as a data: URL; null when there is none. */
   siteThumbnail(domain: string, refresh: boolean): Promise<string | null>;
   siteDatabase(domain: string): Promise<SiteDb | null>;
+  /** Every site's database by domain, in one request (sites without one are left out). */
+  siteDatabases(): Promise<Record<string, SiteDb>>;
   /** The site's size as last measured; null until it is measured. */
   siteSize(domain: string): Promise<SiteSize | null>;
   /** Every site's size as last measured, by domain. */
@@ -1378,6 +1380,8 @@ export interface Api {
   measureSiteSize(domain: string): Promise<SiteSize>;
   /** PHP settings in a copied site that name the live server's folders, and other leftovers. */
   siteLivePaths(domain: string): Promise<LivePathsReport>;
+  /** PHP sites whose settings name folders only their live server has. */
+  sitesNeedingLivePathsFix(): Promise<string[]>;
   /** Asks the site's PHP for the home page, to catch errors PHP only puts in the page. */
   checkSitePage(domain: string): Promise<PageCheck>;
   /** Switches off live-server paths (keeping `.live` copies), restarts the site's PHP, checks the home page. */
@@ -1674,9 +1678,13 @@ const tauriApi: Api = {
   consoleWindow: (window, title) => invoke("console_window", { window, title }),
   consoleDrop: (id, title) => invoke("console_drop", { id, title }),
   openLink: (url) => invoke("open_link", { url }),
+  // Listened to by this window's label: the backend sends a shell's output
+  // only to the windows that show it.
   onConsoleOutput: (handler) =>
-    listen<{ id: number; data: string; seq: number }>("console-output", (e) =>
-      handler(e.payload.id, e.payload.data, e.payload.seq),
+    listen<{ id: number; data: string; seq: number }>(
+      "console-output",
+      (e) => handler(e.payload.id, e.payload.data, e.payload.seq),
+      { target: { kind: "AnyLabel", label: getCurrentWebview().label } },
     ),
   onConsoleExit: (handler) => listen<{ id: number }>("console-exit", (e) => handler(e.payload.id)),
   onConsolePlaced: (handler) => listen<ConsoleInfo>("console-placed", (e) => handler(e.payload)),
@@ -1757,10 +1765,12 @@ const tauriApi: Api = {
     saveDialog({ title, defaultPath: name, filters: [{ name: "Stackyard site", extensions: ["zip"] }] }),
   siteThumbnail: (domain, refresh) => invoke("site_thumbnail", { domain, refresh }),
   siteDatabase: (domain) => invoke("site_database", { domain }),
+  siteDatabases: () => invoke("site_databases"),
   siteSize: (domain) => invoke("site_size", { domain }),
   siteSizes: () => invoke("site_sizes"),
   measureSiteSize: (domain) => invoke("measure_site_size", { domain }),
   siteLivePaths: (domain) => invoke("site_live_paths", { domain }),
+  sitesNeedingLivePathsFix: () => invoke("sites_needing_live_paths_fix"),
   checkSitePage: (domain) => invoke("check_site_page", { domain }),
   fixLivePaths: (domain) => invoke("fix_live_paths", { domain }),
   undoLivePaths: (domain) => invoke("undo_live_paths", { domain }),

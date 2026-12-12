@@ -239,6 +239,33 @@ pub fn console_shells() -> Vec<ShellChoice> {
     shells().into_iter().map(|(c, _, _)| c).collect()
 }
 
+/// The most output joined into one event.
+const JOIN_MAX_BYTES: usize = 256 * 1024;
+
+/// How long a busy shell's output waits for more before it is sent.
+const JOIN_WAIT: std::time::Duration = std::time::Duration::from_millis(8);
+
+/// Sends a shell's output to the windows that show it: the main window,
+/// which lists every shell, and the terminal window it is in, if any.
+fn emit_output(app: &AppHandle, output: Output) {
+    let window = app.try_state::<Consoles>().and_then(|c| {
+        c.open
+            .lock()
+            .unwrap()
+            .get(&output.id)
+            .and_then(|s| s.info.window.clone())
+    });
+    let _ = app.emit_filter("console-output", output, |target| match target {
+        tauri::EventTarget::AnyLabel { label }
+        | tauri::EventTarget::Window { label }
+        | tauri::EventTarget::Webview { label }
+        | tauri::EventTarget::WebviewWindow { label } => {
+            label == "main" || window.as_deref() == Some(label.as_str())
+        }
+        _ => false,
+    });
+}
+
 /// Splits off the text that is complete UTF-8, keeping a character cut in
 /// half at the end for the next read. Bytes that can never be UTF-8 become �.
 fn take_text(pending: &mut Vec<u8>) -> String {
@@ -390,23 +417,50 @@ pub fn console_open(
         }
     }
 
+    // One thread reads the shell; another sends what it printed on, joining
+    // the pieces that arrived meanwhile, so a flood of output (a build, an
+    // install) becomes a few events a frame instead of thousands. A key
+    // typed still echoes at once: one piece waiting goes out alone.
+    let (sent, pieces) = std::sync::mpsc::channel::<Vec<u8>>();
     std::thread::spawn(move || {
         let mut buf = [0u8; 8192];
-        let mut pending = Vec::new();
         loop {
             match reader.read(&mut buf) {
                 Ok(0) | Err(_) => break,
                 Ok(n) => {
-                    pending.extend_from_slice(&buf[..n]);
-                    let data = take_text(&mut pending);
-                    if !data.is_empty() {
-                        // Sent while the history is held, so a window reading
-                        // it sees each output either there or as an event after.
-                        let mut kept = history.lock().unwrap();
-                        let seq = kept.push(&data);
-                        let _ = app.emit("console-output", Output { id, data, seq });
+                    if sent.send(buf[..n].to_vec()).is_err() {
+                        break;
                     }
                 }
+            }
+        }
+    });
+    std::thread::spawn(move || {
+        let mut pending = Vec::new();
+        while let Ok(first) = pieces.recv() {
+            pending.extend_from_slice(&first);
+            let mut joined = 1;
+            while pending.len() < JOIN_MAX_BYTES {
+                match pieces.try_recv() {
+                    Ok(more) => {
+                        pending.extend_from_slice(&more);
+                        joined += 1;
+                    }
+                    Err(_) if joined > 1 => {
+                        // Busy: a moment more gathers the next pieces too.
+                        joined = 1;
+                        std::thread::sleep(JOIN_WAIT);
+                    }
+                    Err(_) => break,
+                }
+            }
+            let data = take_text(&mut pending);
+            if !data.is_empty() {
+                // Sent while the history is held, so a window reading
+                // it sees each output either there or as an event after.
+                let mut kept = history.lock().unwrap();
+                let seq = kept.push(&data);
+                emit_output(&app, Output { id, data, seq });
             }
         }
         // A shell that ended by itself leaves the list; one closed from the

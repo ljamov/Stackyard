@@ -77,7 +77,10 @@ function Terminals({ sites, place }: { sites: Site[]; place: "panel" | "tab" }) 
   });
   const otherWindows = terminalWindows(terminal.sessions);
   const [confirm, setConfirm] = useState<Confirm | null>(null);
-  const shown = terminal.sessions.find((s) => s.key === terminal.active) ?? null;
+  // Shells open in a window of their own live only there: this bar lists
+  // the ones here, and the window menu brings the others back.
+  const here = terminal.sessions.filter((s) => !s.poppedOut);
+  const shown = here.find((s) => s.key === terminal.active) ?? here[here.length - 1] ?? null;
   const screen = shown ? screenOf(shown.key) : null;
 
   useEffect(() => void ensureTerminal(), []);
@@ -108,11 +111,11 @@ function Terminals({ sites, place }: { sites: Site[]; place: "panel" | "tab" }) 
     <div className="terminal-pane" data-place={place}>
       <div className="terminal-bar">
         <div className="terminal-tabs" role="tablist" aria-label={t("Terminals")}>
-          {terminal.sessions.map((s) => (
+          {here.map((s) => (
             <div
               key={s.key}
               className="terminal-tab"
-              data-active={s.key === terminal.active || undefined}
+              data-active={s.key === shown?.key || undefined}
               data-dragging={drag.dragging === s.key || undefined}
               data-outside={(drag.dragging === s.key && drag.outside) || undefined}
             >
@@ -120,7 +123,7 @@ function Terminals({ sites, place }: { sites: Site[]; place: "panel" | "tab" }) 
                 type="button"
                 role="tab"
                 {...drag.bind(s.key)}
-                aria-selected={s.key === terminal.active}
+                aria-selected={s.key === shown?.key}
                 title={`${name(s)} · ${shellName(s)}${s.folder ? `\n${s.folder}` : ""}`}
                 onClick={() => selectTerminal(s.key)}
                 onAuxClick={(e) => e.button === 1 && void guarded(s.key, "close")}
@@ -134,7 +137,6 @@ function Terminals({ sites, place }: { sites: Site[]; place: "panel" | "tab" }) 
                 )}
                 <span className="terminal-tab-name">{name(s)}</span>
                 {terminal.shells.length > 1 && <span className="terminal-tab-shell">{shellName(s)}</span>}
-                {s.poppedOut && <Icon name="newWindow" />}
               </button>
               <button
                 type="button"
@@ -282,12 +284,18 @@ function Terminals({ sites, place }: { sites: Site[]; place: "panel" | "tab" }) 
       {finding && screen && <FindBar screen={screen} onClose={() => setFinding(false)} />}
 
       <div className="terminal-stage">
-        {shown?.poppedOut ? (
+        {!shown && otherWindows.length > 0 ? (
           <div className="terminal-elsewhere">
-            <p className="muted">{t("This terminal is open in a window of its own. Close that window to bring it back here.")}</p>
-            <button type="button" className="btn small" onClick={() => dock(shown.key)}>
-              {t("Bring it back here")}
-            </button>
+            <p className="muted">{t("Your terminals are open in windows of their own.")}</p>
+            <div className="row wrap">
+              {terminal.sessions
+                .filter((s) => s.poppedOut)
+                .map((s) => (
+                  <button key={s.key} type="button" className="btn small" onClick={() => dock(s.key)}>
+                    {t("Bring {name} back here", { name: name(s) })}
+                  </button>
+                ))}
+            </div>
           </div>
         ) : (
           <div ref={box} className="terminal-box" aria-label={t("Terminal")} />
