@@ -1758,10 +1758,19 @@ const savedFiles = new Set<string>(["blog.stack"]);
       return null;
     },
     siteDatabase: async (domain) => mockSiteDb(domain),
+    siteDatabases: async () => {
+      const all: Record<string, SiteDb> = {};
+      for (const site of sites) {
+        const db = mockSiteDb(site.domain);
+        if (db) all[site.domain] = db;
+      }
+      return all;
+    },
     siteSize: async (domain) => sizes[domain] ?? null,
     siteSizes: async () => ({ ...sizes }),
     // The sample sites came with no live-server paths.
     siteLivePaths: async () => ({ findings: [], leftovers: [], changed: [] }),
+    sitesNeedingLivePathsFix: async () => [],
     checkSitePage: async () => ({ status: 200, ok: true, error: null, missing: null, millis: 840 }),
     fixLivePaths: async () => ({ changed: [], restarted: false, check: { status: 200, ok: true, error: null, missing: null, millis: 840 }, check_error: null }),
     undoLivePaths: async () => ({ restored: [], restarted: false }),

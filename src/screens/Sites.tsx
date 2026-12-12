@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { api, categories, errorText, inWordPress, lists, siteAddress, type Category, type ListKind, type ProjectKind, type RuntimeFamily, type Site, type SiteSize, type SystemStatus } from "../lib/api";
+import { api, categories, errorText, inWordPress, lists, siteAddress, type Category, type ListKind, type ProjectKind, type RuntimeFamily, type Site, type SiteDb, type SiteSize, type SystemStatus } from "../lib/api";
 import { useLoad } from "../lib/useLoad";
 import { useModules } from "../lib/modules";
 import { closeTab, openTab, setLayout, showNewSite, showScreen, siteTab, useLayout } from "../lib/layout";
 import { Icon } from "../components/Icon";
 import { BrandIcon } from "../components/BrandIcon";
 import { SiteThumb } from "../components/SiteThumb";
-import { SiteDatabaseLine } from "../components/SiteDatabase";
+import { SiteDatabaseLine, useSiteDatabases } from "../components/SiteDatabase";
 import { CloneSite } from "../components/wordpress/CloneSite";
 import { ClonesList } from "../components/wordpress/Clones";
 import { cloneScreen, isSiteBackup, newClone, showClone, useClones } from "../lib/clones";
@@ -80,6 +80,8 @@ export function Sites({ list }: { list: ListKind }) {
   const sites = useLoad(api.listSites, []);
   // Sizes as last measured in each site's tab; nothing is measured here.
   const sizes = useLoad(api.siteSizes, {} as Record<string, SiteSize>);
+  const livePaths = useLoad(api.sitesNeedingLivePathsFix, [] as string[]);
+  const databases = useSiteDatabases();
   const runtimes = useLoad(api.listRuntimes, []);
   const parked = useLoad(api.listParked, []);
   const system = useLoad(api.systemStatus, null);
@@ -705,6 +707,9 @@ export function Sites({ list }: { list: ListKind }) {
                     parts={parts}
                     kindShown={list === "all"}
                     size={sizes.data[site.domain]}
+                    livePaths={livePaths.data.includes(site.domain)}
+                    db={databases.dbs[site.domain]}
+                    onDbChanged={databases.reload}
                     system={system.data}
                     onRemove={setRemoving}
                     onOpen={(open) => void attempt(open)}
@@ -733,6 +738,9 @@ function SiteRow({
   onRemove,
   onOpen,
   system,
+  livePaths,
+  db,
+  onDbChanged,
 }: {
   site: Site;
   /** Its drag handle and place in the order. */
@@ -745,6 +753,10 @@ function SiteRow({
   /** Runs an open action, showing what went wrong if it fails. */
   onOpen: (open: () => Promise<unknown>) => void;
   system: SystemStatus | null;
+  /** Its settings name folders only its live server has. */
+  livePaths?: boolean;
+  db?: SiteDb;
+  onDbChanged: () => void;
 }) {
   const t = useT();
   const url = site.address ? siteAddress(site, system) : site.url;
@@ -784,7 +796,15 @@ function SiteRow({
         {site.framework ? `${site.framework} · ` : ""}
         {versions || site.runtime}
         {site.problem && <div className="warn small">{site.problem}</div>}
-        <SiteDatabaseLine domain={site.domain} />
+        {livePaths && (
+          <div className="warn small">
+            {t("Has settings from its live server that can break its pages here.")}{" "}
+            <button type="button" className="link" onClick={() => openTab(siteTab(site.domain))}>
+              {t("Open to fix")}
+            </button>
+          </div>
+        )}
+        <SiteDatabaseLine domain={site.domain} db={db} onChanged={onDbChanged} />
       </td>
       <td className="mono muted small">{site.root}</td>
       <td className="right nowrap">

@@ -12,7 +12,7 @@ use tauri::{AppHandle, Manager};
 use crate::{err, CmdResult};
 
 #[tauri::command]
-pub fn dumps_list(host: Option<String>) -> Vec<Dump> {
+pub async fn dumps_list(host: Option<String>) -> Vec<Dump> {
     dumps::list(&paths::home(), 500, host.as_deref())
 }
 

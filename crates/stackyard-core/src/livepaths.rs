@@ -560,6 +560,38 @@ fn served(manager: &ServiceManager, domain: &str) -> Result<ServedSite> {
         .ok_or_else(|| Error::SiteNotFound(domain.to_string()))
 }
 
+/// [`fix`] for a site by its domain, without restarting its PHP: PHP reads
+/// `.user.ini` again within `user_ini.cache_ttl` (five seconds here). For
+/// the command line, which has no hold on the running PHP.
+pub fn fix_files(manager: &ServiceManager, domain: &str) -> Result<Vec<Changed>> {
+    let served = served(manager, domain)?;
+    fix(&served.site.path, &served.root)
+}
+
+/// [`undo`] for a site by its domain, without restarting its PHP.
+pub fn undo_files(manager: &ServiceManager, domain: &str) -> Result<Vec<String>> {
+    let served = served(manager, domain)?;
+    undo(&served.site.path, &served.root)
+}
+
+/// The sites whose settings name paths this computer doesn't have and that
+/// matter here (not `.htaccess`-only), for a warning in the Sites list.
+/// Only PHP sites are looked at; each scan reads a few small files.
+pub fn sites_needing_fix(manager: &ServiceManager) -> Result<Vec<String>> {
+    Ok(manager
+        .sites()?
+        .into_iter()
+        .filter(|s| matches!(s.site.runtime, crate::sites::SiteRuntime::Php { .. }))
+        .filter(|s| {
+            scan(&s.site.path, &s.root)
+                .findings
+                .iter()
+                .any(|f| !f.apache_only)
+        })
+        .map(|s| s.domain())
+        .collect())
+}
+
 /// [`scan`] for a site by its domain.
 pub fn scan_site(manager: &ServiceManager, domain: &str) -> Result<Report> {
     let served = served(manager, domain)?;
