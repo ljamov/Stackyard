@@ -480,9 +480,13 @@ const savedFiles = new Set<string>(["blog.stack"]);
   let aiApps: AiApp[] = [
     { id: "claude-desktop", name: "Claude Desktop", file: "C:/Users/you/AppData/Roaming/Claude/claude_desktop_config.json", found: true, added: true, outdated: false },
     { id: "claude-code", name: "Claude Code", file: "C:/Users/you/.claude.json", found: true, added: false, outdated: false },
+    { id: "codex", name: "ChatGPT desktop app and Codex", file: "C:/Users/you/.codex/config.toml", found: true, added: false, outdated: false },
     { id: "cursor", name: "Cursor", file: "C:/Users/you/.cursor/mcp.json", found: true, added: false, outdated: false },
     { id: "windsurf", name: "Windsurf", file: "C:/Users/you/.codeium/windsurf/mcp_config.json", found: false, added: false, outdated: false },
-    { id: "vscode", name: "VS Code", file: "C:/Users/you/AppData/Roaming/Code/User/mcp.json", found: true, added: false, outdated: false },
+    { id: "vscode", name: "VS Code (Copilot)", file: "C:/Users/you/AppData/Roaming/Code/User/mcp.json", found: true, added: false, outdated: false },
+    { id: "gemini", name: "Gemini CLI", file: "C:/Users/you/.gemini/settings.json", found: true, added: false, outdated: false },
+    { id: "copilot-cli", name: "GitHub Copilot CLI", file: "C:/Users/you/.copilot/mcp-config.json", found: false, added: false, outdated: false },
+    { id: "opencode", name: "opencode", file: "C:/Users/you/.config/opencode/opencode.json", found: false, added: false, outdated: false },
   ];
   let sleep: SleepSettings = { on: true, minutes: 20, keep_databases: false, keep_php: false };
   let system: SystemStatus = {
@@ -515,8 +519,14 @@ const savedFiles = new Set<string>(["blog.stack"]);
         null,
         2,
       ),
+      codex: 'codex mcp add stackyard -- "~/Library/Application Support/Stackyard/bin/stackyard" mcp',
+      chatgpt_web:
+        "tunnel-client init --sample sample_mcp_stdio_local --profile stackyard --tunnel-id <your tunnel id> --mcp-command \"'~/Library/Application Support/Stackyard/bin/stackyard' mcp\"\ntunnel-client run --profile stackyard",
     },
     tools: [
+      tool("find_app_actions", "Find what Stackyard can do", "Finds actions of the Stackyard app by words.", false),
+      tool("get_app_info", "Read from Stackyard", "Runs a Stackyard app action that only reads.", false),
+      tool("run_app_action", "Do anything in Stackyard", "Runs any Stackyard app action; risky ones wait for your approval.", true),
       tool("list_sites", "List sites", "Lists the local sites Stackyard serves.", false),
       tool("list_services", "List services", "Lists the services and whether they run.", false),
       tool("list_runtimes", "List runtimes", "Lists installed PHP, Node.js, Python, Go and Java versions.", false),
@@ -1251,6 +1261,10 @@ const savedFiles = new Set<string>(["blog.stack"]);
       aiApps = aiApps.map((a) => (a.id === id ? { ...a, added: false } : a));
       return aiApps.find((a) => a.id === id)!;
     },
+    addToAllAiApps: async () => {
+      aiApps = aiApps.map((a) => (a.found ? { ...a, added: true, outdated: false } : a));
+      return aiApps;
+    },
     doctorCheck: async () => {
       await new Promise((r) => setTimeout(r, 300));
       return doctor;
@@ -1538,7 +1552,10 @@ const savedFiles = new Set<string>(["blog.stack"]);
     mcpStatus: async () => mcp,
     setMcpAskFirst: async (on) => (mcp = { ...mcp, ask_first: on }),
     setMcpTool: async (name, allowed) => {
-      mcp = { ...mcp, tools: mcp.tools.map((t) => (t.name === name && t.action ? { ...t, allowed } : t)) };
+      mcp = {
+        ...mcp,
+        tools: mcp.tools.map((t) => ((t.name === name || name === "all") && t.action ? { ...t, allowed } : t)),
+      };
       return mcp;
     },
     listTasks: async () => tasks,

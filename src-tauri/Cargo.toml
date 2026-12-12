@@ -11,6 +11,11 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
+# Reads the app's commands for the list AI tools get (see build.rs).
+syn = { version = "2", default-features = false, features = ["full", "parsing", "printing"] }
+quote = "1"
+serde_json.workspace = true
+toml.workspace = true
 
 [dependencies]
 stackyard-core.workspace = true

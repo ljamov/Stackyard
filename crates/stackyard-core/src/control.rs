@@ -22,7 +22,12 @@ use crate::{Error, Result};
 const CONNECT_TIMEOUT: Duration = Duration::from_millis(500);
 /// Starting a database the first time can take a while.
 const ANSWER_TIMEOUT: Duration = Duration::from_secs(180);
-const MAX_LINE: u64 = 64 * 1024;
+/// The longest an app command run for an AI tool may take (a backup or a
+/// push to a live site can take long).
+pub const INVOKE_TIMEOUT: Duration = Duration::from_secs(60 * 60);
+const MAX_LINE: u64 = 1024 * 1024;
+/// Answers can carry what a command returned, such as rows of a table.
+const MAX_ANSWER: u64 = 32 * 1024 * 1024;
 
 /// Which kind of process runs the services.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -69,6 +74,20 @@ pub enum Request {
         /// Who asks, e.g. `Claude Code`.
         client: String,
     },
+    /// What the app can do: every command its window calls, with its
+    /// arguments and how risky it is (the app only). Answers `Value`.
+    Actions,
+    /// Runs one of the app's commands for an AI tool or a script, as if the
+    /// window had called it (the app only). Answers `Value`.
+    Invoke {
+        /// The command, e.g. `wp_users`.
+        command: String,
+        /// Its arguments by name.
+        #[serde(default)]
+        args: serde_json::Value,
+        /// Who asks, e.g. `Claude Code`.
+        client: String,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -84,6 +103,7 @@ pub struct ServiceStatus {
 pub enum Response {
     Services { services: Vec<ServiceStatus> },
     HandedOver { running: Vec<String> },
+    Value { value: serde_json::Value },
     Done,
     Failed { message: String },
 }
@@ -375,7 +395,7 @@ fn spawn_alone(command: &mut std::process::Command) -> std::io::Result<std::proc
 }
 
 /// Keeps a background process running after the terminal that started it closes.
-fn detach(command: &mut std::process::Command) {
+pub(crate) fn detach(command: &mut std::process::Command) {
     #[cfg(unix)]
     {
         use std::os::unix::process::CommandExt;
@@ -402,13 +422,16 @@ impl Client {
     }
 
     pub fn send(&self, request: Request) -> Result<Response> {
+        self.send_waiting(request, ANSWER_TIMEOUT)
+    }
+
+    /// Like `send`, waiting up to `wait` for the answer.
+    pub fn send_waiting(&self, request: Request, wait: Duration) -> Result<Response> {
         let fail = |e: std::io::Error| {
             Error::Control(format!("could not reach the running Stackyard: {e}"))
         };
         let mut stream = self.connect(CONNECT_TIMEOUT).map_err(fail)?;
-        stream
-            .set_read_timeout(Some(ANSWER_TIMEOUT))
-            .map_err(fail)?;
+        stream.set_read_timeout(Some(wait)).map_err(fail)?;
         let mut text = serde_json::to_string(&Envelope {
             token: self.token.clone(),
             request,
@@ -417,7 +440,7 @@ impl Client {
         text.push('\n');
         stream.write_all(text.as_bytes()).map_err(fail)?;
         let mut line = String::new();
-        BufReader::new((&stream).take(MAX_LINE * 16))
+        BufReader::new((&stream).take(MAX_ANSWER))
             .read_line(&mut line)
             .map_err(fail)?;
         match serde_json::from_str(&line) {

@@ -13,6 +13,68 @@ claude mcp add --scope user stackyard -- stackyard mcp
 
 With the module off, AI tools get no tools at all and nothing runs.
 
+## Connect in one click
+
+The **MCP server** screen lists the AI apps Stackyard knows and adds itself to their settings with
+**Add**, or to every one on this computer with **Add to every app found** (`stackyard mcp connect all`):
+
+| App | Settings file |
+| --- | --- |
+| Claude Desktop | `%APPDATA%\Claude\claude_desktop_config.json` (the Microsoft Store copy's own folder when that is the one installed) |
+| Claude Code | `~/.claude.json` |
+| ChatGPT desktop app and Codex | `~/.codex/config.toml` (both read it) |
+| Cursor | `~/.cursor/mcp.json` |
+| Windsurf | `~/.codeium/windsurf/mcp_config.json` |
+| VS Code (Copilot) | `%APPDATA%\Code\User\mcp.json` |
+| Cline | VS Code's `globalStorage\saoudrizwan.claude-dev\settings\cline_mcp_settings.json` |
+| Gemini CLI | `~/.gemini/settings.json` |
+| GitHub Copilot CLI | `~/.copilot/mcp-config.json` |
+| opencode | `~/.config/opencode/opencode.json` |
+| Qwen Code | `~/.qwen/settings.json` |
+| Kiro | `~/.kiro/settings/mcp.json` |
+| LM Studio | `~/.lmstudio/mcp.json` |
+| Antigravity | `~/.gemini/antigravity/mcp_config.json` |
+
+Everything else in those files stays as it was, and each file is copied to
+`<file>.stackyard-backup` before the first change. Restart the AI app to see Stackyard.
+
+**ChatGPT on the web** can't start programs on your computer. It reaches them through OpenAI's
+`tunnel-client`: make a tunnel on platform.openai.com (Settings › Tunnels), download
+`tunnel-client` there, set `CONTROL_PLANE_API_KEY` to a runtime key, and run the two commands the
+MCP server screen (or `stackyard mcp setup`) shows. Then add a custom MCP server in ChatGPT and
+pick **Tunnel**.
+
+## Everything the app can do
+
+Every button in the Stackyard app is also an *app action* AI tools can run, so an agent never has
+to ask you to click something:
+
+| Tool | What it does |
+| --- | --- |
+| `find_app_actions` | Finds actions by words (`wordpress plugin`, `share site`, `git push`) with their arguments, or lists every action's name |
+| `get_app_info` | Runs an action that only reads, e.g. `wp_overview` (always allowed) |
+| `run_app_action` | Runs any action with its arguments, as if you clicked it (off until you allow it) |
+
+Each action has a kind. **read** actions change nothing. **private** ones read your data (database
+rows, visits through a share link, files on a server). **change** ones change something you can
+change back. **risky** ones delete, overwrite or restore, and wait until you allow them on a card in
+the app (unless you turned *Ask me first* off). **live** ones touch a live server or the internet
+(push to a live site, git push, sharing a site, a public webhook address) and always wait for the
+card. AI tools never get the actions that answer those cards, change their own permissions, use
+your licence key or type into your terminals.
+
+**Allow everything** on the MCP server screen allows every tool at once and keeps *Ask me first*
+on. Actions run in the app: when it is closed, it starts in the tray without its window, and a
+hidden window opens only while an agent works and closes a few minutes after.
+
+The same actions work from a terminal, for agents that only have a shell:
+
+```sh
+stackyard app                                   # every action's name, by area
+stackyard app find wordpress users              # matching actions with their arguments
+stackyard app run wp_users '{"domain": "shop.stack"}'
+```
+
 ## What AI tools may do
 
 These are always allowed, because they only look:
@@ -52,10 +114,10 @@ with `stackyard mcp allow <tool>` (`stackyard mcp allow all` for every one, `den
 | `destroy_wordpress_staging` | Move a staging to the trash, where it stays 7 days |
 
 The WordPress tools appear only while the *WordPress tools* module is on, and work for sites in
-parked folders too. Pushing to or pulling from a live site, cloning a live site and uploading to
-or downloading from your servers are never offered to AI tools: you do those yourself in the app.
-`set_wordpress_debug` changes only this computer's `wp-config.php`, which a push never sends.
-Restoring a backup or a snapshot is also left to you.
+parked folders too. `set_wordpress_debug` changes only this computer's `wp-config.php`, which a push
+never sends. Pushing to or pulling from a live site, uploading to your servers and restoring
+backups are app actions of kind *live* or *risky*: an AI tool can ask for them with
+`run_app_action`, and they happen only once you allow them on the card.
 
 An AI tool that is already connected sees tools appear and disappear as you switch them, without
 reconnecting.

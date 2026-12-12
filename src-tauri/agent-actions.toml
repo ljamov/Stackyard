@@ -1,0 +1,448 @@
+# What AI tools and `stackyard app` are told about the app's commands, and
+# how risky each is, where the command's own doc comment or its name (see
+# default_kind in build.rs) doesn't say it well enough.
+#
+# kind: read     changes nothing, always allowed
+#       private  reads the user's data (database rows, visits, server files)
+#       change   changes something that is easy to change back
+#       risky    deletes, overwrites or restores: asks first (Settings can turn asking off)
+#       live     touches a live server or opens something to the internet: always asks
+#       blocked  never for AI tools (approving their own requests, their own
+#                permissions, the licence, typing into the user's terminals)
+# when/then: when that argument is true (or not empty), the kind is `then`.
+# about: a description for commands without a doc comment.
+
+# --- Never for AI tools -------------------------------------------------
+[answer_approval]
+kind = "blocked"
+[set_mcp_tool]
+kind = "blocked"
+[set_mcp_ask_first]
+kind = "blocked"
+[licence_activate]
+kind = "blocked"
+[licence_deactivate]
+kind = "blocked"
+[licence_refresh]
+kind = "blocked"
+[console_write]
+kind = "blocked"
+[console_resize]
+kind = "blocked"
+[console_place]
+kind = "blocked"
+[console_drop]
+kind = "blocked"
+[console_window]
+kind = "blocked"
+[take_tray_action]
+kind = "blocked"
+[mark_defender_exclusions_added]
+kind = "blocked"
+
+# --- Sites ----------------------------------------------------------------
+[list_sites]
+about = "Lists every site: domain, address, folder, runtime, framework, kind and category, and any problem."
+[add_site]
+about = "Adds a site for an existing folder. runtime is a label such as \"PHP 8.4\", \"Node 22\" or \"Static\"; kind is project, app or site; address false adds no .stack address."
+[list_parked]
+kind = "read"
+about = "Lists parked folders: every folder inside them is served as a site."
+[park_folder]
+about = "Parks a folder: every folder inside it becomes a site."
+[unpark_folder]
+kind = "risky"
+about = "Stops serving the folders inside a parked folder (the files stay)."
+[list_starters]
+kind = "read"
+about = "Lists the starters a new site can be made from (WordPress, WooCommerce, Laravel, React, Next.js...), for add_starter_site."
+[site_settings]
+about = "A site's settings: domain ending, HTTPS, web root, environment variables, PHP settings, command, database, workers."
+[site_running]
+kind = "read"
+[site_database]
+kind = "read"
+[sites_folder]
+kind = "read"
+[set_sites_folder]
+kind = "risky"
+[change_site_folder]
+kind = "risky"
+[list_blueprints]
+about = "Lists saved blueprints (sites saved to make new sites from)."
+[save_blueprint]
+about = "Saves a site as a blueprint with this title, to make new sites from."
+[remove_blueprint]
+about = "Deletes a saved blueprint."
+[site_from_blueprint]
+about = "Makes a new site from a blueprint (id from list_blueprints)."
+[backup_site]
+about = "Backs up a site's files and database into one zip."
+[site_backups]
+about = "Lists a site's backups."
+[remove_site_backup]
+about = "Deletes one of a site's backups."
+[export_site]
+about = "Exports a site (files and database) to a zip at dest."
+[import_site]
+about = "Imports a site from an exported zip or a backup (Local, XAMPP, Duplicator...). An existing site with the same name is replaced."
+[site_workers]
+about = "A site's workers (queue workers and other commands kept running) and whether each runs."
+[site_cache]
+kind = "read"
+about = "Whether the site caches in Redis."
+[phone_link]
+kind = "read"
+about = "Whether the site can be opened from a phone on the same network, with its address and QR code."
+[set_phone_link]
+when = "on"
+then = "risky"
+about = "Lets phones on the same network open the site, or stops it."
+[project_file]
+kind = "private"
+about = "The site's stackyard.toml project file, if it has one."
+[apply_project_file]
+about = "Applies the site's stackyard.toml (versions, services, settings) to Stackyard."
+[wp_package]
+kind = "read"
+about = "For a theme or plugin project: its name, version and the .zip builds."
+[preview_notes]
+kind = "private"
+about = "Change requests the user marked on the site's preview, for AI tools to work on."
+[preview_notes_save]
+about = "Saves the site's preview change requests (mark them done, change them)."
+[site_gitignore]
+kind = "read"
+[preview_watch]
+kind = "change"
+[share_start]
+kind = "live"
+[share_stop]
+about = "Stops sharing a site on the internet."
+[share_status]
+about = "Which sites are shared on the internet, and their public addresses."
+[share_install]
+about = "Downloads the program that shares sites on the internet."
+[share_uninstall]
+about = "Removes the program that shares sites on the internet."
+[share_visits]
+kind = "private"
+[share_visit_replay]
+kind = "private"
+[share_visits_clear]
+about = "Deletes the list of visits through a site's share link."
+[inspect_site_file]
+kind = "private"
+[remove_site]
+kind = "risky"
+
+# --- Services, runtimes, modules -----------------------------------------
+[list_services]
+about = "Lists services (web server, databases, Redis, Mailpit, search...): installed, running, versions and ports."
+[service_states]
+about = "Whether each service is running, quickly."
+[stop_service]
+about = "Stops a service."
+[service_log]
+about = "The end of a service's log."
+[uninstall_service]
+about = "Removes a service's program (its data stays)."
+[list_runtimes]
+kind = "read"
+about = "Lists PHP, Node.js, Python, Go, Java, Bun, Deno and .NET versions: installed, default, and what can be installed."
+[set_default_runtime]
+about = "Makes a version the default for its runtime (kind php, node, python, go, java...)."
+[uninstall_runtime]
+about = "Removes an installed runtime version."
+[list_modules]
+about = "Lists Stackyard's modules (WordPress, scheduler, AI tools...) and whether each is on."
+[set_module]
+about = "Turns a module on or off."
+[custom_services]
+kind = "read"
+about = "Lists custom services the user added (their own programs Stackyard runs) and whether each runs."
+[custom_service_action]
+about = "Starts, stops or restarts a custom service (action start, stop or restart)."
+[custom_service_log]
+about = "The end of a custom service's log."
+[phpmyadmin_status]
+about = "Whether phpMyAdmin is installed, and its address."
+[phpmyadmin_uninstall]
+about = "Removes phpMyAdmin."
+[php_settings]
+about = "A PHP version's php.ini settings (memory, upload size, time limit, OPcache, Xdebug...)."
+[set_php_setting]
+about = "Changes one php.ini setting of a PHP version."
+[add_xdebug]
+about = "Adds Xdebug to a PHP version from a downloaded DLL file."
+
+# --- Databases -----------------------------------------------------------
+[db_server]
+about = "Which database server is used (mysql, mariadb or postgres) and whether it runs."
+[db_list]
+about = "Lists databases with sizes."
+[db_tables]
+about = "Lists a database's tables with row counts and sizes."
+[db_browse]
+kind = "private"
+about = "Rows of a table, a page at a time (offset, limit)."
+[db_query]
+kind = "risky"
+about = "Runs SQL on a database and returns the rows. Use db_run with changes false to only read."
+[db_run]
+kind = "private"
+when = "changes"
+then = "risky"
+[db_create]
+about = "Makes an empty database."
+[db_create_with_login]
+about = "Makes a database with its own user and password, and returns them."
+[db_drop]
+about = "Deletes a database for good."
+[db_backup]
+about = "Backs up a database to a .sql file."
+[db_backups]
+about = "Lists database backups."
+[db_restore]
+about = "Restores a database backup (into another database with into)."
+[db_remove_backup]
+about = "Deletes a database backup."
+[db_export_csv]
+kind = "private"
+about = "Saves a table as a CSV file at dest."
+[db_import_csv]
+about = "Adds the rows of a CSV file to a table."
+
+# --- WordPress -----------------------------------------------------------
+[wp_overview]
+about = "A WordPress site's versions, updates, plugins and themes counts, debug settings and database."
+[wp_disk_use]
+kind = "read"
+about = "What takes space in a WordPress site: uploads, plugins, themes, cache, database."
+[wp_extensions]
+about = "Lists plugins (kind plugin) or themes (kind theme): active, version, updates (check_updates true asks wordpress.org)."
+[wp_change_extension]
+kind = "risky"
+about = "Activates, deactivates, updates or deletes a plugin or theme."
+[wp_install_extension]
+about = "Installs a plugin or theme from wordpress.org by its slug."
+[wp_core_update]
+kind = "read"
+about = "Whether a newer WordPress is out."
+[wp_update_core]
+kind = "risky"
+about = "Updates WordPress itself to the newest version."
+[wp_users]
+kind = "private"
+about = "Lists WordPress users with their roles."
+[wp_add_admin]
+about = "Adds an administrator."
+[wp_set_password]
+about = "Sets a WordPress user's password."
+[wp_set_debug]
+about = "Turns WordPress debug settings on or off (WP_DEBUG, log, display, SCRIPT_DEBUG...)."
+[wp_log]
+about = "The end of the WordPress debug log."
+[wp_clear_log]
+about = "Empties the WordPress debug log."
+[wp_search_replace]
+about = "Replaces text everywhere in the database, serialized data included. dry_run true only counts."
+[wp_export_database]
+kind = "change"
+about = "Saves the WordPress database to a .sql file at path."
+[wp_optimize_database]
+kind = "risky"
+about = "Optimizes the WordPress database tables (removes revisions and spam)."
+[wp_clear_transients]
+about = "Deletes cached transients from the WordPress database."
+[wp_check_database]
+kind = "read"
+[wp_woo]
+kind = "read"
+about = "WooCommerce on the site: version, pending scheduled actions, payment gateways and test mode."
+[wp_woo_run_actions]
+about = "Runs WooCommerce's pending scheduled actions now."
+[wp_woo_test_mode]
+about = "Turns a payment gateway's test mode on or off."
+
+# --- Servers and git -------------------------------------------------------
+[remote_connections]
+about = "Lists a site's server connections (SFTP, FTP, SSH) without passwords."
+[remote_test]
+about = "Tries a server connection and says if it works."
+[remote_browse]
+kind = "private"
+about = "Lists files on a server connection's folder."
+[remote_compare_file]
+kind = "private"
+about = "Shows how a file differs between this computer and the server."
+[remote_plan]
+kind = "private"
+[remote_run]
+about = "Uploads or downloads the planned files (from remote_plan) on a live server."
+[remote_stop]
+about = "Stops a transfer that is running."
+[remote_remove]
+about = "Deletes a saved server connection."
+[remote_forget_backup]
+about = "Deletes a backup taken before a transfer."
+[remote_trust]
+kind = "risky"
+[remote_save]
+kind = "change"
+[remote_local_list]
+kind = "read"
+[upload_ignore]
+kind = "read"
+about = "The files and folders never uploaded to a server (for one site with site)."
+[git_status]
+about = "A site's git branch, changed files and how far it is from its remote."
+[git_fetch]
+about = "Fetches from the site's git remote."
+[git_pull]
+about = "Pulls from the site's git remote."
+[git_push]
+about = "Pushes the site's commits to its git remote."
+[git_commit]
+about = "Commits all changes in the site's folder with this message."
+[git_switch]
+about = "Switches the site to another git branch."
+[git_create_branch]
+about = "Makes a new git branch in the site and switches to it."
+[git_link]
+about = "Connects the site's folder to a git remote address."
+
+# --- Scheduler, dumps, webhooks ----------------------------------------------
+[list_tasks]
+about = "Lists scheduled tasks with schedule, last run and next run."
+[add_task]
+about = "Adds a scheduled task (cron-like schedule such as \"*/5 * * * *\" or \"daily at 03:00\")."
+[update_task]
+about = "Changes a scheduled task."
+[set_task_enabled]
+about = "Turns a scheduled task on or off."
+[run_task]
+about = "Runs a scheduled task now."
+[stop_task]
+about = "Stops a running task."
+[preview_schedule]
+about = "When a schedule would run next, to check it before saving."
+[dumps_list]
+kind = "private"
+about = "Variables dumped with dump() or dd() by PHP sites, newest first."
+[dumps_catching]
+about = "Whether dump() output is being caught."
+[dumps_set_catching]
+about = "Starts or stops catching dump() output."
+[dumps_clear]
+about = "Deletes the caught dumps."
+[webhook_status]
+about = "The webhook catcher: whether it is on, its addresses and the requests it caught."
+[webhook_switch]
+about = "Turns the webhook catcher on or off."
+[webhook_set_forward]
+about = "Forwards caught webhooks to this local address."
+[webhook_request]
+kind = "private"
+about = "One caught webhook request with its headers and body."
+[webhook_replay]
+about = "Sends a caught webhook again to the forward address."
+[webhook_clear]
+about = "Deletes the caught webhook requests."
+[webhook_public]
+when = "on"
+then = "live"
+
+# --- AI tools ------------------------------------------------------------------
+[ai_apps]
+about = "AI apps (Claude Desktop, Claude Code, Cursor, Codex and ChatGPT desktop...) and whether Stackyard is in their MCP settings."
+[add_to_ai_app]
+about = "Adds Stackyard's MCP server to an AI app's settings."
+[remove_from_ai_app]
+about = "Takes Stackyard out of an AI app's MCP settings."
+[ai_tool_remove]
+about = "Removes an AI coding tool."
+[mcp_status]
+about = "The MCP server: which tools are allowed, recent activity and setup snippets."
+[waiting_approvals]
+kind = "read"
+
+# --- Workspace, settings, updates ---------------------------------------------
+[export_workspace]
+about = "Saves the whole workspace (sites, settings, databases) to a file at dest, to move to another computer."
+[inspect_workspace]
+about = "What a workspace file holds, before importing it."
+[import_workspace]
+about = "Brings in a workspace file."
+[workspace_default_name]
+kind = "read"
+[get_tld]
+about = "The ending new sites get (such as .stack)."
+[set_tld]
+about = "Changes the ending new sites get."
+[system_status]
+about = "Whether local addresses, HTTPS and the web server are set up, and what is missing."
+[setup_status]
+about = "The first-run setup: what was chosen and what is done."
+[setup_finish]
+about = "Marks the first-run setup as done."
+[setup_apply]
+kind = "risky"
+[setup_choose]
+kind = "change"
+[run_system_setup]
+kind = "risky"
+[doctor_check]
+about = "Checks for problems (web server, services, addresses, HTTPS, PHP versions, databases, disk space) with fixes."
+[debug_bundle]
+kind = "private"
+[startup_settings]
+kind = "read"
+about = "Whether Stackyard starts with Windows and starts services when it opens."
+[set_startup_settings]
+about = "Sets whether Stackyard starts with Windows and starts services when it opens."
+[sleep_settings]
+about = "When idle services are put to sleep."
+[terminal_status]
+about = "Whether php, node, composer and the other commands work in any terminal."
+[set_terminal]
+about = "Makes php, node and the other commands work in any terminal, or stops it."
+[update_status]
+about = "Stackyard's version and whether an update is out."
+[check_for_update]
+about = "Looks for a Stackyard update now."
+[install_update]
+about = "Installs the Stackyard update and restarts the app."
+[roll_back_update]
+about = "Goes back to the Stackyard version before the last update."
+[set_beta_updates]
+about = "Gets test versions of Stackyard, or only releases."
+[seen_whats_new]
+about = "Marks the What's new notes as read."
+[list_logs]
+about = "Lists the logs (services, PHP, tasks, the app)."
+[keybindings]
+kind = "read"
+[save_interface_settings]
+about = "Saves interface settings (theme, accent, language, font size...)."
+[save_keybindings]
+about = "Saves keyboard shortcuts."
+[remove_theme]
+about = "Deletes an imported theme."
+[open_themes_folder]
+about = "Opens the themes folder."
+[movein_find]
+kind = "read"
+about = "Finds other local tools' sites and databases (XAMPP, Laragon, Local, Herd...) that can be moved in."
+[cleanup_scan]
+kind = "read"
+[videos_remove_ffmpeg]
+about = "Removes ffmpeg."
+[optimize_images]
+kind = "risky"
+[optimize_videos]
+kind = "risky"
+[cleanup_run]
+about = "Deletes what cleanup_scan found (ids from it): old downloads, caches, logs and unused versions."
+[licence_status]
+about = "Whether Stackyard Pro is active, its plan and when it ends."

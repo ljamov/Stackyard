@@ -1,5 +1,5 @@
-//! One-click AI setup on the MCP server screen: adds Stackyard to Claude
-//! Desktop, Claude Code, Cursor, Windsurf and VS Code, or takes it out.
+//! One-click AI setup on the MCP server screen: adds Stackyard to Claude,
+//! ChatGPT and Codex, Cursor, VS Code and other AI apps, or takes it out.
 
 use std::path::PathBuf;
 
@@ -30,4 +30,10 @@ pub fn add_to_ai_app(id: String) -> CmdResult<clients::AiAppStatus> {
 pub fn remove_from_ai_app(id: String) -> CmdResult<clients::AiAppStatus> {
     let program = program().unwrap_or_else(|_| PathBuf::from("stackyard"));
     clients::remove(&id, &program).map_err(err)
+}
+
+/// Adds Stackyard to every AI app found on this computer.
+#[tauri::command]
+pub fn add_to_all_ai_apps() -> CmdResult<Vec<clients::AiAppStatus>> {
+    clients::add_to_all_found(&program()?).map_err(err)
 }

@@ -35,6 +35,7 @@ use stackyard_core::{
 };
 use tauri::{AppHandle, Emitter, Manager, RunEvent, State};
 
+mod agent;
 mod agents;
 mod ai;
 mod aiapps;
@@ -2709,6 +2710,7 @@ pub fn run() {
             aiapps::ai_apps,
             aiapps::add_to_ai_app,
             aiapps::remove_from_ai_app,
+            aiapps::add_to_all_ai_apps,
             phpsettings::php_settings,
             phpsettings::set_php_setting,
             phpsettings::add_xdebug,
@@ -2882,7 +2884,13 @@ pub fn run() {
             }
             updates::watch(app.handle());
             detach_old_projects();
-            std::thread::spawn(|| paths::clean_old_work(&paths::home()));
+            std::thread::spawn(|| {
+                paths::clean_old_work(&paths::home());
+                // So `stackyard app` and AI tools can start the app.
+                if let Ok(exe) = std::env::current_exe() {
+                    stackyard_core::appactions::remember_program(&paths::home(), &exe);
+                }
+            });
             let handle = app.handle().clone();
             Engine::watch_parked(&app.state::<Arc<Engine>>(), &paths::home(), move || {
                 let _ = handle.emit("sites-changed", ());
@@ -2985,6 +2993,12 @@ fn answer_cli(app: &AppHandle, request: Request) -> Response {
             summary,
             client,
         } => approvals::ask(app, tool, title, summary, client),
+        Request::Actions => agent::list(),
+        Request::Invoke {
+            command,
+            args,
+            client,
+        } => agent::invoke(app, command, args, client),
         Request::SitesChanged => {
             let response = app.state::<Arc<Engine>>().handle(Request::SitesChanged);
             // A terminal or an AI tool changed the sites: show them.

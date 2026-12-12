@@ -175,6 +175,8 @@ fn action_tools_stay_off_until_allowed() {
     let home = home();
     let mut server = server(&home);
     let reads = [
+        "find_app_actions",
+        "get_app_info",
         "site_health",
         "list_project_files",
         "read_project_file",

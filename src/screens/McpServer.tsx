@@ -71,16 +71,29 @@ export function McpServer() {
           <details>
             <summary className="small">{t("Or add it by hand")}</summary>
             <Snippet label="Claude Code: run this in a terminal" text={status.setup.claude_code} />
+            <Snippet label="Codex and the ChatGPT desktop app: run this in a terminal" text={status.setup.codex} />
             <Snippet
               label="Cursor, Claude Desktop, Windsurf and others: add this to the tool's MCP settings"
               text={status.setup.json}
             />
           </details>
         )}
+        {status?.setup && (
+          <details>
+            <summary className="small">{t("ChatGPT on the web")}</summary>
+            <p className="muted small">
+              {t(
+                "ChatGPT on the web reaches programs on your computer only through OpenAI's tunnel-client. Make a tunnel on platform.openai.com (Settings › Tunnels), download tunnel-client there, set CONTROL_PLANE_API_KEY to a runtime key, then run these two commands. In ChatGPT add a custom MCP server and pick Tunnel.",
+              )}
+            </p>
+            <Snippet label="Set up and run the tunnel" text={status.setup.chatgpt_web} />
+          </details>
+        )}
       </section>
 
       <section aria-labelledby="mcp-tools" className="card">
         <h2 id="mcp-tools">What AI tools may do</h2>
+        {status && <AllowEverything status={status} onChange={setStatus} onError={setError} />}
         {status && (
           <label className="row centered">
             <input
@@ -110,6 +123,51 @@ export function McpServer() {
   );
 }
 
+/**
+ * One switch for "agents do everything I can": every action tool allowed,
+ * with risky steps still waiting for the approval card.
+ */
+function AllowEverything({
+  status,
+  onChange,
+  onError,
+}: {
+  status: McpStatus;
+  onChange: (s: McpStatus) => void;
+  onError: (e: string) => void;
+}) {
+  const t = useT();
+  const actions = status.tools.filter((tool) => tool.action);
+  const all = actions.length > 0 && actions.every((tool) => tool.allowed);
+  async function allow(on: boolean) {
+    try {
+      let next = await api.setMcpTool("all", on);
+      if (on && !next.ask_first) next = await api.setMcpAskFirst(true);
+      onChange(next);
+    } catch (e) {
+      onError(errorText(e));
+    }
+  }
+  return (
+    <div className="row between centered">
+      <p className="muted small grow">
+        {all
+          ? t("AI tools may do everything you can do in Stackyard. Deleting, restoring, live servers and sharing on the internet still wait for your OK on a card.")
+          : t("Let AI tools do everything you can do in Stackyard, so they never have to ask you to click something. Deleting, restoring, live servers and sharing on the internet still wait for your OK on a card.")}
+      </p>
+      {all ? (
+        <button type="button" className="btn ghost small" onClick={() => allow(false)}>
+          {t("Turn all off")}
+        </button>
+      ) : (
+        <button type="button" className="btn small" onClick={() => allow(true)}>
+          {t("Allow everything")}
+        </button>
+      )}
+    </div>
+  );
+}
+
 /** One click per AI app: Stackyard is written into (or taken out of) its MCP settings file. */
 function AiApps() {
   const t = useT();
@@ -133,11 +191,35 @@ function AiApps() {
     }
   }
 
+  async function addAll() {
+    setBusy("all");
+    setError(null);
+    try {
+      setApps(await api.addToAllAiApps());
+    } catch (e) {
+      setError(errorText(e));
+      api.aiApps().then(setApps).catch(() => undefined);
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  const missing = apps.filter((a) => a.found && (!a.added || a.outdated)).length;
+  // Apps on this computer first.
+  const shown = [...apps].sort((a, b) => Number(b.found || b.added) - Number(a.found || a.added));
+
   return (
     <div className="stack tight">
-      <p className="muted small">{t("Adds Stackyard to the app's MCP settings; restart the app to see it. Other settings in the file are kept.")}</p>
+      <div className="row between centered">
+        <p className="muted small grow">{t("Adds Stackyard to the app's MCP settings; restart the app to see it. Other settings in the file are kept.")}</p>
+        {missing > 0 && (
+          <button type="button" className="btn small" disabled={busy !== null} onClick={addAll}>
+            {busy === "all" ? t("Adding…") : t("Add to every app found")}
+          </button>
+        )}
+      </div>
       <ul className="ai-apps">
-        {apps.map((a) => (
+        {shown.map((a) => (
           <li key={a.id} className="row between centered">
             <div className="grow">
               <div>

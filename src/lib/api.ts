@@ -679,7 +679,7 @@ export type McpActivity = {
 
 export type McpStatus = {
   /** How to add Stackyard to AI tools; null when the command-line program is missing. */
-  setup: { program: string; claude_code: string; json: string } | null;
+  setup: { program: string; claude_code: string; json: string; codex: string; chatgpt_web: string } | null;
   tools: McpTool[];
   /** Newest first. */
   activity: McpActivity[];
@@ -1200,6 +1200,7 @@ export interface Api {
   aiApps(): Promise<AiApp[]>;
   addToAiApp(id: string): Promise<AiApp>;
   removeFromAiApp(id: string): Promise<AiApp>;
+  addToAllAiApps(): Promise<AiApp[]>;
   phpSettings(version: string): Promise<PhpSettings>;
   /** Saves one change to the version's php.ini and restarts that PHP. */
   setPhpSetting(version: string, change: PhpChange): Promise<PhpSettings>;
@@ -1629,6 +1630,7 @@ const tauriApi: Api = {
   aiApps: () => invoke("ai_apps"),
   addToAiApp: (id) => invoke("add_to_ai_app", { id }),
   removeFromAiApp: (id) => invoke("remove_from_ai_app", { id }),
+  addToAllAiApps: () => invoke("add_to_all_ai_apps"),
   phpSettings: (version) => invoke("php_settings", { version }),
   setPhpSetting: (version, change) => invoke("set_php_setting", { version, change }),
   addXdebug: (version, file) => invoke("add_xdebug", { version, file }),
@@ -1641,7 +1643,15 @@ const tauriApi: Api = {
   setSleepSettings: (minutes, keepDatabases, keepPhp) => invoke("set_sleep_settings", { minutes, keepDatabases, keepPhp }),
   terminalStatus: () => invoke("terminal_status"),
   setTerminal: (on) => invoke("set_terminal", { on }),
-  onSitesChanged: (handler) => listen("sites-changed", () => handler()),
+  // An AI tool that ran an app action may have changed sites too.
+  onSitesChanged: async (handler) => {
+    const a = await listen("sites-changed", () => handler());
+    const b = await listen("agent-changed", () => handler());
+    return () => {
+      a();
+      b();
+    };
+  },
   waitingApprovals: () => invoke("waiting_approvals"),
   setMcpAskFirst: (on) => invoke("set_mcp_ask_first", { on }),
   answerApproval: (id, allow, minutes) => invoke("answer_approval", { id, allow, minutes }),
