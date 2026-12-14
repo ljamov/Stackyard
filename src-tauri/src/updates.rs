@@ -15,6 +15,15 @@
 //! version that ran before the last update, from that release's own
 //! `latest.json`, so it is checked against the same key.
 //!
+//! Stackyard Pro: with an active licence, updates come from the Pro feed
+//! on the licence server instead, which checks the licence file sent with
+//! each request and passes on the newest published Pro release (always the
+//! stable one; Pro has no beta channel yet). A build without Pro (the free
+//! app) whose licence becomes active takes the same version from that feed
+//! as an update too: that is how a key turns the free app into Pro. Pro
+//! builds are signed with the same key, so the check above still holds.
+//! When the licence ends, the app goes back to the free feed.
+//!
 //! What a release brings comes from `CHANGELOG.md`: the release workflow
 //! puts the new version's section in `latest.json`, and the section for
 //! this build's own version is built in, shown once after an update.
@@ -25,6 +34,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use serde::Serialize;
 use stackyard_core::engine::Engine;
 use stackyard_core::settings::Settings;
+use stackyard_core::{licence, paths};
 use tauri::{AppHandle, Emitter, Manager, Runtime};
 use tauri_plugin_notification::NotificationExt;
 use tauri_plugin_updater::{Update, UpdaterExt};
@@ -51,6 +61,8 @@ impl Updates {
 #[derive(Default)]
 struct State {
     found: Option<Update>,
+    /// The update found installs Stackyard Pro over this free build.
+    found_pro: bool,
     checking: bool,
     installing: bool,
     checked_at: Option<u64>,
@@ -67,6 +79,9 @@ struct State {
 pub struct Available {
     pub version: String,
     pub notes: Option<String>,
+    /// It is Stackyard Pro, replacing this free build (the licence key
+    /// was just added).
+    pub pro: bool,
 }
 
 #[derive(Clone, Serialize)]
@@ -122,6 +137,7 @@ pub fn view<R: Runtime>(app: &AppHandle<R>) -> UpdateView {
         available: state.found.as_ref().map(|u| Available {
             version: u.version.clone(),
             notes: u.body.clone().filter(|b| !b.trim().is_empty()),
+            pro: state.found_pro,
         }),
         checked_at: state.checked_at,
         problem: state.problem.clone(),
@@ -134,18 +150,89 @@ fn beta() -> bool {
     Settings::load().is_ok_and(|s| s.beta_updates)
 }
 
-/// The updater for the chosen channel: beta reads the `beta` release's
-/// `latest.json` instead of the newest release's.
+/// Where updates come from: the Pro feed while a licence is active here
+/// (with the licence file to show for it), else the free releases.
+enum Feed {
+    Free,
+    Pro(String),
+}
+
+fn feed() -> Feed {
+    match licence::update_token(&paths::home()) {
+        Some(token) => Feed::Pro(token),
+        None => Feed::Free,
+    }
+}
+
+/// The Pro feed for `channel`: `latest`, or a release tag for Roll back.
+fn pro_feed_url(channel: &str) -> String {
+    format!("{}/v1/updates/pro/{channel}/latest.json", licence::server())
+}
+
+/// The updater for `feed`: on the free feed, the chosen channel (beta
+/// reads the `beta` release's `latest.json` instead of the newest
+/// release's); on the Pro feed, the newest Pro release.
 fn updater<R: Runtime>(
     app: &AppHandle<R>,
+    feed: &Feed,
 ) -> tauri_plugin_updater::Result<tauri_plugin_updater::Updater> {
-    if !beta() {
-        return app.updater();
+    match feed {
+        Feed::Free if !beta() => app.updater(),
+        Feed::Free => {
+            let url = format!("{RELEASES}/download/beta/latest.json");
+            app.updater_builder()
+                .endpoints(vec![url.parse().expect("a valid address")])?
+                .build()
+        }
+        Feed::Pro(token) => {
+            let builder = app
+                .updater_builder()
+                .endpoints(vec![pro_feed_url("latest")
+                    .parse()
+                    .expect("a valid address")])?
+                .header("Authorization", format!("Licence {token}"))?;
+            if stackyard_pro::INCLUDED {
+                builder.build()
+            } else {
+                // This build has no Pro: the same version from the Pro
+                // feed is the switch to Pro.
+                builder
+                    .version_comparator(|current, remote| remote.version >= current)
+                    .build()
+            }
+        }
     }
-    let url = format!("{RELEASES}/download/beta/latest.json")
-        .parse()
-        .expect("a valid address");
-    app.updater_builder().endpoints(vec![url])?.build()
+}
+
+/// Whether `feed` would replace this free build with Stackyard Pro.
+fn switches_to_pro(feed: &Feed) -> bool {
+    matches!(feed, Feed::Pro(_)) && !stackyard_pro::INCLUDED
+}
+
+/// Looks in the right feed. A free build with an active licence looks for
+/// Pro first and, when the Pro feed has nothing (or can't be reached),
+/// for a newer free version. Returns what it found and whether it is Pro.
+async fn find<R: Runtime>(
+    app: &AppHandle<R>,
+) -> tauri_plugin_updater::Result<(Option<Update>, bool)> {
+    let feed = feed();
+    let first = match updater(app, &feed) {
+        Ok(updater) => updater.check().await,
+        Err(e) => Err(e),
+    };
+    if !switches_to_pro(&feed) {
+        return first.map(|found| (found, false));
+    }
+    if let Ok(Some(found)) = first {
+        return Ok((Some(found), true));
+    }
+    if let Err(e) = &first {
+        crate::applog::info(&format!(
+            "Stackyard Pro is not available to install yet: {e}"
+        ));
+    }
+    let found = updater(app, &Feed::Free)?.check().await?;
+    Ok((found, false))
 }
 
 /// Switches between the stable and beta channels and checks again.
@@ -174,17 +261,15 @@ pub async fn roll_back<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
     let Some(version) = previous_version().filter(|v| *v != current && plain_version(v)) else {
         return Err("There is no earlier version to go back to.".into());
     };
-    let url = format!("{RELEASES}/download/v{version}/latest.json")
-        .parse()
-        .map_err(|_| "That version number can't be used.".to_string())?;
+    let tag = format!("v{version}");
     let wanted = version.clone();
-    let found = app
-        .updater_builder()
-        .endpoints(vec![url])
-        .and_then(|b| {
-            b.version_comparator(move |_, remote| remote.version.to_string() == wanted)
-                .build()
-        })
+    // A Pro build goes back to a Pro release while the licence is active.
+    let feed = match feed() {
+        Feed::Pro(token) if stackyard_pro::INCLUDED => Feed::Pro(token),
+        _ => Feed::Free,
+    };
+    // Exactly the version wanted, not only a newer one.
+    let found = updater_for_release(app, &feed, &tag, wanted)
         .map_err(|e| explain(&e))?
         .check()
         .await
@@ -197,8 +282,31 @@ pub async fn roll_back<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
             return Err("An update is already being installed.".into());
         }
         state.found = Some(found);
+        state.found_pro = false;
     }
     install(app).await
+}
+
+/// The updater for one release, taking exactly `wanted`.
+fn updater_for_release<R: Runtime>(
+    app: &AppHandle<R>,
+    feed: &Feed,
+    tag: &str,
+    wanted: String,
+) -> tauri_plugin_updater::Result<tauri_plugin_updater::Updater> {
+    let url = match feed {
+        Feed::Pro(_) => pro_feed_url(tag),
+        Feed::Free => format!("{RELEASES}/download/{tag}/latest.json"),
+    };
+    let mut builder = app
+        .updater_builder()
+        .endpoints(vec![url.parse().expect("a valid address")])?;
+    if let Feed::Pro(token) = feed {
+        builder = builder.header("Authorization", format!("Licence {token}"))?;
+    }
+    builder
+        .version_comparator(move |_, remote| remote.version.to_string() == wanted)
+        .build()
 }
 
 /// Looks for a newer version and remembers what it found.
@@ -216,18 +324,16 @@ pub async fn check<R: Runtime>(app: &AppHandle<R>) -> UpdateView {
         state.checking = true;
         state.started_at = Some(std::time::Instant::now());
     }
-    let result = match updater(app) {
-        Ok(updater) => updater.check().await,
-        Err(e) => Err(e),
-    };
+    let result = find(app).await;
     {
         let state = app.state::<Updates>();
         let mut state = state.0.lock().unwrap();
         state.checking = false;
         state.checked_at = Some(now_ms());
         match result {
-            Ok(found) => {
+            Ok((found, pro)) => {
                 state.found = found;
+                state.found_pro = pro;
                 state.problem = None;
             }
             Err(e) => state.problem = Some(explain(&e)),
@@ -245,7 +351,7 @@ pub async fn check<R: Runtime>(app: &AppHandle<R>) -> UpdateView {
             first
         };
         if first_time {
-            announce(app, &available.version);
+            announce(app, &available.version, available.pro);
         }
     }
     view
@@ -254,7 +360,7 @@ pub async fn check<R: Runtime>(app: &AppHandle<R>) -> UpdateView {
 /// Tells the person about a new version: in the tray menu, and with a
 /// system notification unless they are looking at Stackyard already (the
 /// window shows its own notice).
-fn announce<R: Runtime>(app: &AppHandle<R>, version: &str) {
+fn announce<R: Runtime>(app: &AppHandle<R>, version: &str, pro: bool) {
     crate::tray::set_update(app, Some(version));
     let looking = app
         .get_webview_window("main")
@@ -262,12 +368,18 @@ fn announce<R: Runtime>(app: &AppHandle<R>, version: &str) {
     if looking {
         return;
     }
-    let shown = app
-        .notification()
-        .builder()
-        .title(format!("Stackyard {version} is available"))
-        .body("Open Stackyard to see what's new and update.")
-        .show();
+    let (title, body) = if pro {
+        (
+            "Stackyard Pro is ready to install".to_string(),
+            "Your licence is active. Open Stackyard to install Pro.",
+        )
+    } else {
+        (
+            format!("Stackyard {version} is available"),
+            "Open Stackyard to see what's new and update.",
+        )
+    };
+    let shown = app.notification().builder().title(title).body(body).show();
     if let Err(e) = shown {
         crate::applog::error(&format!("could not show the update notification: {e}"));
     }

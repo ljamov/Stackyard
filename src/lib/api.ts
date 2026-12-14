@@ -633,7 +633,8 @@ export type UpdateStatus = {
   configured: boolean;
   checking: boolean;
   installing: boolean;
-  available: { version: string; notes: string | null } | null;
+  /** pro: it installs Stackyard Pro over this free build (the licence key was just added). */
+  available: { version: string; notes: string | null; pro?: boolean } | null;
   /** Milliseconds since 1970. */
   checked_at: number | null;
   problem: string | null;

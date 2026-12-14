@@ -5,6 +5,7 @@ import { errorText } from "../lib/api";
 import { licenceApi, useLicence, type Licence } from "../lib/licence";
 import { useT } from "../lib/i18n";
 import { ProBadge } from "./ProSlot";
+import { checkForUpdate, installUpdate, progressText, useUpdate } from "../lib/updates";
 
 function day(iso: string | null): string | null {
   if (!iso) return null;
@@ -20,8 +21,8 @@ export function ProLicence() {
   const [error, setError] = useState<string | null>(null);
 
   if (!licence) return null;
-  // Built from the public source: nothing to unlock, so no card at all.
-  if (!licence.included) return null;
+  // The free app: only a place for a key, which installs Stackyard Pro.
+  if (!licence.included) return <GetPro licence={licence} />;
 
   async function run(what: string, work: () => Promise<Licence>) {
     setBusy(what);
@@ -128,6 +129,103 @@ export function ProLicence() {
             {t("Remove from this computer")}
           </button>
         </div>
+      )}
+    </section>
+  );
+}
+
+/**
+ * The free app's only Pro part: a key field, folded away. An active key
+ * makes the update check offer Stackyard Pro, which installs over this app
+ * like an update (from the licence server, never a download page).
+ */
+function GetPro({ licence }: { licence: Licence }) {
+  const t = useT();
+  const { status, progress, error: updateError } = useUpdate();
+  const [key, setKey] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const active = licence.state === "active";
+  const pro = status?.available?.pro ? status.available : null;
+
+  async function activate() {
+    setBusy(true);
+    setError(null);
+    try {
+      await licenceApi.activate(key.trim());
+      setKey("");
+      await checkForUpdate();
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (!active) {
+    return (
+      <details className="card" id="pro-licence">
+        <summary className="small">{t("Have a Stackyard Pro key?")}</summary>
+        <form
+          className="row wrap"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (key.trim()) void activate();
+          }}
+        >
+          <input
+            className="mono"
+            aria-label={t("Licence key")}
+            placeholder="SY-XXXX-XXXX-XXXX-XXXX"
+            value={key}
+            onChange={(e) => setKey(e.target.value)}
+            spellCheck={false}
+            autoComplete="off"
+            size={28}
+          />
+          <button type="submit" className="btn primary" disabled={!key.trim() || busy}>
+            {busy ? t("Activating…") : t("Activate")}
+          </button>
+        </form>
+        <p className="muted small">{t("Stackyard Pro then downloads and installs over this app; your sites and settings stay.")}</p>
+        {error && (
+          <p className="error" role="alert">
+            {error}
+          </p>
+        )}
+      </details>
+    );
+  }
+
+  return (
+    <section aria-labelledby="pro-h" className="card stack" id="pro-licence">
+      <h2 id="pro-h">
+        {t("Stackyard Pro")} <ProBadge />
+      </h2>
+      <p role="status">
+        {status?.installing
+          ? progressText(progress)
+          : pro
+            ? t("Your key is active. Install Stackyard Pro to start using it; your sites and settings stay.")
+            : status?.checking
+              ? t("Looking for Stackyard Pro…")
+              : t("Your key is active, but Stackyard Pro could not be found yet. Try again in a moment.")}
+      </p>
+      <div className="row wrap">
+        {pro ? (
+          <button type="button" className="btn primary" onClick={installUpdate} disabled={status?.installing}>
+            {status?.installing ? t("Installing…") : t("Install Stackyard Pro and restart")}
+          </button>
+        ) : (
+          <button type="button" className="btn" onClick={checkForUpdate} disabled={status?.checking}>
+            {status?.checking ? t("Checking…") : t("Check again")}
+          </button>
+        )}
+      </div>
+      {(updateError ?? (pro ? null : status?.problem)) && (
+        <p className="error small" role="alert">
+          {updateError ?? status?.problem}
+        </p>
       )}
     </section>
   );
