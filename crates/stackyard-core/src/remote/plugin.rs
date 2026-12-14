@@ -158,6 +158,7 @@ fn batch_bytes_for(limits: crate::wordpress::connect::Limits) -> u64 {
 fn upload_one(
     link: &Link,
     agent: &ureq::Agent,
+    header: bool,
     piece: usize,
     local: &Path,
     remote: &str,
@@ -186,7 +187,7 @@ fn upload_one(
             params.push(("last", "1"));
             params.push(("mtime", mtime.as_str()));
         }
-        let sent = link.send_body(agent, "put", &params, &buf[..filled])?;
+        let sent = link.send_body(agent, "put", &params, &buf[..filled], header)?;
         if sent.status == 409 && resumes < RESUMES {
             // The host lost or never got part of the file: go on from what it has.
             let have = sent.data.get("have").and_then(|h| h.as_u64()).unwrap_or(0);
@@ -255,9 +256,11 @@ fn batch_body(files: &[Upload], batch: &[usize]) -> Result<Vec<u8>> {
 /// had no time for, until each has its result. A file the host refused
 /// gets its error; when a request makes no progress, the files left go
 /// one at a time instead.
+#[allow(clippy::too_many_arguments)]
 fn send_batch(
     link: &Link,
     agent: &ureq::Agent,
+    header: bool,
     root: &str,
     piece: usize,
     files: &[Upload],
@@ -268,7 +271,7 @@ fn send_batch(
     while !left.is_empty() {
         let body = batch_body(files, &left)?;
         let many: Many = link
-            .send_body(agent, "putmany", &[("path", root)], &body)?
+            .send_body(agent, "putmany", &[("path", root)], &body, header)?
             .taken()?;
         if many.files.is_empty() {
             // The host stopped before writing any: one at a time instead.
@@ -277,7 +280,7 @@ fn send_batch(
                 let remote = super::join(root, &f.rel);
                 done(
                     i,
-                    upload_one(link, agent, piece, &f.local, &remote, &mut |_| true),
+                    upload_one(link, agent, header, piece, &f.local, &remote, &mut |_| true),
                 );
             }
             return Ok(());
@@ -374,7 +377,16 @@ impl Remote for Plugin {
 
     fn upload(&mut self, local: &Path, remote: &str, on_bytes: OnBytes) -> Result<()> {
         let piece = self.piece();
-        upload_one(&self.link, &self.agent, piece, local, remote, on_bytes)
+        let header = self.info().has("pathheader");
+        upload_one(
+            &self.link,
+            &self.agent,
+            header,
+            piece,
+            local,
+            remote,
+            on_bytes,
+        )
     }
 
     fn make_dir(&mut self, dir: &str) -> Result<()> {
@@ -397,6 +409,7 @@ impl Remote for Plugin {
         let info = self.info().clone();
         let limits = info.limits.unwrap_or_default();
         let many = info.has("putmany");
+        let header = info.has("pathheader");
         let most = batch_bytes_for(limits);
         let small = SMALL_FILE.min(most);
 
@@ -447,6 +460,7 @@ impl Remote for Plugin {
                             let result = upload_one(
                                 link,
                                 agent,
+                                header,
                                 piece,
                                 &f.local,
                                 &super::join(root, &f.rel),
@@ -457,7 +471,8 @@ impl Remote for Plugin {
                             failed
                         }
                         Job::Batch(batch) => {
-                            match send_batch(link, agent, root, piece, files, &batch, &done) {
+                            match send_batch(link, agent, header, root, piece, files, &batch, &done)
+                            {
                                 Ok(()) => false,
                                 Err(e) => {
                                     let text = e.to_string();
