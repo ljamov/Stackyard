@@ -4,6 +4,17 @@ Each release has a section headed `## <version>`. The Installers workflow puts t
 version it builds into the release notes and into `latest.json`, so the app shows it next to the
 Update button, and the app shows its own version's section after it updates.
 
+## 0.29.1
+
+### Fixes
+
+- **Live site push and pull work on hosts with a firewall**, such as Cloudways. Firewalls like
+  Imunify360, ModSecurity and Wordfence turned away any request whose address named
+  `wp-config.php`, so push and pull stopped at "could not read wp-config.php". Stackyard now sends
+  file paths inside the request instead of in its address. Uploads use the new way once the live
+  site has Stackyard Connect 0.7.0, which the Live site tab offers to update.
+- When `wp-config.php` can't be read, Stackyard now says why (Pro).
+
 ## 0.29.0
 
 ### Stackyard Pro
