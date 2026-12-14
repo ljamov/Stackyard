@@ -1,0 +1,67 @@
+# Signs Stackyard Pro's update files with the updater key in this
+# repository's secrets. Stackyard Pro's "Release with signatures" workflow
+# prints each installer's name and BLAKE2b-512 hash; paste them here and run
+# this by hand. Only names and hashes come in, so no Pro file or code is
+# seen here, and only signatures, which are public anyway, go out.
+name: Sign updates
+
+on:
+  workflow_dispatch:
+    inputs:
+      files:
+        description: "<file name> <blake2b-512 hex>, pairs separated by spaces"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  sign:
+    if: github.actor == github.repository_owner
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            scripts/sign-update.py
+            src-tauri/tauri.conf.json
+          sparse-checkout-cone-mode: false
+      - run: pip install --quiet cryptography
+      - name: Sign
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          FILES: ${{ inputs.files }}
+        run: |
+          set -euo pipefail
+          # shellcheck disable=SC2086
+          python3 -I scripts/sign-update.py $FILES > signatures.txt
+          # Each signature must check out against the app's public key.
+          python3 -I - <<'PY'
+          import base64, json
+          from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+          conf = json.load(open("src-tauri/tauri.conf.json"))
+          pub = base64.b64decode(base64.b64decode(conf["plugins"]["updater"]["pubkey"]).decode().splitlines()[1])
+          key = Ed25519PublicKey.from_public_bytes(pub[10:42])
+          import os
+          pairs = os.environ["FILES"].split()
+          hashes = dict(zip(pairs[0::2], pairs[1::2]))
+          for line in open("signatures.txt"):
+              name, sig = line.split()
+              text = base64.b64decode(sig).decode().splitlines()
+              blob = base64.b64decode(text[1])
+              assert blob[2:10] == pub[2:10], "signed with a key the app doesn't trust"
+              key.verify(blob[10:], bytes.fromhex(hashes[name]))
+              key.verify(base64.b64decode(text[3]), blob[10:] + text[2][len("trusted comment: "):].encode())
+          print("All signatures match the app's public key.")
+          PY
+          {
+            echo '### Signatures'
+            echo 'Paste this into the `signatures` box of Stackyard Pro'"'"'s "Release with signatures" workflow:'
+            echo '```'
+            tr '\n' ' ' < signatures.txt
+            echo
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          cat signatures.txt
