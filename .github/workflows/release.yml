@@ -65,7 +65,11 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
-  RELEASES_REPO: ${{ vars.STACKYARD_RELEASES_REPO || github.repository }}
+  # Pro builds keep the free releases as their built-in update address:
+  # while a licence is active the app reads the Pro feed on the licence
+  # server instead (src-tauri/src/updates.rs), and without one it falls
+  # back to the free app. The Pro repository itself is private.
+  RELEASES_REPO: ${{ inputs.pro && 'ljamov/Stackyard' || vars.STACKYARD_RELEASES_REPO || github.repository }}
   # Performance budgets from the spec: installers stay under 20 MB, and with
   # the window closed the app uses under 40 MB of memory. The spec's start
   # budget is a second on a person's computer; see max_start_ms below for

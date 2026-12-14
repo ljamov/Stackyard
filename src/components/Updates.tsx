@@ -21,8 +21,10 @@ export function Updates() {
           <p className="muted small">
             {!status.configured
               ? t("This build can't check for updates.")
-              : available
-                ? t("Version {version} is available.", { version: available.version })
+              : available?.pro
+                ? t("Stackyard Pro is ready to install")
+                : available
+                  ? t("Version {version} is available.", { version: available.version })
                 : status.checked_at
                   ? t("Up to date, checked {time}.", { time: new Date(status.checked_at).toLocaleString() })
                   : isOn("updates")
@@ -49,7 +51,11 @@ export function Updates() {
           )}
           <div className="row wrap">
             <button type="button" className="btn primary" onClick={installUpdate} disabled={status.installing}>
-              {status.installing ? t("Installing…") : t("Install {version} and restart", { version: available.version })}
+              {status.installing
+                ? t("Installing…")
+                : available.pro
+                  ? t("Install Stackyard Pro and restart")
+                  : t("Install {version} and restart", { version: available.version })}
             </button>
             <span className="muted small">
               {status.installing

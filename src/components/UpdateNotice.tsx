@@ -22,18 +22,24 @@ export function UpdateNotice() {
       <section className="update-notice stack tight" role="status" aria-label={t("Update available")}>
         <div className="row wrap between centered">
           <div>
-            <strong>{t("Stackyard {version} is available", { version: available.version })}</strong>
+            <strong>
+              {available.pro
+                ? t("Stackyard Pro is ready to install")
+                : t("Stackyard {version} is available", { version: available.version })}
+            </strong>
             <p className="muted small">
               {status.installing
                 ? progressText(progress)
-                : t("You have {version}. Running services stop for a moment and start again in the new version.", {
-                    version: status.current,
-                  })}
+                : available.pro
+                  ? t("Your licence is active. Pro installs over this app and keeps your sites and settings; running services stop for a moment and start again.")
+                  : t("You have {version}. Running services stop for a moment and start again in the new version.", {
+                      version: status.current,
+                    })}
               {!status.installing && cloning && ` ${t("Clones from a live server pause for the update and go on after it.")}`}
             </p>
           </div>
           <div className="row wrap">
-            {available.notes && (
+            {available.notes && !available.pro && (
               <button type="button" className="btn small" onClick={() => setOpen(!open)} aria-expanded={open}>
                 {open ? t("Hide what's new") : t("What's new")}
               </button>
@@ -44,7 +50,7 @@ export function UpdateNotice() {
               </button>
             )}
             <button type="button" className="btn small primary" onClick={installUpdate} disabled={status.installing}>
-              {status.installing ? t("Updating…") : t("Update now")}
+              {status.installing ? t("Updating…") : available.pro ? t("Install Pro") : t("Update now")}
             </button>
           </div>
         </div>

@@ -44,6 +44,7 @@ pub async fn licence_activate(app: AppHandle, key: String) -> Result<LicenceInfo
     let status = blocking(move || licence::activate(&paths::home(), &key)).await?;
     crate::applog::info(&format!("licence activated ({:?})", status.state));
     let _ = app.emit("licence-changed", &status);
+    recheck_updates(&app);
     Ok(info(status))
 }
 
@@ -51,6 +52,7 @@ pub async fn licence_activate(app: AppHandle, key: String) -> Result<LicenceInfo
 pub async fn licence_refresh(app: AppHandle) -> Result<LicenceInfo, String> {
     let status = blocking(|| licence::refresh(&paths::home(), true)).await?;
     let _ = app.emit("licence-changed", &status);
+    recheck_updates(&app);
     Ok(info(status))
 }
 
@@ -59,7 +61,18 @@ pub async fn licence_deactivate(app: AppHandle) -> Result<LicenceInfo, String> {
     let status = blocking(|| licence::deactivate(&paths::home())).await?;
     crate::applog::info("licence removed from this computer");
     let _ = app.emit("licence-changed", &status);
+    recheck_updates(&app);
     Ok(info(status))
+}
+
+/// Looks for updates again: a licence that becomes active switches to the
+/// Pro feed (and a free build then offers to install Pro), one that ends
+/// switches back to the free releases.
+fn recheck_updates(app: &AppHandle) {
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        crate::updates::check(&app).await;
+    });
 }
 
 /// Checks in with the licence server when the licence file asks for it:
@@ -76,6 +89,7 @@ pub fn follow(app: &AppHandle) {
                     Ok(status) if status.state != before => {
                         crate::applog::info(&format!("licence is now {:?}", status.state));
                         let _ = app.emit("licence-changed", &status);
+                        recheck_updates(&app);
                     }
                     Ok(_) => {}
                     Err(e) => crate::applog::info(&format!("licence check-in later: {e}")),

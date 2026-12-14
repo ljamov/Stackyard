@@ -21,7 +21,7 @@ use serde::{Deserialize, Serialize};
 use crate::{Error, Result};
 
 /// Ed25519 public key of the licence server, raw 32 bytes in base64url.
-pub const PUBLIC_KEY: &str = "o0moP5cpwJgUUckgfAl25xba0ay8cVQBQMA6M2TmXRs";
+pub const PUBLIC_KEY: &str = "XJ93yqGBrm7XxnpjRE-Nuv4nwqsouW-zouNucZPMQ_M";
 
 /// Where the app activates and checks licences (`STACKYARD_LICENCE_SERVER`
 /// overrides it, for testing against a local server).
@@ -370,7 +370,8 @@ pub fn require(home: &Path, feature: &str, what: &str) -> Result<()> {
     }
 }
 
-fn server() -> String {
+/// The licence server's address (also where Pro updates come from).
+pub fn server() -> String {
     std::env::var("STACKYARD_LICENCE_SERVER")
         .ok()
         .filter(|s| !s.trim().is_empty())
@@ -519,6 +520,15 @@ pub fn refresh(home: &Path, force: bool) -> Result<Status> {
     stored.checked_at = Some(now_iso());
     save(home, &stored)?;
     Ok(status(home))
+}
+
+/// The licence file to show the update server, while the licence is
+/// active here: it is what lets this computer download Stackyard Pro.
+pub fn update_token(home: &Path) -> Option<String> {
+    if !status(home).active() {
+        return None;
+    }
+    load(home).map(|s| s.token).filter(|t| !t.is_empty())
 }
 
 /// Frees this computer's seat and forgets the key here.

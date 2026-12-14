@@ -1039,5 +1039,14 @@
   "Allow everything": "Дозволи сѐ",
   "Turn all off": "Исклучи сѐ",
   "Add to every app found": "Додај во секоја пронајдена апликација",
-  "ChatGPT on the web": "ChatGPT на веб"
+  "ChatGPT on the web": "ChatGPT на веб",
+  "Stackyard Pro is ready to install": "Stackyard Pro е подготвен за инсталирање",
+  "Your licence is active. Pro installs over this app and keeps your sites and settings; running services stop for a moment and start again.": "Вашата лиценца е активна. Pro се инсталира врз оваа апликација и ги чува вашите сајтови и поставки; сервисите што работат застануваат за момент и пак се стартуваат.",
+  "Install Pro": "Инсталирај Pro",
+  "Install Stackyard Pro and restart": "Инсталирај Stackyard Pro и рестартирај",
+  "Have a Stackyard Pro key?": "Имате клуч за Stackyard Pro?",
+  "Stackyard Pro then downloads and installs over this app; your sites and settings stay.": "Stackyard Pro потоа се презема и инсталира врз оваа апликација; вашите сајтови и поставки остануваат.",
+  "Your key is active. Install Stackyard Pro to start using it; your sites and settings stay.": "Вашиот клуч е активен. Инсталирајте Stackyard Pro за да почнете да го користите; вашите сајтови и поставки остануваат.",
+  "Looking for Stackyard Pro…": "Се бара Stackyard Pro…",
+  "Your key is active, but Stackyard Pro could not be found yet. Try again in a moment.": "Вашиот клуч е активен, но Stackyard Pro сè уште не е пронајден. Обидете се повторно за момент."
 }
