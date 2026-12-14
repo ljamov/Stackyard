@@ -425,7 +425,7 @@ impl Link {
         params: &[(&str, &str)],
         body: &[u8],
     ) -> Result<T> {
-        self.send_body(agent, "put", params, body)?.taken()
+        self.send_body(agent, "put", params, body, true)?.taken()
     }
 
     /// Sends `body` with `op` (`put` or `putmany`), trying again as
@@ -438,14 +438,30 @@ impl Link {
         op: &str,
         params: &[(&str, &str)],
         body: &[u8],
+        path_header: bool,
     ) -> Result<Sent> {
-        let address = self.address(op, params);
+        // With `path_header` (plugin 0.7.0 and later) the path goes in a
+        // header: host firewalls turn away an address that names a file
+        // like wp-config-sample.php.
+        let header_path = path_header
+            .then(|| params.iter().find(|(k, _)| *k == "path"))
+            .flatten()
+            .map(|(_, v)| base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(v.as_bytes()));
+        let in_address: Vec<(&str, &str)> = params
+            .iter()
+            .copied()
+            .filter(|(k, _)| header_path.is_none() || *k != "path")
+            .collect();
+        let address = self.address(op, &in_address);
         let response = self.retrying(|| {
-            agent
+            let mut request = agent
                 .post(&address)
                 .header("X-Stackyard-Key", &self.key)
-                .header("Content-Type", "application/octet-stream")
-                .send(body)
+                .header("Content-Type", "application/octet-stream");
+            if let Some(path) = &header_path {
+                request = request.header("X-Stackyard-Path", path);
+            }
+            request.send(body)
         })?;
         self.read_answer(response)
     }
@@ -465,6 +481,11 @@ impl Link {
 
     /// Starts a download from the plugin at byte `from`. The answer is
     /// 206 when it starts there, or 200 when it sends the whole file.
+    ///
+    /// Sent as a POST with the path in the body, like every other request:
+    /// host firewalls (Imunify360, ModSecurity, Wordfence and others) turn
+    /// away a request whose address names `wp-config.php`, and caches in
+    /// front of a site may answer a GET from an old copy.
     pub(crate) fn get(
         &self,
         agent: &ureq::Agent,
@@ -472,14 +493,15 @@ impl Link {
         params: &[(&str, &str)],
         from: u64,
     ) -> Result<ureq::http::Response<ureq::Body>> {
-        let address = self.address(op, params);
         let range = format!("bytes={from}-");
+        let mut form = vec![("action", "stackyard_connect_api"), ("op", op)];
+        form.extend_from_slice(params);
         let response = self.retrying(|| {
             agent
-                .get(&address)
+                .post(&self.api)
                 .header("X-Stackyard-Key", &self.key)
                 .header("Range", &range)
-                .call()
+                .send_form(form.iter().copied())
         })?;
         match response.status().as_u16() {
             200 | 206 => Ok(response),
@@ -1569,7 +1591,7 @@ mod tests {
             files: Vec<File>,
         }
         let many: Many = link
-            .send_body(&agent, "putmany", &[("path", root.as_str())], &body)
+            .send_body(&agent, "putmany", &[("path", root.as_str())], &body, true)
             .unwrap()
             .taken()
             .unwrap();
@@ -1592,7 +1614,7 @@ mod tests {
         // A code that only copies can't write this way either.
         let copy_only = site.link_with(false);
         let refused = copy_only
-            .send_body(&agent, "putmany", &[("path", root.as_str())], &body)
+            .send_body(&agent, "putmany", &[("path", root.as_str())], &body, true)
             .unwrap()
             .taken::<serde_json::Value>()
             .unwrap_err()
