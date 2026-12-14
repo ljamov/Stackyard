@@ -21,7 +21,7 @@ use serde::{Deserialize, Serialize};
 use crate::{Error, Result};
 
 /// Ed25519 public key of the licence server, raw 32 bytes in base64url.
-pub const PUBLIC_KEY: &str = "o0moP5cpwJgUUckgfAl25xba0ay8cVQBQMA6M2TmXRs";
+pub const PUBLIC_KEY: &str = "XJ93yqGBrm7XxnpjRE-Nuv4nwqsouW-zouNucZPMQ_M";
 
 /// Where the app activates and checks licences (`STACKYARD_LICENCE_SERVER`
 /// overrides it, for testing against a local server).
