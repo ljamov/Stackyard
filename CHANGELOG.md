@@ -4,6 +4,23 @@ Each release has a section headed `## <version>`. The Installers workflow puts t
 version it builds into the release notes and into `latest.json`, so the app shows it next to the
 Update button, and the app shows its own version's section after it updates.
 
+## 0.29.0
+
+### Stackyard Pro
+
+- **Pro updates itself from inside the app.** With an active Pro licence, Stackyard gets its
+  updates from the Pro update feed, so Pro is never replaced by the free app and you never need to
+  visit GitHub to get or update Pro.
+- **Get Pro from the free app.** Settings › *Have a Stackyard Pro key?* takes your licence key.
+  Once it's active, Stackyard says **Stackyard Pro is ready to install** and installs Pro like an
+  update.
+- When a licence ends, the app goes back to free updates.
+
+### Updates
+
+- **Updates are signed with a new key.** If you are on 0.28.0 or earlier, download and run this
+  installer once by hand. After that, updates install from inside the app as before.
+
 ## 0.28.0
 
 This release also carries everything from 0.27.0, which was never published on its own.
