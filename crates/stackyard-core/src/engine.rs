@@ -399,6 +399,15 @@ impl Engine {
     /// sites with settings of their own on it) start again with it, when
     /// the web server runs.
     pub fn restart_php(&self, version: &str) -> Result<()> {
+        if self.stop_php(version)? && self.state("caddy").is_up() {
+            self.restart_web()?;
+        }
+        Ok(())
+    }
+
+    /// Stops a PHP version's processes (and those of sites with settings of
+    /// their own on it). Returns whether any was running.
+    pub fn stop_php(&self, version: &str) -> Result<bool> {
         let own = format!("php-{version}-");
         let main = crate::web::php_process_id(version);
         let mut stopped = false;
@@ -408,10 +417,7 @@ impl Engine {
                 stopped = true;
             }
         }
-        if stopped && self.state("caddy").is_up() {
-            self.restart_web()?;
-        }
-        Ok(())
+        Ok(stopped)
     }
 
     pub fn restart_web(&self) -> Result<()> {

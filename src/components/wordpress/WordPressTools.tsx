@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { SecurityTab } from "./SecurityTab";
 import { ExternalLink } from "../ExternalLink";
 import { api, errorText, type Site } from "../../lib/api";
 import { useModules } from "../../lib/modules";
@@ -78,7 +79,7 @@ function useAction() {
   return { busy, run, status, setError };
 }
 
-const TABS = ["Overview", "Plugins", "Themes", "Users", "Staging", "Database", "Debug", "Search and replace", "WooCommerce"] as const;
+const TABS = ["Overview", "Plugins", "Themes", "Security", "Users", "Staging", "Database", "Debug", "Search and replace", "WooCommerce"] as const;
 type Tab = (typeof TABS)[number];
 
 function tabLabel(t: T, tab: Tab) {
@@ -87,6 +88,7 @@ function tabLabel(t: T, tab: Tab) {
     Staging: t("Staging"),
     Plugins: t("Plugins"),
     Themes: t("Themes"),
+    Security: t("Security"),
     Users: t("Users"),
     Debug: t("Debug"),
     "Search and replace": t("Search and replace"),
@@ -128,7 +130,10 @@ export function WordPressTools({ site, onLive }: { site: Site; onLive?: (way: Wp
     (!!database.db && database.db.running && !database.db.found) || !!overview?.warnings.some((w) => w.startsWith("DB_HOST"));
 
   const proLive = useProActive("wordpress-live");
-  const tabs = TABS.filter((x) => (x !== "WooCommerce" || overview?.woocommerce) && (x !== "Staging" || proLive));
+  const proChecks = useProActive("checks");
+  const tabs = TABS.filter(
+    (x) => (x !== "WooCommerce" || overview?.woocommerce) && (x !== "Staging" || proLive) && (x !== "Security" || proChecks),
+  );
   const shown = tabs.includes(tab) ? tab : "Overview";
   return (
     <div className="wp-view">
@@ -247,6 +252,7 @@ export function WordPressTools({ site, onLive }: { site: Site; onLive?: (way: Wp
                 <ExtensionsTab site={site} kind="theme" wpCli={overview.wp_cli} blockTheme={overview.block_theme} />
               </Keep>
             )}
+            {tabs.includes("Security") && shown === "Security" && <SecurityTab site={site} />}
             {tabs.includes("Users") && (
               <Keep shown={shown === "Users"}>
                 <UsersTab site={site} />

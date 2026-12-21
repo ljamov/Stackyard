@@ -20,7 +20,7 @@ export type Template = { id: string; name: string; description: string; brand: s
 );
 
 /** Starters' logos, where the starter's own id is not a logo's. */
-const STARTER_BRAND: Record<string, string> = { react: "createreactapp", vue: "vite", svelte: "sveltekit", "node-server": "node", "python-scripts": "python", static: "", joomla: "" };
+const STARTER_BRAND: Record<string, string> = { react: "createreactapp", vue: "vite", svelte: "sveltekit", "node-server": "node", "python-scripts": "python", static: "", joomla: "", "wordpress-sqlite": "wordpress" };
 
 /** Each kind's own icon, for one with no logo (an empty app or site). */
 export const CATEGORY_ICON = { app: "apps", site: "sites" } as const;

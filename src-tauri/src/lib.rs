@@ -39,6 +39,7 @@ mod agent;
 mod agents;
 mod ai;
 mod aiapps;
+mod aimodels;
 mod applog;
 mod approvals;
 mod autostart;
@@ -61,6 +62,7 @@ mod sitepics;
 mod sitetools;
 mod sleep;
 mod tray;
+mod updateall;
 mod updates;
 mod webhooks;
 mod wordpress;
@@ -2160,6 +2162,32 @@ fn set_site_version(
     site_views()
 }
 
+/// Checks a site's code against PHP `version` (installed) before it moves
+/// there: parse errors and missing or warning functions, per plugin and
+/// theme for WordPress.
+#[tauri::command]
+async fn php_upgrade_check(
+    domain: String,
+    version: String,
+) -> CmdResult<stackyard_core::phpcheck::Report> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let served = ServiceManager::open()
+            .user_sites()
+            .map_err(err)?
+            .into_iter()
+            .find(|s| s.domain() == domain)
+            .ok_or_else(|| format!("no site named {domain}"))?;
+        let php = RuntimeManager::open()
+            .get(stackyard_core::catalog::RuntimeKind::Php, &version)
+            .ok_or_else(|| format!("PHP {version} is not installed"))?;
+        let parts = stackyard_core::phpcheck::parts(&served.site.path);
+        stackyard_core::phpcheck::check(&php.binary, &version, &parts, &paths::home().join("tmp"))
+            .map_err(err)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 /// Takes a site off the list. With `delete_files` its folder goes too
 /// (for a theme or plugin, also the folder it is built in); else the files
 /// stay and a folder in a parked folder is hidden so it doesn't come back.
@@ -2823,6 +2851,8 @@ pub fn run() {
             set_site_version,
             add_site,
             remove_site,
+            tray::notify,
+            php_upgrade_check,
             site_remove_extras,
             list_parked,
             park_folder,
@@ -2897,6 +2927,13 @@ pub fn run() {
             customsvc::open_custom_services_folder,
             sitecheck::preview_watch,
             agents::agents_write,
+            agents::ai_rules,
+            agents::ai_rules_save,
+            updateall::update_all_check,
+            aimodels::ai_models,
+            aimodels::ai_model_pull,
+            aimodels::ai_model_remove,
+            updateall::update_all_run,
             sitecache::site_cache,
             sitecache::site_cache_set,
             agents::preview_notes,

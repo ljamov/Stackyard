@@ -400,6 +400,7 @@ const BRAND_COLORS: Record<string, string> = {
   meilisearch: "#ff5caa",
   mongodb: "#47a248",
   nats: "#27aae1",
+  ollama: "#9a9a9a",
   php: "#777bb4",
   node: "#5fa04e",
   python: "#3776ab",

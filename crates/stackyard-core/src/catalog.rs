@@ -230,6 +230,15 @@ pub const SERVICES: &[ServiceDef] = &[
         web: Some("http://127.0.0.1:8222"),
         connect: Some("nats://127.0.0.1:4222"),
     },
+    ServiceDef {
+        id: "ollama",
+        name: "Ollama",
+        version: "0",
+        ports: &[11434],
+        role: "Local AI models",
+        web: None,
+        connect: Some("http://127.0.0.1:11434 (OpenAI-style API at /v1)"),
+    },
 ];
 
 pub fn service(id: &str) -> Option<&'static ServiceDef> {

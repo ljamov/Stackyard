@@ -3,6 +3,7 @@
 
 pub mod agents;
 pub mod ai;
+pub mod aimodels;
 pub mod appactions;
 pub mod apps;
 pub mod archive;
@@ -37,6 +38,7 @@ pub mod modules;
 pub mod movein;
 pub mod pagediff;
 pub mod paths;
+pub mod phpcheck;
 pub mod phpconfig;
 pub mod phpmyadmin;
 pub mod platform;
@@ -65,6 +67,7 @@ pub mod supervisor;
 pub mod system;
 pub mod themes;
 pub mod thumbnails;
+pub mod updateall;
 pub mod usage;
 pub mod videos;
 pub mod wake;

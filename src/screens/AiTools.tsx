@@ -3,6 +3,7 @@ import { api, errorText, type AiTool, type Site } from "../lib/api";
 import { useLoad } from "../lib/useLoad";
 import { useModules } from "../lib/modules";
 import { useT } from "../lib/i18n";
+import { AiRules } from "../components/AiRules";
 
 const FOLDER_KEY = "stackyard.ai.folder";
 
@@ -175,6 +176,8 @@ export function AiTools() {
           />
         ))}
       </section>
+
+      <AiRules />
 
       <p className="card dashed muted">
         {isOn("shell") ? (

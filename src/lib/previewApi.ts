@@ -107,6 +107,7 @@ export function browserApi(): Api {
       "http://127.0.0.1:8333 · key stackyard · secret stackyard-secret",
     ),
     service("nats", "NATS", "2", [4222, 8222], "Message queue", "http://127.0.0.1:8222", null, "nats://127.0.0.1:4222"),
+    service("ollama", "Ollama", "0", [11434], "Local AI models", null, "0.40.9", "http://127.0.0.1:11434 (OpenAI-style API at /v1)"),
   ];
   const serviceHandlers = new Set<(p: ServiceProgress) => void>();
   const packHandlers = new Set<(p: PackProgress) => void>();
@@ -192,6 +193,7 @@ export function browserApi(): Api {
     mod("mongodb", "MongoDB", "service", "Document database (MongoDB Community Server, downloaded from mongodb.com)", false, true),
     mod("seaweedfs", "SeaweedFS", "service", "S3-compatible storage for uploads and buckets, like MinIO or AWS S3", false, true),
     mod("nats", "NATS", "service", "Message queue with JetStream, for jobs and events between apps", false, true),
+    mod("ollama", "Ollama", "service", "Run AI models on this computer, offline, for apps and AI tools (about 1.5 GB download)", false, true),
     mod("shell", "Stackyard Shell", "feature", "Terminal and PATH shims with each project's versions", true, true),
     mod("updates", "Updates", "feature", "Checks for new Stackyard versions every half hour and tells you; you choose when to install", true, true),
     mod("logs", "Log viewer", "feature", "Live logs from every service, with search", true, true),
@@ -394,6 +396,10 @@ export function browserApi(): Api {
     const cells = Array.from({ length: 25 * 25 }, (_, k) => ((k * 7919) % 11 < 5 ? `M${(k % 25) + 4} ${Math.floor(k / 25) + 4}h1v1h-1z` : "")).join("");
     return { on: true, url: "http://192.168.1.20:8800", qr: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 33 33"><rect width="33" height="33" fill="white"/><path d="${cells}" fill="black"/></svg>` };
   };
+  const updateAllListeners = new Set<(p: import("./api").UpdateAllProgress) => void>();
+  let aiModelList: import("./api").AiModel[] = [{ name: "qwen2.5-coder:7b", size: 4.68e9, modified_at: "2026-12-20T10:00:00Z" }];
+  const aiModelListeners = new Set<(p: import("./api").AiModelProgress) => void>();
+  let aiRulesText = "Use tabs for indentation.\nWrite a test for every bug fix.\n";
   const notesBySite: Record<string, { requests: PreviewRequest[]; agents: boolean }> = {};
   const notesOf = (domain: string): PreviewNotes => {
     const n = (notesBySite[domain] ??= {
@@ -710,6 +716,20 @@ const savedFiles = new Set<string>(["blog.stack"]);
       sitesChanged();
       return arrange(siteLayout, sites.map((s) => s.domain));
     },
+    phpUpgradeCheck: async (_domain, version) => {
+      await new Promise((r) => setTimeout(r, 1200));
+      return {
+        php: `${version}.1`,
+        files: 3812,
+        more: false,
+        issues: [
+          { part: "Plugin: old-slider", file: "includes/admin.php", line: 212, level: "breaks", what: "create_function", detail: "removed in PHP 8.0" },
+          { part: "Plugin: old-slider", file: "slider.php", line: 48, level: "breaks", what: "syntax", detail: "syntax error, unexpected token \"{\"" },
+          { part: "Theme: neat", file: "functions.php", line: 77, level: "warns", what: "utf8_encode", detail: "deprecated since PHP 8.2" },
+        ],
+        clean: ["Plugin: woocommerce", "Plugin: akismet", "Theme: twentytwentyfive"],
+      };
+    },
     setSiteVersion: async (domain, kind, version) => {
       sites = sites.map((site) => {
         if (site.domain !== domain) return site;
@@ -772,7 +792,7 @@ const savedFiles = new Set<string>(["blog.stack"]);
         starterHandlers.forEach((h) => h({ name, message }));
         await new Promise((r) => setTimeout(r, 500));
       }
-      const runtime = ["wordpress", "woocommerce", "laravel", "symfony", "drupal", "joomla"].includes(starter) ? "PHP 8.4" : starter === "django" ? "Python 3.14" : ["static", "python-scripts"].includes(starter) ? "Static" : "Node 22";
+      const runtime = ["wordpress", "woocommerce", "wordpress-sqlite", "laravel", "symfony", "drupal", "joomla"].includes(starter) ? "PHP 8.4" : starter === "django" ? "Python 3.14" : ["static", "python-scripts"].includes(starter) ? "Static" : "Node 22";
       const chosen = PREVIEW_STARTERS.find((s) => s.id === starter);
       const all = await mock.addSite({ name, path: path || `C:\\stackyard\\www\\${name}`, runtime, https, category: category ?? chosen?.category, address });
       const label = starter === "woocommerce" ? "WordPress" : (chosen?.name ?? null);
@@ -819,6 +839,7 @@ const savedFiles = new Set<string>(["blog.stack"]);
       return typed ? typed.split(",").map((p) => p.trim()).filter(Boolean) : [];
     },
     aiTools: async () => aiTools,
+    notify: async (title, body) => console.info("notice:", title, body),
     aiSpend: async (days) => {
       const per_day = Array.from({ length: days }, (_, i) => {
         const day = new Date(Date.now() - (days - 1 - i) * 86_400_000).toISOString().slice(0, 10);
@@ -1146,6 +1167,55 @@ const savedFiles = new Set<string>(["blog.stack"]);
       notesOf(domain);
       notesBySite[domain].agents = true;
       return `C:\\Users\\you\\Sites\\${domain.split(".")[0]}\\AGENTS.md`;
+    },
+    aiRules: async () => aiRulesText,
+    aiModels: async () => aiModelList,
+    aiModelPull: async (name) => {
+      for (let done = 0; done <= 10; done += 2) {
+        aiModelListeners.forEach((h) => h({ name, status: done < 10 ? "pulling" : "success", total: 2e9, completed: done * 2e8 }));
+        await new Promise((r) => setTimeout(r, 250));
+      }
+      aiModelList = [...aiModelList, { name: name.includes(":") ? name : `${name}:latest`, size: 2e9, modified_at: new Date().toISOString() }];
+      return aiModelList;
+    },
+    aiModelRemove: async (name) => {
+      aiModelList = aiModelList.filter((m) => m.name !== name);
+      return aiModelList;
+    },
+    onAiModelProgress: async (handler) => {
+      aiModelListeners.add(handler);
+      return () => aiModelListeners.delete(handler);
+    },
+    updateAllCheck: async () => {
+      await new Promise((r) => setTimeout(r, 600));
+      return {
+        checked: 6,
+        failed: [],
+        pending: [
+          { kind: "runtime", id: "php", version: "8.4", name: "PHP 8.4", installed: "8.4.26", newest: "8.4.27" },
+          { kind: "runtime", id: "node", version: "22", name: "Node.js 22", installed: "22.23.3", newest: "22.24.0" },
+          { kind: "service", id: "mysql", version: "8.4", name: "MySQL", installed: "8.4.6", newest: "8.4.7" },
+        ],
+      };
+    },
+    updateAllRun: async (items) => {
+      for (const i of items) {
+        const key = `${i.kind}/${i.id}/${i.version}`;
+        for (let done = 0; done <= 10; done += 5) {
+          updateAllListeners.forEach((h) => h({ key, state: "working", step: { step: "downloading", done: done * 1e6, total: 10e6 } }));
+          await new Promise((r) => setTimeout(r, 200));
+        }
+        updateAllListeners.forEach((h) => h({ key, state: "done" }));
+      }
+      return { updated: items.map((i) => `${i.kind}/${i.id}/${i.version}`), failed: [] };
+    },
+    onUpdateAllProgress: async (handler) => {
+      updateAllListeners.add(handler);
+      return () => updateAllListeners.delete(handler);
+    },
+    aiRulesSave: async (text, apply) => {
+      aiRulesText = text.trim() ? `${text.trim()}\n` : "";
+      return apply ? 6 : 2;
     },
     previewNotes: async (domain) => notesOf(domain),
     previewNotesSave: async (domain, requests) => {
@@ -2314,6 +2384,7 @@ let cleanup: CleanupItem[] = [
 const PREVIEW_STARTERS: Starter[] = [
   { id: "wordpress", name: "WordPress", category: "site", description: "The latest WordPress, with its database made in MySQL or MariaDB" },
   { id: "woocommerce", name: "WordPress + WooCommerce", category: "site", description: "The latest WordPress with the WooCommerce shop plugin, switched on after WordPress's install page" },
+  { id: "wordpress-sqlite", name: "WordPress on SQLite", category: "site", description: "A light WordPress for tests and demos: no database server, its data in one file. Not for sites that go live, as live hosts use MySQL" },
   { id: "laravel", name: "Laravel", category: "site", description: "A new Laravel app, made with Composer" },
   { id: "symfony", name: "Symfony", category: "site", description: "A new Symfony app (the skeleton), made with Composer" },
   { id: "drupal", name: "Drupal", category: "site", description: "The recommended Drupal project, made with Composer, with its database made in MySQL or MariaDB" },

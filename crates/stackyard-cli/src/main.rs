@@ -79,6 +79,12 @@ enum Command {
     },
     /// Show what is running
     Status,
+    /// Bring PHP, Node and every service to the newest patch release of their version
+    Update {
+        /// Install them; without it, only lists what is newer
+        #[arg(long)]
+        all: bool,
+    },
     /// Check for common problems (web server, local names, PHP, databases, disk) and say how to fix them
     Doctor,
     /// Show the end of a service's log, e.g. `logs caddy`; list the logs when none is named
@@ -924,6 +930,7 @@ fn run(cli: Cli) -> stackyard_core::Result<()> {
             }
             Some(client) => print_status(&client, client.send(Request::Stop { ids: services })?),
         },
+        Command::Update { all } => update_everything(all)?,
         Command::Status => match control::find(&paths::home()) {
             None => println!(
                 "Nothing is running. Start the web server with `stackyard start caddy`, or everything with `stackyard start`."
@@ -2323,6 +2330,58 @@ fn size(bytes: u64) -> String {
     } else {
         format!("{value:.0} {}", UNITS[unit])
     }
+}
+
+/// `stackyard update [--all]`: newest patch releases of what is installed.
+fn update_everything(all: bool) -> Result<(), Error> {
+    use stackyard_core::updateall;
+    let home = paths::home();
+    eprintln!("Looking for newer releases…");
+    let found = updateall::check(&home);
+    for failed in &found.failed {
+        eprintln!("Could not check {failed}");
+    }
+    if found.pending.is_empty() {
+        println!("Everything is up to date ({} checked).", found.checked);
+        return Ok(());
+    }
+    for p in &found.pending {
+        println!("{}: {} -> {}", p.name, p.installed, p.newest);
+    }
+    if !all {
+        println!("Run `stackyard update --all` to install them.");
+        return Ok(());
+    }
+    if control::find(&home).is_some() {
+        println!("Stop Stackyard's services first (`stackyard stop`), so their files are free to replace.");
+    }
+    let mut failed = 0;
+    for p in &found.pending {
+        let result = if p.kind == "service" {
+            ServiceManager::new(&home)
+                .install(&p.id, &mut progress_line(&p.name))
+                .map(|_| ())
+        } else {
+            match RuntimeKind::from_id(&p.id) {
+                Some(kind) => RuntimeManager::new(&home)
+                    .install(kind, &p.version, &mut progress_line(&p.name))
+                    .map(|_| ()),
+                None => Err(Error::UnknownModule(p.id.clone())),
+            }
+        };
+        eprintln!();
+        match result {
+            Ok(()) => println!("{} is now {}", p.name, p.newest),
+            Err(e) => {
+                failed += 1;
+                eprintln!("{} not updated: {e}", p.name);
+            }
+        }
+    }
+    if failed > 0 {
+        return Err(Error::Task(format!("{failed} not updated")));
+    }
+    Ok(())
 }
 
 #[cfg(test)]

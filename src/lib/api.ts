@@ -20,6 +20,14 @@ export type RemoveExtras = {
   files: string[];
 };
 
+export type PhpCheck = {
+  php: string;
+  files: number;
+  more: boolean;
+  issues: { part: string; file: string; line: number; level: "breaks" | "warns"; what: string; detail: string }[];
+  clean: string[];
+};
+
 export type DataFolder = { path: string; can_move: boolean; move_error: string | null };
 
 export type LanguageFile = { code: string; name: string; strings: Record<string, string> };
@@ -248,6 +256,28 @@ export type RuntimeFamily = {
   name: string;
   available: boolean;
   versions: RuntimeVersion[];
+};
+
+export type AiModel = { name: string; size: number; modified_at: string };
+export type AiModelProgress = { name: string; status: string; total?: number | null; completed?: number | null; error?: string | null };
+
+/** An installed runtime or service with a newer patch release. */
+export type PendingUpdate = {
+  kind: "runtime" | "service";
+  id: string;
+  version: string;
+  name: string;
+  installed: string;
+  newest: string;
+};
+
+export type UpdateAllCheck = { pending: PendingUpdate[]; checked: number; failed: string[] };
+
+export type UpdateAllProgress = {
+  key: string;
+  state: "working" | "done" | "failed";
+  step?: { step: "resolving" | "downloading" | "unpacking"; done?: number; total?: number | null };
+  error?: string;
 };
 
 export type InstallProgress = {
@@ -1099,6 +1129,8 @@ export interface Api {
   setSiteLayout(items: SiteItem[]): Promise<SiteItem[]>;
   /** Picks a runtime version for a site; null goes back to the default. */
   setSiteVersion(domain: string, kind: RuntimeKind, version: string | null): Promise<Site[]>;
+  /** Checks a site's code against an installed PHP version before moving to it. */
+  phpUpgradeCheck(domain: string, version: string): Promise<PhpCheck>;
   addSite(site: NewSite): Promise<Site[]>;
   /** Makes a theme or plugin project: its folder, with a starting theme or plugin when empty. */
   addProject(project: NewProject): Promise<Site[]>;
@@ -1115,6 +1147,8 @@ export interface Api {
   /** Opens the system's file picker for videos; empty when cancelled. */
   pickVideos(start?: string): Promise<string[]>;
   aiTools(): Promise<AiTool[]>;
+  /** Shows a system notification. */
+  notify(title: string, body: string): Promise<void>;
   /** Tokens and list-price cost of AI coding tools in the last `days` days. */
   aiSpend(days: number): Promise<AiSpend>;
   /** Like aiTools, with the newest version of each from npm. */
@@ -1188,6 +1222,19 @@ export interface Api {
   onSiteCheckProgress(handler: (p: { site: string; url: string; pages: number }) => void): Promise<() => void>;
   /** Writes or updates Stackyard's part of the site's AGENTS.md; returns its path. */
   agentsWrite(domain: string): Promise<string>;
+  /** The user's own rules for AI tools in every project. */
+  aiRules(): Promise<string>;
+  /** Ollama's downloaded models (Ollama must be running). */
+  aiModels(): Promise<AiModel[]>;
+  aiModelPull(name: string): Promise<AiModel[]>;
+  aiModelRemove(name: string): Promise<AiModel[]>;
+  onAiModelProgress(handler: (p: AiModelProgress) => void): Promise<() => void>;
+  /** Newest patch releases of every installed runtime and service. */
+  updateAllCheck(): Promise<UpdateAllCheck>;
+  updateAllRun(items: PendingUpdate[]): Promise<{ updated: string[]; failed: [string, string][] }>;
+  onUpdateAllProgress(handler: (p: UpdateAllProgress) => void): Promise<() => void>;
+  /** Saves the rules; with `apply` copies them into every site, else only into sites with AGENTS.md. Returns sites written. */
+  aiRulesSave(text: string, apply: boolean): Promise<number>;
   previewNotes(domain: string): Promise<PreviewNotes>;
   previewNotesSave(domain: string, requests: PreviewRequest[]): Promise<PreviewNotes>;
   customServices(): Promise<CustomService[]>;
@@ -1534,6 +1581,7 @@ const tauriApi: Api = {
   siteLayout: () => invoke("site_layout"),
   setSiteLayout: (items) => invoke("set_site_layout", { items }),
   setSiteVersion: (domain, kind, version) => invoke("set_site_version", { domain, kind, version }),
+  phpUpgradeCheck: (domain, version) => invoke("php_upgrade_check", { domain, version }),
   addSite: (site) => invoke("add_site", site),
   addProject: (project) => invoke("add_project", project),
   setProjectKind: (domain, kind) => invoke("set_project_kind", { domain, kind }),
@@ -1561,6 +1609,7 @@ const tauriApi: Api = {
     return Array.isArray(picked) ? picked : typeof picked === "string" ? [picked] : [];
   },
   aiTools: () => invoke("ai_tools"),
+  notify: (title, body) => invoke("notify", { title, body }),
   aiSpend: (days) => invoke("ai_spend", { days }),
   checkAiTools: () => invoke("ai_tools_check"),
   installAiTool: (id) => invoke("ai_tool_install", { id }),
@@ -1622,6 +1671,15 @@ const tauriApi: Api = {
   siteCheck: (domain) => invoke("pro_site_check", { domain }),
   siteExportStatic: (domain, dest) => invoke("pro_site_export_static", { domain, dest }),
   agentsWrite: (domain) => invoke("agents_write", { domain }),
+  aiRules: () => invoke("ai_rules"),
+  aiModels: () => invoke("ai_models"),
+  aiModelPull: (name) => invoke("ai_model_pull", { name }),
+  aiModelRemove: (name) => invoke("ai_model_remove", { name }),
+  onAiModelProgress: (handler) => listen<AiModelProgress>("ai-model-progress", (e) => handler(e.payload)),
+  updateAllCheck: () => invoke("update_all_check"),
+  updateAllRun: (items) => invoke("update_all_run", { items }),
+  onUpdateAllProgress: (handler) => listen<UpdateAllProgress>("update-all-progress", (e) => handler(e.payload)),
+  aiRulesSave: (text, apply) => invoke("ai_rules_save", { text, apply }),
   previewNotes: (domain) => invoke("preview_notes", { domain }),
   previewNotesSave: (domain, requests) => invoke("preview_notes_save", { domain, requests }),
   onSiteCheckProgress: (handler) => listen<{ site: string; url: string; pages: number }>("site-check-progress", (e) => handler(e.payload)),

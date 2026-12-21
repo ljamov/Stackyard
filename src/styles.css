@@ -1035,3 +1035,48 @@ button.tree-name { cursor: pointer; }
 .watch-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--muted); flex: none; }
 .live-watch[data-state="up"] .watch-dot { background: var(--ok); }
 .live-watch[data-state="down"] .watch-dot, .live-watch[data-state="failing"] .watch-dot { background: var(--error); }
+
+/* PHP upgrade check (site › Runs with). */
+.php-check { flex-basis: 100%; margin-top: 8px; }
+.php-check ul { margin: 6px 0 0; }
+
+/* Plugin security check (WordPress › Security). */
+.security-hole { padding-top: 6px; border-top: 1px solid var(--border); gap: 8px; }
+.security-badge { display: inline-block; min-width: 62px; padding: 1px 6px; border-radius: 4px; font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; text-align: center; background: var(--surface-2); color: var(--text-2); }
+.security-hole[data-severity="critical"] .security-badge, .security-hole[data-severity="high"] .security-badge { background: color-mix(in srgb, var(--error) 22%, transparent); color: var(--error); }
+.security-hole[data-severity="medium"] .security-badge { background: color-mix(in srgb, var(--warn) 22%, transparent); color: var(--warn); }
+
+.ai-rules-text {
+  width: 100%;
+  min-height: 8rem;
+  resize: vertical;
+}
+
+.update-all-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+.update-all-list li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.update-all-list .progress-line {
+  width: 260px;
+}
+
+.ai-model-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+.ai-model-list li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}

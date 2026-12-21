@@ -9,6 +9,10 @@
 //!   wordpress.org, each file checked against the SHA-256 list wordpress.org
 //!   publishes for that version, and a must-use plugin that switches it on
 //!   once WordPress's install page is done.
+//! - WordPress on SQLite is WordPress with the official SQLite Database
+//!   Integration plugin from wordpress.org (checked like WooCommerce) and
+//!   its `db.php` drop-in: no database server, the data in one file under
+//!   `wp-content/database`. For tests and demos, not for sites that go live.
 //! - Laravel, Symfony and Drupal are made by Composer (`composer
 //!   create-project`); Laravel uses SQLite, Drupal gets a MySQL database
 //!   and its own install page asks for the rest.
@@ -39,7 +43,7 @@ use crate::{archive, ports, web, Error, Result};
 
 const WORDPRESS_VERSIONS: &str = "https://api.wordpress.org/core/version-check/1.7/";
 const WORDPRESS_FILES: &str = "https://wordpress.org";
-const WOOCOMMERCE_INFO: &str = "https://api.wordpress.org/plugins/info/1.2/?action=plugin_information&request[slug]=woocommerce&request[fields][sections]=0";
+const PLUGIN_INFO: &str = "https://api.wordpress.org/plugins/info/1.2/?action=plugin_information&request[fields][sections]=0&request[slug]=";
 const PLUGIN_CHECKSUMS: &str = "https://downloads.wordpress.org/plugin-checksums";
 const JOOMLA_REPO: &str = "joomla/joomla-cms";
 
@@ -48,6 +52,7 @@ const JOOMLA_REPO: &str = "joomla/joomla-cms";
 pub enum Starter {
     WordPress,
     WooCommerce,
+    WordPressSqlite,
     Laravel,
     Symfony,
     Drupal,
@@ -74,9 +79,10 @@ pub struct StarterInfo {
 }
 
 impl Starter {
-    pub const ALL: [Starter; 16] = [
+    pub const ALL: [Starter; 17] = [
         Starter::WordPress,
         Starter::WooCommerce,
+        Starter::WordPressSqlite,
         Starter::Laravel,
         Starter::Symfony,
         Starter::Drupal,
@@ -97,6 +103,7 @@ impl Starter {
         match self {
             Starter::WordPress => "wordpress",
             Starter::WooCommerce => "woocommerce",
+            Starter::WordPressSqlite => "wordpress-sqlite",
             Starter::Laravel => "laravel",
             Starter::Symfony => "symfony",
             Starter::Drupal => "drupal",
@@ -118,6 +125,7 @@ impl Starter {
         match self {
             Starter::WordPress => "WordPress",
             Starter::WooCommerce => "WordPress + WooCommerce",
+            Starter::WordPressSqlite => "WordPress on SQLite",
             Starter::Laravel => "Laravel",
             Starter::Symfony => "Symfony",
             Starter::Drupal => "Drupal",
@@ -144,6 +152,7 @@ impl Starter {
         match self {
             Starter::WordPress
             | Starter::WooCommerce
+            | Starter::WordPressSqlite
             | Starter::Laravel
             | Starter::Symfony
             | Starter::Drupal
@@ -179,6 +188,9 @@ impl Starter {
                 }
                 Starter::WooCommerce => {
                     "The latest WordPress with the WooCommerce shop plugin, switched on after WordPress's install page"
+                }
+                Starter::WordPressSqlite => {
+                    "A light WordPress for tests and demos: no database server, its data in one file. Not for sites that go live, as live hosts use MySQL"
                 }
                 Starter::Laravel => "A new Laravel app, made with Composer",
                 Starter::Symfony => "A new Symfony app (the skeleton), made with Composer",
@@ -285,6 +297,15 @@ pub fn create(
                 runtime: SiteRuntime::Php { version },
                 dev_server: false,
                 database: Some(database),
+            }
+        }
+        Starter::WordPressSqlite => {
+            wordpress_files(home, folder, progress)?;
+            wordpress_sqlite(home, folder, progress)?;
+            Made {
+                runtime: SiteRuntime::Php { version },
+                dev_server: false,
+                database: None,
             }
         }
         Starter::Laravel | Starter::Symfony => {
@@ -444,6 +465,18 @@ fn wordpress(
     database: &str,
     progress: &mut dyn FnMut(String),
 ) -> Result<()> {
+    wordpress_files(home, folder, progress)?;
+    progress(format!("Making the database {database}…"));
+    let port = make_database(home, database)?;
+    let config = folder.join("wp-config.php");
+    std::fs::write(&config, wp_config(database, port, &salts()?)).map_err(|source| Error::Io {
+        path: config,
+        source,
+    })
+}
+
+/// The latest WordPress, checked and unpacked into `folder`.
+fn wordpress_files(home: &Path, folder: &Path, progress: &mut dyn FnMut(String)) -> Result<()> {
     let http = Http::new();
     progress("Finding the latest WordPress…".into());
     let version = wordpress_version(&http)?;
@@ -472,14 +505,46 @@ fn wordpress(
     let root = archive::extract(&zip, &temp)?;
     move_contents(&root, folder)?;
     let _ = std::fs::remove_dir_all(&temp);
+    Ok(())
+}
 
-    progress(format!("Making the database {database}…"));
-    let port = make_database(home, database)?;
-    let config = folder.join("wp-config.php");
-    std::fs::write(&config, wp_config(database, port, &salts()?)).map_err(|source| Error::Io {
-        path: config,
-        source,
-    })
+/// The SQLite Database Integration plugin, its drop-in as
+/// `wp-content/db.php` (it finds the plugin by itself), and a
+/// `wp-config.php` with no database server.
+fn wordpress_sqlite(home: &Path, wp: &Path, progress: &mut dyn FnMut(String)) -> Result<()> {
+    let fail = |message: String| Error::Starter {
+        name: Starter::WordPressSqlite.name().into(),
+        message,
+    };
+    wp_plugin(
+        home,
+        wp,
+        "sqlite-database-integration",
+        "SQLite Database Integration",
+        progress,
+    )
+    .map_err(|e| match e {
+        Error::Starter { message, .. } => fail(message),
+        other => other,
+    })?;
+    let plugin = wp.join("wp-content/plugins/sqlite-database-integration");
+    let dropin = std::fs::read_to_string(plugin.join("db.copy"))
+        .map_err(|e| fail(format!("the plugin has no db.copy: {e}")))?
+        .replace("{SQLITE_PLUGIN}", "sqlite-database-integration/load.php");
+    write_files(
+        wp,
+        &[
+            ("wp-content/db.php".into(), dropin),
+            (
+                "wp-config.php".into(),
+                wp_config("wordpress", 3306, &salts()?).replacen(
+                    "<?php\n",
+                    "<?php\n// WordPress keeps its data in SQLite: wp-content/database/.ht.sqlite (see wp-content/db.php).\ndefine( 'DB_ENGINE', 'sqlite' );\n",
+                    1,
+                ),
+            ),
+        ],
+    )
 }
 
 /// Makes `database` in MySQL or MariaDB (kept if it is there already),
@@ -819,18 +884,38 @@ fn astro(home: &Path, folder: &Path, progress: &mut dyn FnMut(String)) -> Result
 /// file checked against wordpress.org's list for that version, and a
 /// must-use plugin that switches it on once WordPress is installed.
 fn woocommerce(home: &Path, wp: &Path, progress: &mut dyn FnMut(String)) -> Result<()> {
+    wp_plugin(home, wp, "woocommerce", "WooCommerce", progress)?;
+    write_files(
+        wp,
+        &[(
+            "wp-content/mu-plugins/stackyard-switch-on-woocommerce.php".into(),
+            WOOCOMMERCE_SWITCH_ON.into(),
+        )],
+    )
+}
+
+/// The latest release of a wordpress.org plugin, every file checked against
+/// the SHA-256 list wordpress.org publishes, into `wp-content/plugins/<slug>`.
+fn wp_plugin(
+    home: &Path,
+    wp: &Path,
+    slug: &str,
+    name: &str,
+    progress: &mut dyn FnMut(String),
+) -> Result<()> {
     #[derive(serde::Deserialize)]
     struct Info {
         version: String,
         download_link: String,
     }
     let fail = |message: String| Error::Starter {
-        name: Starter::WooCommerce.name().into(),
+        name: name.into(),
         message,
     };
     let http = Http::new();
-    progress("Finding the latest WooCommerce…".into());
-    let info: Info = serde_json::from_str(&http.get_text(WOOCOMMERCE_INFO)?)
+    progress(format!("Finding the latest {name}…"));
+    let info_url = format!("{PLUGIN_INFO}{slug}");
+    let info: Info = serde_json::from_str(&http.get_text(&info_url)?)
         .map_err(|e| fail(format!("unexpected answer from wordpress.org: {e}")))?;
     if !info
         .version
@@ -845,20 +930,20 @@ fn woocommerce(home: &Path, wp: &Path, progress: &mut dyn FnMut(String)) -> Resu
             info.version, info.download_link
         )));
     }
-    let sums_url = format!("{PLUGIN_CHECKSUMS}/woocommerce/{}.json", info.version);
+    let sums_url = format!("{PLUGIN_CHECKSUMS}/{slug}/{}.json", info.version);
     let sums: serde_json::Value = serde_json::from_str(&http.get_text(&sums_url)?)
         .map_err(|e| fail(format!("unexpected checksum list: {e}")))?;
-    let what = format!("WooCommerce {}", info.version);
+    let what = format!("{name} {}", info.version);
     let zip = home
         .join("downloads")
-        .join(format!("woocommerce-{}.zip", info.version));
+        .join(format!("{slug}-{}.zip", info.version));
     http.download_unverified(&info.download_link, &zip, &mut |done, total| {
         progress(step_text(&what, &Step::Downloading { done, total }))
     })?;
     progress(format!("Checking {what}…"));
     let temp = home
         .join("downloads")
-        .join(format!("woocommerce-{}-unpacked", info.version));
+        .join(format!("{slug}-{}-unpacked", info.version));
     let _ = std::fs::remove_dir_all(&temp);
     let unpacked = archive::extract(&zip, &temp).and_then(|root| {
         check_plugin_files(&root, &sums).map_err(fail)?;
@@ -873,15 +958,9 @@ fn woocommerce(home: &Path, wp: &Path, progress: &mut dyn FnMut(String)) -> Resu
             return Err(e);
         }
     };
-    move_contents(&root, &wp.join("wp-content/plugins/woocommerce"))?;
+    move_contents(&root, &wp.join("wp-content/plugins").join(slug))?;
     let _ = std::fs::remove_dir_all(&temp);
-    write_files(
-        wp,
-        &[(
-            "wp-content/mu-plugins/stackyard-switch-on-woocommerce.php".into(),
-            WOOCOMMERCE_SWITCH_ON.into(),
-        )],
-    )
+    Ok(())
 }
 
 /// Switches WooCommerce on at the first page after WordPress's install,
