@@ -792,7 +792,7 @@ const savedFiles = new Set<string>(["blog.stack"]);
         starterHandlers.forEach((h) => h({ name, message }));
         await new Promise((r) => setTimeout(r, 500));
       }
-      const runtime = ["wordpress", "woocommerce", "laravel", "symfony", "drupal", "joomla"].includes(starter) ? "PHP 8.4" : starter === "django" ? "Python 3.14" : ["static", "python-scripts"].includes(starter) ? "Static" : "Node 22";
+      const runtime = ["wordpress", "woocommerce", "wordpress-sqlite", "laravel", "symfony", "drupal", "joomla"].includes(starter) ? "PHP 8.4" : starter === "django" ? "Python 3.14" : ["static", "python-scripts"].includes(starter) ? "Static" : "Node 22";
       const chosen = PREVIEW_STARTERS.find((s) => s.id === starter);
       const all = await mock.addSite({ name, path: path || `C:\\stackyard\\www\\${name}`, runtime, https, category: category ?? chosen?.category, address });
       const label = starter === "woocommerce" ? "WordPress" : (chosen?.name ?? null);
@@ -2384,6 +2384,7 @@ let cleanup: CleanupItem[] = [
 const PREVIEW_STARTERS: Starter[] = [
   { id: "wordpress", name: "WordPress", category: "site", description: "The latest WordPress, with its database made in MySQL or MariaDB" },
   { id: "woocommerce", name: "WordPress + WooCommerce", category: "site", description: "The latest WordPress with the WooCommerce shop plugin, switched on after WordPress's install page" },
+  { id: "wordpress-sqlite", name: "WordPress on SQLite", category: "site", description: "A light WordPress for tests and demos: no database server, its data in one file. Not for sites that go live, as live hosts use MySQL" },
   { id: "laravel", name: "Laravel", category: "site", description: "A new Laravel app, made with Composer" },
   { id: "symfony", name: "Symfony", category: "site", description: "A new Symfony app (the skeleton), made with Composer" },
   { id: "drupal", name: "Drupal", category: "site", description: "The recommended Drupal project, made with Composer, with its database made in MySQL or MariaDB" },
