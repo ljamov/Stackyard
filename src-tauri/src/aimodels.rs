@@ -7,6 +7,7 @@ use tauri::{AppHandle, Emitter};
 
 use crate::{err, CmdResult};
 
+/// Lists the models downloaded in Ollama.
 #[tauri::command]
 pub async fn ai_models() -> CmdResult<Vec<Model>> {
     tauri::async_runtime::spawn_blocking(|| aimodels::list(&paths::home()).map_err(err))
@@ -47,6 +48,7 @@ pub async fn ai_model_pull(app: AppHandle, name: String) -> CmdResult<Vec<Model>
     .map_err(|e| e.to_string())?
 }
 
+/// Removes a downloaded Ollama model.
 #[tauri::command]
 pub async fn ai_model_remove(name: String) -> CmdResult<Vec<Model>> {
     tauri::async_runtime::spawn_blocking(move || {
