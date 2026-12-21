@@ -380,6 +380,43 @@ impl Client {
             .map(|_| ())
     }
 
+    /// Drops a site's database and the login made for it by
+    /// `create_with_login` (named after it), unless that login may use
+    /// other databases too. Answers whether the login was dropped.
+    pub fn drop_with_login(&self, name: &str) -> Result<bool> {
+        self.drop(name)?;
+        let user: String = name.chars().take(32).collect();
+        if user.eq_ignore_ascii_case("root") || user.eq_ignore_ascii_case("postgres") {
+            return Ok(false);
+        }
+        if self.pg.is_some() {
+            // Refused while the role still owns something else: it stays.
+            return Ok(self
+                .query(
+                    None,
+                    &format!("DROP ROLE IF EXISTS {}", postgres::ident(&user)),
+                )
+                .is_ok());
+        }
+        // DROP DATABASE leaves the grants on it, so they are left out here.
+        let others = self.single(
+            None,
+            &format!(
+                "SELECT COUNT(*) FROM mysql.db WHERE User = {} AND Db <> {}",
+                literal(&user),
+                literal(name)
+            ),
+        )?;
+        if others.rows.first().is_none_or(|row| number(row, 0) > 0) {
+            return Ok(false);
+        }
+        let accounts = ["localhost", "127.0.0.1"]
+            .map(|host| format!("{}@{}", literal(&user), literal(host)))
+            .join(", ");
+        self.query(None, &format!("DROP USER IF EXISTS {accounts}"))?;
+        Ok(true)
+    }
+
     pub fn tables(&self, database: &str) -> Result<Vec<Table>> {
         if let Some(pg) = &self.pg {
             return pg.tables(database);

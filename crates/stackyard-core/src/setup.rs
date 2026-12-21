@@ -190,6 +190,98 @@ pub fn finish() -> Result<()> {
     location.save()
 }
 
+/// Stackyard's data folder, as Settings shows it.
+#[derive(Debug, Clone, Serialize)]
+pub struct DataFolder {
+    pub path: PathBuf,
+    /// False when `STACKYARD_HOME` sets the folder: it can't be moved here.
+    pub can_move: bool,
+    /// Why the last move failed; the files stayed where they were.
+    pub move_error: Option<String>,
+}
+
+pub fn data_folder() -> DataFolder {
+    DataFolder {
+        path: paths::home(),
+        can_move: std::env::var_os("STACKYARD_HOME").is_none(),
+        move_error: Location::load().and_then(|l| l.move_error),
+    }
+}
+
+/// Picks a new place for all of Stackyard's data (runtimes, services,
+/// databases, settings, logs). The files move on the next start, before
+/// anything opens them: the caller restarts Stackyard. `size` is how much
+/// the folder holds, checked against the free space where it goes.
+pub fn move_home(to: &Path, size: u64) -> Result<()> {
+    if std::env::var_os("STACKYARD_HOME").is_some() {
+        return Err(Error::Setup(
+            "STACKYARD_HOME sets the data folder; change it there".into(),
+        ));
+    }
+    let current = paths::home();
+    if let Some(why) = refuse_move(&current, to, size, paths::free_space(to)) {
+        return Err(Error::Setup(why));
+    }
+    let mut location = Location::load().unwrap_or_else(|| Location {
+        home: current.clone(),
+        done: true,
+        ..Location::default()
+    });
+    location.home = to.to_owned();
+    location.move_from = Some(current);
+    location.move_error = None;
+    location.save()
+}
+
+/// Why Stackyard's data can't move from `current` to `to`, if it can't.
+fn refuse_move(current: &Path, to: &Path, size: u64, free: Option<u64>) -> Option<String> {
+    if !to.is_absolute() || to.parent().is_none() {
+        return Some(format!(
+            "pick a folder of its own for Stackyard, not {}",
+            to.display()
+        ));
+    }
+    if same_path(current, to) {
+        return Some("Stackyard's data is already there".into());
+    }
+    if to.starts_with(current) {
+        return Some(format!(
+            "{} is inside Stackyard's current folder; pick a folder outside it",
+            to.display()
+        ));
+    }
+    if current.starts_with(to) || has_files(to) {
+        return Some(format!(
+            "{} already has files in it; pick an empty or new folder",
+            to.display()
+        ));
+    }
+    // A move on the same drive is a rename and needs no room; across
+    // drives everything is copied first.
+    match free {
+        Some(free) if free < size.saturating_add(size / 10) && !same_drive(current, to) => {
+            Some(format!(
+                "{} needs about {} MB free for Stackyard's data and has {} MB",
+                to.display(),
+                size / 1_000_000 + 1,
+                free / 1_000_000
+            ))
+        }
+        _ => None,
+    }
+}
+
+/// Same drive letter (Windows) or same first folder elsewhere: a rename can
+/// move the data without copying it.
+fn same_drive(a: &Path, b: &Path) -> bool {
+    let root = |p: &Path| {
+        p.components()
+            .next()
+            .map(|c| c.as_os_str().to_string_lossy().to_lowercase())
+    };
+    cfg!(windows) && root(a) == root(b)
+}
+
 /// Run first thing on start: moves the files when setup chose a new folder.
 /// Returns the old and new folder after a move, so the caller can point
 /// the terminal commands at the new place. When the move fails, Stackyard
@@ -206,7 +298,7 @@ pub fn move_if_pending() -> Option<(PathBuf, PathBuf)> {
         location.home = from.clone();
         location.move_error = Some(format!(
             "Could not move Stackyard's files from {} to {}: {e}. They stay where they are. \
-             Restart your computer, then click Next and Install to try again.",
+             Close any program using them (or restart your computer) and try again.",
             from.display(),
             to.display()
         ));
@@ -424,6 +516,26 @@ fn same_path(a: &Path, b: &Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn refuses_a_move_that_cannot_work() {
+        let base = crate::testutil::tempdir();
+        let current = base.join("home");
+        std::fs::create_dir_all(&current).unwrap();
+        let fine = base.join("new");
+        assert_eq!(refuse_move(&current, &fine, 10, Some(1_000)), None);
+        assert!(refuse_move(&current, Path::new("relative"), 10, None).is_some());
+        assert!(refuse_move(&current, &current, 10, None).is_some());
+        assert!(refuse_move(&current, &current.join("inner"), 10, None).is_some());
+        assert!(refuse_move(&current, &base, 10, None).is_some());
+        let full = base.join("full");
+        std::fs::create_dir_all(&full).unwrap();
+        std::fs::write(full.join("a"), "x").unwrap();
+        assert!(refuse_move(&current, &full, 10, None).is_some());
+        let small = refuse_move(&current, &fine, 5_000_000, Some(1_000_000));
+        assert_eq!(small.is_some(), !cfg!(windows));
+        let _ = std::fs::remove_dir_all(&base);
+    }
 
     /// A program left running from the old folder used to stop the move
     /// with "the process cannot access the file" (os error 32).

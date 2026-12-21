@@ -935,6 +935,33 @@ fn setup_choose(
     Ok(restart)
 }
 
+/// Where Stackyard keeps its data, for Settings.
+#[tauri::command(async)]
+fn data_folder() -> setup::DataFolder {
+    setup::data_folder()
+}
+
+/// Moves all of Stackyard's data to `folder`: saved now, done on the next
+/// start before anything opens the files, so Stackyard restarts (its
+/// services stop and start again).
+#[tauri::command]
+async fn move_data_folder(app: AppHandle, folder: String) -> CmdResult<()> {
+    let to = paths::expand_home(std::path::Path::new(folder.trim()));
+    tauri::async_runtime::spawn_blocking(move || {
+        let size = stackyard_core::cleanup::size_of(&paths::home());
+        setup::move_home(&to, size).map_err(err)
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+    applog::info("data folder move saved; restarting to move the files");
+    std::thread::spawn(move || {
+        // Let the answer reach the window first.
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        app.restart();
+    });
+    Ok(())
+}
+
 /// Applies the saved picks: modules on or off, the sites folder parked.
 #[tauri::command(async)]
 fn setup_apply(app: AppHandle) -> CmdResult<()> {
@@ -2136,19 +2163,29 @@ fn set_site_version(
 /// Takes a site off the list. With `delete_files` its folder goes too
 /// (for a theme or plugin, also the folder it is built in); else the files
 /// stay and a folder in a parked folder is hidden so it doesn't come back.
+/// With `everything` its database (unless another site uses it) and what
+/// Stackyard kept about it (backups, settings, logs, certificates) go too.
 #[tauri::command(async)]
 fn remove_site(
     app: AppHandle,
     name: String,
     delete_files: Option<bool>,
+    everything: Option<bool>,
 ) -> CmdResult<Vec<SiteView>> {
-    let delete_files = delete_files.unwrap_or(false);
+    let everything = everything.unwrap_or(false);
+    let delete_files = delete_files.unwrap_or(false) || everything;
     let listed = ServiceManager::open()
         .user_sites()
         .map_err(err)?
         .into_iter()
         .find(|s| s.domain() == name || s.site.name == name)
         .ok_or_else(|| format!("no site named {name}"))?;
+    // Read while the folder (its .env or wp-config.php) is still there.
+    let extras = if everything {
+        Some(remove_extras(&listed.site)?)
+    } else {
+        None
+    };
     let engine = app.state::<Arc<Engine>>().inner().clone();
     // Checked before the site is taken off the list, so a refused delete
     // changes nothing.
@@ -2202,9 +2239,98 @@ fn remove_site(
     } else {
         Ok(())
     };
+    let purged = match extras {
+        Some(extras) if deleted.is_ok() => purge_site(&removed.domain(), extras),
+        _ => Ok(()),
+    };
     sites_changed(&app);
     deleted?;
+    purged?;
     site_views()
+}
+
+/// What "Delete completely" removes besides the site's folders.
+#[derive(Serialize)]
+struct RemoveExtras {
+    /// The site's own database; `None` when it has none, or when another
+    /// site uses it too (then it stays).
+    database: Option<stackyard_core::sites::SiteDatabase>,
+    /// Another site uses the same database, so it stays.
+    database_shared: bool,
+    /// Backups, settings, logs and certificates kept about the site.
+    files: Vec<String>,
+}
+
+fn remove_extras(site: &stackyard_core::sites::Site) -> CmdResult<RemoveExtras> {
+    let found = stackyard_core::sitepack::site_database(site);
+    let shared = match &found {
+        Some(db) => ServiceManager::open()
+            .user_sites()
+            .map_err(err)?
+            .into_iter()
+            .filter(|other| other.site.domain() != site.domain())
+            .filter_map(|other| stackyard_core::sitepack::site_database(&other.site))
+            .any(|other| other.name == db.name && same_db_server(&other.server, &db.server)),
+        None => false,
+    };
+    let database = found.filter(|_| !shared);
+    let files = stackyard_core::sitepurge::leftovers(
+        &paths::home(),
+        &site.domain(),
+        database.as_ref().map(|db| db.name.as_str()),
+    );
+    Ok(RemoveExtras {
+        database,
+        database_shared: shared,
+        files: files.iter().map(|p| p.display().to_string()).collect(),
+    })
+}
+
+/// MySQL and MariaDB are one server to a site (only one runs).
+fn same_db_server(a: &str, b: &str) -> bool {
+    let postgres = |s: &str| s.eq_ignore_ascii_case("postgres");
+    postgres(a) == postgres(b)
+}
+
+/// Shows what "Delete completely" would remove for a site.
+#[tauri::command(async)]
+fn site_remove_extras(name: String) -> CmdResult<RemoveExtras> {
+    let listed = ServiceManager::open()
+        .user_sites()
+        .map_err(err)?
+        .into_iter()
+        .find(|s| s.domain() == name || s.site.name == name)
+        .ok_or_else(|| format!("no site named {name}"))?;
+    remove_extras(&listed.site)
+}
+
+/// Drops the site's database (and the login made for it) and removes what
+/// Stackyard kept about it; says what stayed.
+fn purge_site(domain: &str, extras: RemoveExtras) -> CmdResult<()> {
+    let mut failed = Vec::new();
+    if let Some(db) = &extras.database {
+        let server = (db.server == "postgres").then_some("postgres");
+        let dropped = DbClient::open_server(&paths::home(), server)
+            .and_then(|client| client.drop_with_login(&db.name));
+        match dropped {
+            Ok(_) => applog::info(&format!("dropped database {} of {domain}", db.name)),
+            Err(e) => failed.push(format!(
+                "the database {} was not dropped ({}); start the database server and remove it under Databases",
+                db.name,
+                err(e)
+            )),
+        }
+    }
+    let files: Vec<std::path::PathBuf> = extras.files.iter().map(Into::into).collect();
+    failed.extend(stackyard_core::sitepurge::remove(&files));
+    if failed.is_empty() {
+        Ok(())
+    } else {
+        Err(format!(
+            "{domain} is removed and its folder deleted, but some of it stayed: {}",
+            failed.join("; ")
+        ))
+    }
 }
 
 /// Folders deleting a site's files must leave alone: parked folders, the
@@ -2697,6 +2823,7 @@ pub fn run() {
             set_site_version,
             add_site,
             remove_site,
+            site_remove_extras,
             list_parked,
             park_folder,
             unpark_folder,
@@ -2791,6 +2918,8 @@ pub fn run() {
             phpmyadmin_open,
             setup_choose,
             setup_apply,
+            data_folder,
+            move_data_folder,
             setup_finish,
             sites_folder,
             set_sites_folder,

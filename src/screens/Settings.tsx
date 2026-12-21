@@ -3,6 +3,7 @@ import { DefenderExclusions } from "../components/DefenderExclusions";
 import { SleepSettings } from "../components/SleepSettings";
 import { StartupSettings } from "../components/StartupSettings";
 import { DiskSpace } from "../components/DiskSpace";
+import { DataFolder } from "../components/DataFolder";
 import { IgnoreSettings } from "../components/IgnoreList";
 import { McpPermissions } from "../components/McpPermissions";
 import { Updates } from "../components/Updates";
@@ -124,6 +125,8 @@ export function Settings() {
           </button>
         </div>
       </section>
+
+      <DataFolder />
 
       {logPath && (
         <section aria-labelledby="log-h" className="card stack">
