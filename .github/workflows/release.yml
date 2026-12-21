@@ -34,6 +34,10 @@ on:
         description: Put the installers on a draft release (master only)
         type: boolean
         default: false
+      commit:
+        description: Build this commit of master instead of its newest one (full SHA)
+        type: string
+        default: ""
   # Stackyard Pro's private repository calls this workflow to build the
   # official installer with its Pro module in place of crates/stackyard-pro
   # and src/pro. The run then belongs to that repository, so its own token
@@ -59,8 +63,10 @@ on:
       - crates/stackyard-shim/**
       - .github/scripts/**
 
+# A new push cancels the build before it, but a release run by hand keeps
+# going: it has a group of its own.
 concurrency:
-  group: installers-${{ github.ref }}
+  group: installers-${{ github.ref }}${{ github.event_name == 'workflow_dispatch' && inputs.release && format('-release-{0}', github.run_id) || '' }}
   cancel-in-progress: true
 
 env:
@@ -106,7 +112,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: ${{ inputs.pro && 'ljamov/Stackyard' || github.repository }}
-          ref: ${{ inputs.pro && inputs.stackyard_ref || '' }}
+          ref: ${{ inputs.pro && inputs.stackyard_ref || inputs.commit || '' }}
       - name: Check out the Pro module
         if: inputs.pro
         uses: actions/checkout@v4
@@ -403,11 +409,13 @@ jobs:
       contents: write
     env:
       GH_TOKEN: ${{ secrets.STACKYARD_RELEASES_TOKEN || github.token }}
+      COMMIT: ${{ inputs.commit }}
       WINDOWS_SIGNING: ${{ secrets.AZURE_CLIENT_SECRET != '' && vars.AZURE_SIGNING_ACCOUNT != '' }}
       MAC_NOTARIZING: ${{ secrets.APPLE_CERTIFICATE != '' && secrets.APPLE_ID != '' && secrets.APPLE_PASSWORD != '' && secrets.APPLE_TEAM_ID != '' }}
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ inputs.commit || '' }}
           sparse-checkout: |
             src-tauri/tauri.conf.json
             CHANGELOG.md
@@ -486,7 +494,7 @@ jobs:
         run: |
           ls -l out
           # The commit only exists here, not in a separate releases repository.
-          target=(); [ "$RELEASES_REPO" = "$GITHUB_REPOSITORY" ] && target=(--target "$GITHUB_SHA")
+          target=(); [ "$RELEASES_REPO" = "$GITHUB_REPOSITORY" ] && target=(--target "${COMMIT:-$GITHUB_SHA}")
           # A rebuild replaces an earlier draft of the same version, so only
           # one draft is left to publish.
           gh api "repos/$RELEASES_REPO/releases?per_page=100" \
