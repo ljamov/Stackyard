@@ -20,6 +20,14 @@ export type RemoveExtras = {
   files: string[];
 };
 
+export type PhpCheck = {
+  php: string;
+  files: number;
+  more: boolean;
+  issues: { part: string; file: string; line: number; level: "breaks" | "warns"; what: string; detail: string }[];
+  clean: string[];
+};
+
 export type DataFolder = { path: string; can_move: boolean; move_error: string | null };
 
 export type LanguageFile = { code: string; name: string; strings: Record<string, string> };
@@ -1099,6 +1107,8 @@ export interface Api {
   setSiteLayout(items: SiteItem[]): Promise<SiteItem[]>;
   /** Picks a runtime version for a site; null goes back to the default. */
   setSiteVersion(domain: string, kind: RuntimeKind, version: string | null): Promise<Site[]>;
+  /** Checks a site's code against an installed PHP version before moving to it. */
+  phpUpgradeCheck(domain: string, version: string): Promise<PhpCheck>;
   addSite(site: NewSite): Promise<Site[]>;
   /** Makes a theme or plugin project: its folder, with a starting theme or plugin when empty. */
   addProject(project: NewProject): Promise<Site[]>;
@@ -1534,6 +1544,7 @@ const tauriApi: Api = {
   siteLayout: () => invoke("site_layout"),
   setSiteLayout: (items) => invoke("set_site_layout", { items }),
   setSiteVersion: (domain, kind, version) => invoke("set_site_version", { domain, kind, version }),
+  phpUpgradeCheck: (domain, version) => invoke("php_upgrade_check", { domain, version }),
   addSite: (site) => invoke("add_site", site),
   addProject: (project) => invoke("add_project", project),
   setProjectKind: (domain, kind) => invoke("set_project_kind", { domain, kind }),

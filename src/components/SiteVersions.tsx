@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { api, errorText, type RuntimeFamily, type Site, type SiteVersion } from "../lib/api";
+import { api, errorText, type PhpCheck, type RuntimeFamily, type Site, type SiteVersion } from "../lib/api";
 import { useBusy } from "../lib/tabLife";
 
 const NAMES: Record<SiteVersion["kind"], string> = {
@@ -25,9 +25,18 @@ function source(v: SiteVersion) {
   }
 }
 
+/** Whether `to` is a newer major.minor than `from`. */
+function newer(to: string, from: string) {
+  const [a, b] = to.split(".").map(Number);
+  const [c, d] = from.split(".").map(Number);
+  return a > c || (a === c && b > d);
+}
+
 /**
  * A version picker per runtime the site's project uses. Picking a version
  * that is not installed installs it first, then switches the site to it.
+ * Moving to a newer PHP checks the site's code with it first, and asks
+ * before switching when something would break or warn.
  */
 export function SiteVersions({
   site,
@@ -42,6 +51,7 @@ export function SiteVersions({
   const [busy, setBusy] = useState<string | null>(null);
   useBusy(busy !== null);
   const [error, setError] = useState<string | null>(null);
+  const [checked, setChecked] = useState<{ v: SiteVersion; version: string; report: PhpCheck } | null>(null);
 
   async function pick(v: SiteVersion, value: string) {
     const name = NAMES[v.kind];
@@ -55,7 +65,28 @@ export function SiteVersions({
         await api.installRuntime(v.kind, version);
         onChanged();
       }
-      setBusy(`Switching to ${name} ${version ?? "default"}…`);
+      if (v.kind === "php" && version !== null && newer(version, v.version)) {
+        setBusy(`Checking the code with PHP ${version}…`);
+        const report = await api.phpUpgradeCheck(site.domain, version);
+        if (report.issues.length > 0) {
+          setChecked({ v, version, report });
+          return;
+        }
+      }
+      await switchTo(v, version);
+    } catch (e) {
+      setError(errorText(e));
+      onChanged();
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function switchTo(v: SiteVersion, version: string | null) {
+    setChecked(null);
+    setError(null);
+    try {
+      setBusy(`Switching to ${NAMES[v.kind]} ${version ?? "default"}…`);
       await api.setSiteVersion(site.domain, v.kind, version);
       onChanged();
     } catch (e) {
@@ -108,6 +139,75 @@ export function SiteVersions({
           {error}
         </span>
       )}
+      {checked && (
+        <PhpCheckResult
+          {...checked}
+          current={checked.v.version}
+          onSwitch={() => void switchTo(checked.v, checked.version)}
+          onKeep={() => setChecked(null)}
+        />
+      )}
+    </div>
+  );
+}
+
+/** What the PHP upgrade check found, by plugin and theme, and the choice. */
+function PhpCheckResult({
+  version,
+  current,
+  report,
+  onSwitch,
+  onKeep,
+}: {
+  version: string;
+  current: string;
+  report: PhpCheck;
+  onSwitch: () => void;
+  onKeep: () => void;
+}) {
+  const breaks = report.issues.filter((i) => i.level === "breaks");
+  const parts = [...new Set(report.issues.map((i) => i.part))];
+  return (
+    <div className="card stack php-check" role="region" aria-label={`PHP ${version} check`}>
+      <strong>
+        {breaks.length > 0
+          ? `PHP ${version} would break ${parts.filter((p) => breaks.some((b) => b.part === p)).join(", ")}`
+          : `PHP ${version} works, with warnings in ${parts.join(", ")}`}
+      </strong>
+      <p className="muted small">
+        Checked {report.files.toLocaleString()} files with PHP {report.php}
+        {report.more ? " (the first 40,000; the rest were not read)" : ""}. Update or replace what is listed, then switch.
+      </p>
+      {parts.map((part) => (
+        <details key={part} open={parts.length <= 3}>
+          <summary className="small">
+            {part}: {report.issues.filter((i) => i.part === part).length}
+          </summary>
+          <ul className="plain-list small">
+            {report.issues
+              .filter((i) => i.part === part)
+              .slice(0, 50)
+              .map((i, n) => (
+                <li key={n}>
+                  <span className={i.level === "breaks" ? "error" : "warn"}>{i.level === "breaks" ? "Breaks" : "Warns"}</span>{" "}
+                  <span className="mono">
+                    {i.file}:{i.line}
+                  </span>{" "}
+                  {i.what === "syntax" ? i.detail : i.what === "interpolation" ? `${i.detail} is deprecated` : `${i.what}() ${i.detail}`}
+                </li>
+              ))}
+          </ul>
+        </details>
+      ))}
+      {report.clean.length > 0 && <p className="muted small">No problems in {report.clean.length} other parts.</p>}
+      <div className="row">
+        <button type="button" className={`btn ${breaks.length ? "danger" : "primary"}`} onClick={onSwitch}>
+          Switch to PHP {version} anyway
+        </button>
+        <button type="button" className="btn ghost" onClick={onKeep}>
+          Keep PHP {current}
+        </button>
+      </div>
     </div>
   );
 }

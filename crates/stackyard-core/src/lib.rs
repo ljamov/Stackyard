@@ -37,6 +37,7 @@ pub mod modules;
 pub mod movein;
 pub mod pagediff;
 pub mod paths;
+pub mod phpcheck;
 pub mod phpconfig;
 pub mod phpmyadmin;
 pub mod platform;

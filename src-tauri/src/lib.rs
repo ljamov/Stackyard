@@ -2160,6 +2160,29 @@ fn set_site_version(
     site_views()
 }
 
+/// Checks a site's code against PHP `version` (installed) before it moves
+/// there: parse errors and missing or warning functions, per plugin and
+/// theme for WordPress.
+#[tauri::command]
+async fn php_upgrade_check(domain: String, version: String) -> CmdResult<stackyard_core::phpcheck::Report> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let served = ServiceManager::open()
+            .user_sites()
+            .map_err(err)?
+            .into_iter()
+            .find(|s| s.domain() == domain)
+            .ok_or_else(|| format!("no site named {domain}"))?;
+        let php = RuntimeManager::open()
+            .get(stackyard_core::catalog::RuntimeKind::Php, &version)
+            .ok_or_else(|| format!("PHP {version} is not installed"))?;
+        let parts = stackyard_core::phpcheck::parts(&served.site.path);
+        stackyard_core::phpcheck::check(&php.binary, &version, &parts, &paths::home().join("tmp"))
+            .map_err(err)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 /// Takes a site off the list. With `delete_files` its folder goes too
 /// (for a theme or plugin, also the folder it is built in); else the files
 /// stay and a folder in a parked folder is hidden so it doesn't come back.
@@ -2823,6 +2846,7 @@ pub fn run() {
             set_site_version,
             add_site,
             remove_site,
+            php_upgrade_check,
             site_remove_extras,
             list_parked,
             park_folder,

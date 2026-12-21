@@ -710,6 +710,20 @@ const savedFiles = new Set<string>(["blog.stack"]);
       sitesChanged();
       return arrange(siteLayout, sites.map((s) => s.domain));
     },
+    phpUpgradeCheck: async (_domain, version) => {
+      await new Promise((r) => setTimeout(r, 1200));
+      return {
+        php: `${version}.1`,
+        files: 3812,
+        more: false,
+        issues: [
+          { part: "Plugin: old-slider", file: "includes/admin.php", line: 212, level: "breaks", what: "create_function", detail: "removed in PHP 8.0" },
+          { part: "Plugin: old-slider", file: "slider.php", line: 48, level: "breaks", what: "syntax", detail: "syntax error, unexpected token \"{\"" },
+          { part: "Theme: neat", file: "functions.php", line: 77, level: "warns", what: "utf8_encode", detail: "deprecated since PHP 8.2" },
+        ],
+        clean: ["Plugin: woocommerce", "Plugin: akismet", "Theme: twentytwentyfive"],
+      };
+    },
     setSiteVersion: async (domain, kind, version) => {
       sites = sites.map((site) => {
         if (site.domain !== domain) return site;

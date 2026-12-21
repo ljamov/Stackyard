@@ -1035,3 +1035,7 @@ button.tree-name { cursor: pointer; }
 .watch-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--muted); flex: none; }
 .live-watch[data-state="up"] .watch-dot { background: var(--ok); }
 .live-watch[data-state="down"] .watch-dot, .live-watch[data-state="failing"] .watch-dot { background: var(--error); }
+
+/* PHP upgrade check (site › Runs with). */
+.php-check { flex-basis: 100%; margin-top: 8px; }
+.php-check ul { margin: 6px 0 0; }
