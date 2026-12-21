@@ -279,7 +279,17 @@ export type WpLookPage = {
   error: string | null;
 };
 
-export type WpLiveBackup = { id: string; domain: string; created_at: number; database: string[]; saved: string[]; added: string[]; bytes: number };
+export type WpLiveBackup = {
+  id: string;
+  domain: string;
+  created_at: number;
+  database: string[];
+  saved: string[];
+  added: string[];
+  bytes: number;
+  /** "nightly" for one taken on a schedule; absent for one taken before a push. */
+  kind?: string;
+};
 export type WpLiveLink = {
   kind: "sftp" | "ftps" | "ftp" | "plugin" | "files";
   connection: string | null;
@@ -409,6 +419,11 @@ export interface WpApi {
   syncStop(): Promise<void>;
   onSyncProgress(handler: (p: WpSyncProgress) => void): Promise<() => void>;
   liveBackups(domain: string): Promise<WpLiveBackup[]>;
+  /** Backs up the live database now, as a nightly backup. */
+  liveBackupNow(domain: string): Promise<WpLiveBackup>;
+  /** Whether the live site is backed up every night. */
+  nightlyBackup(domain: string): Promise<boolean>;
+  setNightlyBackup(domain: string, on: boolean): Promise<boolean>;
   /** Pictures of pages on this copy and its live site, with what differs marked. */
   lookBeforePush(domain: string, paths: string[]): Promise<WpLookPage[]>;
   restoreLiveBackup(domain: string, id: string): Promise<void>;
@@ -505,6 +520,9 @@ const tauriWp: WpApi = {
   syncStop: () => invoke("pro_wp_sync_stop"),
   onSyncProgress: (handler) => listen<WpSyncProgress>("wp-sync-progress", (e) => handler(e.payload)),
   liveBackups: (domain) => invoke("pro_wp_live_backups", { domain }),
+  liveBackupNow: (domain) => invoke("pro_wp_live_backup_now", { domain }),
+  nightlyBackup: (domain) => invoke("pro_wp_nightly_backup", { domain }),
+  setNightlyBackup: (domain, on) => invoke("pro_wp_nightly_backup_set", { domain, on }),
   lookBeforePush: (domain, paths) => invoke("pro_look_before_push", { domain, paths }),
   restoreLiveBackup: (domain, id) => invoke("pro_wp_live_backup_restore", { domain, id }),
   removeLiveBackup: (domain, id) => invoke("pro_wp_live_backup_remove", { domain, id }),
@@ -1074,6 +1092,18 @@ function mockWp(): WpApi {
       return () => syncHandlers.splice(syncHandlers.indexOf(handler), 1);
     },
     liveBackups: async (domain) => liveBackups.filter((b) => b.domain === domain),
+    liveBackupNow: async (domain) => {
+      await new Promise((r) => setTimeout(r, 800));
+      const b = { id: `${Date.now()}`, domain, created_at: Date.now() / 1000, database: ["database/all.sql.gz"], saved: [], added: [], bytes: 1.4e8, kind: "nightly" };
+      liveBackups.unshift(b);
+      return b;
+    },
+    nightlyBackup: async (domain) => nightly.has(domain),
+    setNightlyBackup: async (domain, on) => {
+      if (on) nightly.add(domain);
+      else nightly.delete(domain);
+      return on;
+    },
     lookBeforePush: async (domain, paths) => {
       await new Promise((r) => setTimeout(r, 900));
       const shot = (hue: number, box: boolean) =>
@@ -1137,6 +1167,7 @@ let liveLinkMock: WpLiveLink = {
   expired: true,
   newer_plugin: null,
 };
+const nightly = new Set<string>();
 const liveBackups: WpLiveBackup[] = [
   { id: "1792600000", domain: "legacy.stack", created_at: Date.now() / 1000 - 172800, database: ["database/wp_posts.sql.gz"], saved: ["wp-content/themes/shop/style.css"], added: [], bytes: 2.9e8 },
 ];
