@@ -214,7 +214,7 @@ fn added_site(domain: &str) -> CmdResult<Site> {
 
 /// Points a site at another folder, e.g. a copy on another drive. Its
 /// settings, database and connections stay as they are.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn change_site_folder(
     app: AppHandle,
     domain: String,
@@ -318,7 +318,7 @@ pub async fn restore_site(app: AppHandle, domain: String, file: String) -> CmdRe
     Ok(packed)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn remove_site_backup(domain: String, file: String) -> CmdResult<Vec<SiteBackup>> {
     let home = paths::home();
     sitepack::remove_backup(&home, &domain, &file).map_err(err)?;
@@ -326,7 +326,7 @@ pub fn remove_site_backup(domain: String, file: String) -> CmdResult<Vec<SiteBac
 }
 
 /// Opens the folder the site's backups are in.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn open_site_backups(domain: String) -> CmdResult<()> {
     let dir = sitepack::backups_dir(&paths::home()).join(&domain);
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
@@ -334,21 +334,21 @@ pub fn open_site_backups(domain: String) -> CmdResult<()> {
 }
 
 /// Opens the site's own folder in the file manager.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn open_site_folder(domain: String) -> CmdResult<()> {
     let (site, _) = find_site(&domain)?;
     open_with_system(stackyard_core::projects::folder(&site).as_os_str())
 }
 
 /// The code editors, which are installed, and the one in use.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn code_editors() -> CmdResult<editors::Editors> {
     let settings = Settings::load().map_err(err)?;
     Ok(editors::list(settings.editor.as_deref()))
 }
 
 /// Picks the editor Open in editor uses; `None` goes back to the default.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn set_code_editor(id: Option<String>) -> CmdResult<editors::Editors> {
     if let Some(id) = &id {
         editors::check(id).map_err(err)?;
@@ -487,7 +487,7 @@ fn share_view(engine: &Engine) -> CmdResult<ShareView> {
     })
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn share_status(engine: State<'_, Arc<Engine>>) -> CmdResult<ShareView> {
     share_view(&engine)
 }
@@ -507,7 +507,7 @@ pub async fn share_install(app: AppHandle) -> CmdResult<ShareView> {
     share_view(&app.state::<Arc<Engine>>())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn share_uninstall(engine: State<'_, Arc<Engine>>) -> CmdResult<ShareView> {
     for link in share_view(&engine)?.links {
         if let Ok((site, _)) = find_site(&link.site) {
@@ -667,7 +667,7 @@ fn share_progress(app: &AppHandle, site: &str, step: stackyard_core::install::St
 
 /// Opens a site's public link in the browser. Only the address cloudflared
 /// reported is opened, never one passed in.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn open_share_link(engine: State<'_, Arc<Engine>>, domain: String) -> CmdResult<()> {
     let link = share_view(&engine)?
         .links
@@ -696,7 +696,7 @@ pub(crate) fn open_with_system(target: &std::ffi::OsStr) -> CmdResult<()> {
         .map_err(|e| format!("could not open {}: {e}", target.to_string_lossy()))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn share_stop(engine: State<'_, Arc<Engine>>, domain: String) -> CmdResult<ShareView> {
     let (site, _) = find_site(&domain)?;
     share::stop(engine.supervisor(), &site).map_err(err)?;
@@ -746,14 +746,14 @@ fn wp_package_view(site: &Site) -> CmdResult<WpPackageView> {
     })
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn wp_package(domain: String) -> CmdResult<WpPackageView> {
     let (site, _) = wp_package_site(&domain)?;
     wp_package_view(&site)
 }
 
 /// Sets the version in the theme's or plugin's header (and readme.txt).
-#[tauri::command]
+#[tauri::command(async)]
 pub fn wp_package_set_version(domain: String, version: String) -> CmdResult<WpPackageView> {
     let (site, kind) = wp_package_site(&domain)?;
     stackyard_core::wppackage::set_version(kind, stackyard_core::projects::folder(&site), &version)
@@ -774,7 +774,7 @@ pub async fn wp_package_build(domain: String) -> CmdResult<stackyard_core::wppac
 }
 
 /// Opens the folder a theme's or plugin's built zips go in.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn open_wp_builds(domain: String) -> CmdResult<()> {
     let (site, _) = wp_package_site(&domain)?;
     let out = stackyard_core::wppackage::builds_dir(stackyard_core::projects::folder(&site));
@@ -891,7 +891,7 @@ pub async fn save_blueprint(
     .await
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn remove_blueprint(id: String) -> CmdResult<Vec<stackyard_core::sitecopy::Blueprint>> {
     let home = paths::home();
     stackyard_core::sitecopy::remove_blueprint(&home, &id).map_err(err)?;

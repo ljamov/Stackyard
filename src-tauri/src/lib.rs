@@ -42,6 +42,7 @@ mod aiapps;
 mod applog;
 mod approvals;
 mod autostart;
+mod command_rules;
 mod console;
 mod customsvc;
 mod dbtools;
@@ -297,7 +298,7 @@ fn parse_kind(kind: &str) -> CmdResult<RuntimeKind> {
     RuntimeKind::from_id(kind).ok_or_else(|| format!("unknown runtime {kind:?}"))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn list_runtimes(installs: State<'_, Installs>) -> CmdResult<Vec<RuntimeView>> {
     runtime_views(&installs)
 }
@@ -352,7 +353,7 @@ async fn install_runtime(
     runtime_views(&app.state::<Installs>())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn uninstall_runtime(
     kind: String,
     version: String,
@@ -368,7 +369,7 @@ fn uninstall_runtime(
     runtime_views(&installs)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn set_default_runtime(
     kind: String,
     version: String,
@@ -428,7 +429,7 @@ fn service_views(supervisor: &Supervisor, installs: &Installs) -> Vec<ServiceVie
         .collect()
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn list_services(
     engine: State<'_, Arc<Engine>>,
     installs: State<'_, Installs>,
@@ -475,7 +476,7 @@ async fn install_service(app: AppHandle, id: String) -> CmdResult<Vec<ServiceVie
     ))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn uninstall_service(
     app: AppHandle,
     id: String,
@@ -629,19 +630,19 @@ async fn db_backup(database: String, server: Option<String>) -> CmdResult<Vec<Ba
 }
 
 /// The servers the Databases screen can switch between.
-#[tauri::command]
+#[tauri::command(async)]
 fn db_servers() -> Vec<&'static str> {
     databases::servers(&paths::home())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn db_backups() -> Vec<Backup> {
     databases::backups(&paths::home())
 }
 
 /// Opens the folder a database's backups are in, or the backups folder
 /// when it has none yet.
-#[tauri::command]
+#[tauri::command(async)]
 fn open_db_backups(database: String) -> CmdResult<()> {
     let home = paths::home();
     let root = databases::backups_dir(&home);
@@ -671,13 +672,13 @@ async fn db_restore(
     .await
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn db_remove_backup(database: String, file: String) -> CmdResult<Vec<Backup>> {
     databases::remove_backup(&paths::home(), &database, &file).map_err(err)?;
     Ok(databases::backups(&paths::home()))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn stop_service(
     id: String,
     engine: State<'_, Arc<Engine>>,
@@ -690,7 +691,7 @@ fn stop_service(
 /// Opens a local page (a site or a service's web interface) in the default
 /// browser. Only addresses on this computer are allowed, so the interface
 /// cannot be used to launch arbitrary programs or URLs.
-#[tauri::command]
+#[tauri::command(async)]
 fn open_local_page(url: String) -> CmdResult<()> {
     open_page(url)
 }
@@ -717,7 +718,7 @@ pub(crate) fn open_page(url: String) -> CmdResult<()> {
         .map_err(|e| format!("could not open {url}: {e}"))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn service_log(id: String, engine: State<'_, Arc<Engine>>) -> CmdResult<Vec<String>> {
     if catalog::service(&id).is_none() && !id.starts_with("php-") {
         return Err(format!("unknown service {id:?}"));
@@ -761,13 +762,13 @@ async fn service_usage(engine: State<'_, Arc<Engine>>) -> CmdResult<Vec<ServiceU
     .map_err(|e| e.to_string())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn list_logs() -> Vec<logs::LogFile> {
     logs::list(&paths::home())
 }
 
 /// The end of a log (`from` left out), or what was written since `from`.
-#[tauri::command]
+#[tauri::command(async)]
 fn read_log(id: String, from: Option<u64>, lines: usize) -> CmdResult<logs::Chunk> {
     Settings::load()
         .map_err(err)?
@@ -813,7 +814,7 @@ fn phpmyadmin_view(installs: &Installs) -> PhpMyAdminView {
     }
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn phpmyadmin_status(installs: State<'_, Installs>) -> PhpMyAdminView {
     phpmyadmin_view(&installs)
 }
@@ -856,7 +857,7 @@ async fn phpmyadmin_install(app: AppHandle) -> CmdResult<PhpMyAdminView> {
     Ok(phpmyadmin_view(&app.state::<Installs>()))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn phpmyadmin_uninstall(app: AppHandle) -> CmdResult<PhpMyAdminView> {
     phpmyadmin::uninstall(&paths::home()).map_err(err)?;
     let mut settings = Settings::load().map_err(err)?;
@@ -904,14 +905,14 @@ pub(crate) async fn open_phpmyadmin(app: AppHandle, database: Option<String>) ->
     }
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn setup_status() -> setup::Status {
     setup::status()
 }
 
 /// Saves what first-run setup picked. When Stackyard's folder changes, the
 /// app restarts to move its files there; the interface then carries on.
-#[tauri::command]
+#[tauri::command(async)]
 fn setup_choose(
     app: AppHandle,
     home: String,
@@ -935,7 +936,7 @@ fn setup_choose(
 }
 
 /// Applies the saved picks: modules on or off, the sites folder parked.
-#[tauri::command]
+#[tauri::command(async)]
 fn setup_apply(app: AppHandle) -> CmdResult<()> {
     let choices = paths::Location::load()
         .and_then(|l| l.choices)
@@ -945,20 +946,20 @@ fn setup_apply(app: AppHandle) -> CmdResult<()> {
     Ok(())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn setup_finish() -> CmdResult<()> {
     setup::finish().map_err(err)
 }
 
 /// Where new sites get their folder.
-#[tauri::command]
+#[tauri::command(async)]
 fn sites_folder() -> CmdResult<String> {
     let settings = Settings::load().map_err(err)?;
     Ok(settings.sites_folder(&paths::home()).display().to_string())
 }
 
 /// Picks the folder new sites are created in.
-#[tauri::command]
+#[tauri::command(async)]
 fn set_sites_folder(path: String) -> CmdResult<String> {
     let mut settings = Settings::load().map_err(err)?;
     let folder = settings
@@ -969,7 +970,7 @@ fn set_sites_folder(path: String) -> CmdResult<String> {
 }
 
 /// Empties every log so each starts again from nothing.
-#[tauri::command]
+#[tauri::command(async)]
 fn clear_logs() -> CmdResult<usize> {
     Settings::load()
         .map_err(err)?
@@ -979,7 +980,7 @@ fn clear_logs() -> CmdResult<usize> {
 }
 
 /// Empties one log, leaving the others as they are.
-#[tauri::command]
+#[tauri::command(async)]
 fn clear_log(id: String) -> CmdResult<bool> {
     Settings::load()
         .map_err(err)?
@@ -1008,7 +1009,7 @@ async fn cleanup_run(app: AppHandle, ids: Vec<String>) -> CmdResult<cleanup::Out
         .map_err(|e| e.to_string())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn update_status(app: AppHandle) -> updates::UpdateView {
     updates::view(&app)
 }
@@ -1023,7 +1024,7 @@ async fn install_update(app: AppHandle) -> CmdResult<()> {
     updates::install(&app).await
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn seen_whats_new(app: AppHandle) -> updates::UpdateView {
     updates::seen_whats_new(&app)
 }
@@ -1039,13 +1040,13 @@ async fn roll_back_update(app: AppHandle) -> CmdResult<()> {
 }
 
 /// Translation files the user put in the languages folder.
-#[tauri::command]
+#[tauri::command(async)]
 fn language_files() -> languages::LanguageFiles {
     languages::load()
 }
 
 /// Opens the languages folder (made first) in the file manager.
-#[tauri::command]
+#[tauri::command(async)]
 fn open_languages_folder() -> CmdResult<()> {
     let dir = languages::folder();
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
@@ -1060,7 +1061,7 @@ fn open_languages_folder() -> CmdResult<()> {
 }
 
 /// The window's own settings, from the `[interface]` section of `settings.toml`.
-#[tauri::command]
+#[tauri::command(async)]
 fn interface_settings() -> interface::InterfaceFile {
     interface::load_settings()
 }
@@ -1071,7 +1072,7 @@ fn save_interface_settings(values: interface::Table) -> CmdResult<()> {
 }
 
 /// The keyboard shortcuts from `keybindings.toml`.
-#[tauri::command]
+#[tauri::command(async)]
 fn keybindings() -> interface::InterfaceFile {
     interface::load_keybindings()
 }
@@ -1083,7 +1084,7 @@ fn save_keybindings(values: interface::Table) -> CmdResult<()> {
 
 /// Shows `settings.toml` or `keybindings.toml` in the file manager, made
 /// first when it does not exist yet, so it can be opened in an editor.
-#[tauri::command]
+#[tauri::command(async)]
 fn show_interface_file(file: String) -> CmdResult<()> {
     let path = match file.as_str() {
         "settings" => paths::settings_file(),
@@ -1117,24 +1118,24 @@ fn show_interface_file(file: String) -> CmdResult<()> {
 }
 
 /// Color themes added to the `themes` folder, and the files that couldn't be used.
-#[tauri::command]
+#[tauri::command(async)]
 fn theme_files() -> themes::ThemeFiles {
     themes::load()
 }
 
 /// Copies a VS Code theme (`.json`) or extension (`.vsix`) into the themes
 /// folder; returns the ids of the themes it added.
-#[tauri::command]
+#[tauri::command(async)]
 fn import_theme(path: std::path::PathBuf) -> CmdResult<Vec<String>> {
     themes::import(&path)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn remove_theme(id: String) -> CmdResult<()> {
     themes::remove(&id)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn open_themes_folder() -> CmdResult<()> {
     let dir = themes::folder();
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
@@ -1148,7 +1149,7 @@ fn open_themes_folder() -> CmdResult<()> {
     Ok(())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn get_tld() -> CmdResult<TldView> {
     let tld = Settings::load().map_err(err)?.tld;
     Ok(TldView {
@@ -1157,7 +1158,7 @@ fn get_tld() -> CmdResult<TldView> {
     })
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn set_tld(value: String, app: AppHandle) -> CmdResult<TldView> {
     let mut settings = Settings::load().map_err(err)?;
     settings.set_tld(&value).map_err(err)?;
@@ -1196,12 +1197,12 @@ fn module_views(settings: &Settings) -> Vec<ModuleView> {
         .collect()
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn list_modules() -> CmdResult<Vec<ModuleView>> {
     Ok(module_views(&Settings::load().map_err(err)?))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn set_module(
     app: AppHandle,
     id: String,
@@ -1366,7 +1367,7 @@ fn mcp_view() -> CmdResult<McpView> {
     })
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn set_mcp_ask_first(on: bool) -> CmdResult<McpView> {
     let mut settings = Settings::load().map_err(err)?;
     settings.mcp.ask_first = (!on).then_some(false);
@@ -1374,12 +1375,12 @@ fn set_mcp_ask_first(on: bool) -> CmdResult<McpView> {
     mcp_view()
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn mcp_status() -> CmdResult<McpView> {
     mcp_view()
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn set_mcp_tool(name: String, allowed: bool) -> CmdResult<McpView> {
     let mut settings = Settings::load().map_err(err)?;
     mcp::set_allowed(&mut settings, &name, allowed).map_err(err)?;
@@ -1395,12 +1396,12 @@ fn task_views() -> CmdResult<Vec<TaskView>> {
     scheduler::views(&paths::home()).map_err(err)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn list_tasks() -> CmdResult<Vec<TaskView>> {
     task_views()
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn add_task(task: TaskInput) -> CmdResult<Vec<TaskView>> {
     task_views()?;
     scheduler::add(&paths::home(), task).map_err(err)?;
@@ -1414,7 +1415,7 @@ fn update_task(id: String, task: TaskInput) -> CmdResult<Vec<TaskView>> {
     task_views()
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn set_task_enabled(id: String, enabled: bool) -> CmdResult<Vec<TaskView>> {
     task_views()?;
     scheduler::set_enabled(&paths::home(), &id, enabled).map_err(err)?;
@@ -1422,7 +1423,7 @@ fn set_task_enabled(id: String, enabled: bool) -> CmdResult<Vec<TaskView>> {
 }
 
 /// Stops the task first if it is running.
-#[tauri::command]
+#[tauri::command(async)]
 fn remove_task(id: String, engine: State<'_, Arc<Engine>>) -> CmdResult<Vec<TaskView>> {
     task_views()?;
     if let Ok(scheduler) = engine.scheduler() {
@@ -1440,14 +1441,14 @@ fn remove_task(id: String, engine: State<'_, Arc<Engine>>) -> CmdResult<Vec<Task
     task_views()
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn run_task(id: String, engine: State<'_, Arc<Engine>>) -> CmdResult<Vec<TaskView>> {
     task_views()?;
     engine.scheduler().map_err(err)?.run_now(&id).map_err(err)?;
     task_views()
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn stop_task(id: String, engine: State<'_, Arc<Engine>>) -> CmdResult<Vec<TaskView>> {
     engine.scheduler().map_err(err)?.stop(&id).map_err(err)?;
     task_views()
@@ -1460,7 +1461,7 @@ struct SchedulePreview {
     runs: Vec<u64>,
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn preview_schedule(schedule: String) -> CmdResult<SchedulePreview> {
     Ok(SchedulePreview {
         runs: scheduler::preview(&schedule, 3).map_err(err)?,
@@ -1469,7 +1470,7 @@ fn preview_schedule(schedule: String) -> CmdResult<SchedulePreview> {
 }
 
 /// The end of a task's output.
-#[tauri::command]
+#[tauri::command(async)]
 fn task_log(id: String) -> CmdResult<Vec<String>> {
     if !scheduler::is_id(&id) {
         return Err("there is no such task".into());
@@ -1478,12 +1479,12 @@ fn task_log(id: String) -> CmdResult<Vec<String>> {
         .map_err(err)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn service_states(engine: State<'_, Arc<Engine>>) -> Vec<(String, ProcessState)> {
     engine.supervisor().states()
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn list_sites() -> CmdResult<Vec<SiteView>> {
     site_views()
 }
@@ -1524,7 +1525,7 @@ impl From<siteorder::Item> for LayoutItem {
 }
 
 /// The sites' groups and order, for the Sites screen.
-#[tauri::command]
+#[tauri::command(async)]
 fn site_layout() -> CmdResult<Vec<LayoutItem>> {
     let manager = ServiceManager::open();
     let order = SiteOrder::load(manager.home()).map_err(err)?;
@@ -1542,7 +1543,7 @@ fn site_layout() -> CmdResult<Vec<LayoutItem>> {
 }
 
 /// Saves the groups and order the user arranged; every list follows it.
-#[tauri::command]
+#[tauri::command(async)]
 fn set_site_layout(app: AppHandle, items: Vec<siteorder::Item>) -> CmdResult<Vec<LayoutItem>> {
     let mut order = SiteOrder::load(&paths::home()).map_err(err)?;
     order.set(items).map_err(err)?;
@@ -1553,7 +1554,7 @@ fn set_site_layout(app: AppHandle, items: Vec<siteorder::Item>) -> CmdResult<Vec
     site_layout()
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 #[allow(clippy::too_many_arguments)]
 fn add_site(
     app: AppHandle,
@@ -1756,7 +1757,7 @@ async fn videos_install_ffmpeg(app: AppHandle) -> CmdResult<VideosStatus> {
     Ok(videos_view(&app.state::<Installs>()))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn videos_remove_ffmpeg(app: AppHandle) -> CmdResult<VideosStatus> {
     videos::uninstall(&paths::home()).map_err(err)?;
     Ok(videos_view(&app.state::<Installs>()))
@@ -1818,7 +1819,7 @@ async fn optimize_videos(
 }
 
 /// Stops optimizing; the copy being made is dropped.
-#[tauri::command]
+#[tauri::command(async)]
 fn stop_videos() {
     videos::stop();
 }
@@ -1829,7 +1830,7 @@ struct StarterProgress {
     message: String,
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn list_starters() -> Vec<starters::StarterInfo> {
     starters::list()
 }
@@ -1968,7 +1969,7 @@ pub(crate) fn database_to_start(engine: &Engine) -> CmdResult<Option<&'static st
 /// Makes a WordPress theme or plugin project: its folder, with a starting
 /// theme or plugin when it is empty. Nothing is downloaded; its version and
 /// `.zip` are in its Manage tab.
-#[tauri::command]
+#[tauri::command(async)]
 fn add_project(
     app: AppHandle,
     name: String,
@@ -2026,7 +2027,7 @@ fn add_project(
 
 /// Changes what a site is for. A theme or plugin made before is let go of
 /// the WordPress Stackyard made for it, and served from its own folder.
-#[tauri::command]
+#[tauri::command(async)]
 fn set_project_kind(app: AppHandle, domain: String, kind: String) -> CmdResult<Vec<SiteView>> {
     let to = ProjectKind::from_id(&kind).ok_or_else(|| format!("unknown project kind {kind:?}"))?;
     let mut store = saved_store(&domain)?;
@@ -2070,7 +2071,7 @@ fn detach_old_projects() {
 
 /// Moves a project, app or site to another list. One found in a parked
 /// folder is saved first, as if it had been made in the app.
-#[tauri::command]
+#[tauri::command(async)]
 fn set_site_category(app: AppHandle, domain: String, category: String) -> CmdResult<Vec<SiteView>> {
     let category =
         Category::from_id(&category).ok_or_else(|| format!("unknown type {category:?}"))?;
@@ -2112,7 +2113,7 @@ pub(crate) fn saved_store(domain: &str) -> CmdResult<SiteStore> {
 
 /// Picks the version of a runtime for a site, or `None` for the default,
 /// and restarts the web server and dev server with it.
-#[tauri::command]
+#[tauri::command(async)]
 fn set_site_version(
     app: AppHandle,
     domain: String,
@@ -2135,7 +2136,7 @@ fn set_site_version(
 /// Takes a site off the list. With `delete_files` its folder goes too
 /// (for a theme or plugin, also the folder it is built in); else the files
 /// stay and a folder in a parked folder is hidden so it doesn't come back.
-#[tauri::command]
+#[tauri::command(async)]
 fn remove_site(
     app: AppHandle,
     name: String,
@@ -2226,7 +2227,7 @@ fn kept_folders(site: &stackyard_core::sites::Site) -> CmdResult<Vec<std::path::
     Ok(keep)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn list_parked() -> CmdResult<Vec<String>> {
     let settings = Settings::load().map_err(err)?;
     Ok(settings
@@ -2236,7 +2237,7 @@ fn list_parked() -> CmdResult<Vec<String>> {
         .collect())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn park_folder(app: AppHandle, path: String) -> CmdResult<Vec<String>> {
     let mut settings = Settings::load().map_err(err)?;
     settings.park(std::path::Path::new(&path)).map_err(err)?;
@@ -2245,7 +2246,7 @@ fn park_folder(app: AppHandle, path: String) -> CmdResult<Vec<String>> {
     list_parked()
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn unpark_folder(app: AppHandle, path: String) -> CmdResult<Vec<String>> {
     let mut settings = Settings::load().map_err(err)?;
     settings.unpark(std::path::Path::new(&path)).map_err(err)?;
@@ -2348,7 +2349,7 @@ fn system_view(app: &AppHandle) -> CmdResult<SystemView> {
     })
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn system_status(app: AppHandle) -> CmdResult<SystemView> {
     system_view(&app)
 }

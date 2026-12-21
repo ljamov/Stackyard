@@ -216,7 +216,7 @@ pub async fn start_site_database(app: AppHandle, domain: String) -> CmdResult<Op
 }
 
 /// Whether the site's database server starts along with the web server.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn set_site_database_autostart(
     app: AppHandle,
     domain: String,

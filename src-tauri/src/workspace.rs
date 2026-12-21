@@ -36,7 +36,7 @@ fn progress(app: &AppHandle) -> impl FnMut(WorkspaceStep) + Send + 'static {
 }
 
 /// A file name to offer when saving an export.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn workspace_default_name() -> String {
     workspace::default_name()
 }
@@ -62,7 +62,7 @@ pub async fn export_workspace(app: AppHandle, dest: String) -> CmdResult<Content
     .map_err(|e| e.to_string())?
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn inspect_workspace(path: String) -> CmdResult<Contents> {
     workspace::read(std::path::Path::new(&path)).map_err(err)
 }

@@ -98,7 +98,7 @@ pub fn ask(
 }
 
 /// Cards waiting for an answer, for a window that opened after they came.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn waiting_approvals() -> Vec<Approval> {
     state()
         .lock()

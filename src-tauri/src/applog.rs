@@ -180,7 +180,7 @@ fn civil(days: i64) -> (i64, u32, u32) {
 }
 
 /// An error, a warning or a crash from the window's page.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn app_log(level: String, message: String) {
     let level = match level.as_str() {
         "error" => "ERROR",
@@ -193,7 +193,7 @@ pub fn app_log(level: String, message: String) {
 }
 
 /// Opens the log in the system's text viewer.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn app_log_open() -> crate::CmdResult<String> {
     let path = path().ok_or("the log is not open")?;
     if !path.exists() {
@@ -204,7 +204,7 @@ pub fn app_log_open() -> crate::CmdResult<String> {
 }
 
 /// Where the log is, for Settings.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn app_log_path() -> Option<String> {
     path().map(|p| p.display().to_string())
 }

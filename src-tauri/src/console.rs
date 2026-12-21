@@ -30,7 +30,9 @@ use crate::{err, CmdResult};
 
 struct Session {
     master: Box<dyn MasterPty + Send>,
-    writer: Box<dyn Write + Send>,
+    /// Typed keys, handed to the session's own writer thread, so a shell
+    /// that stops reading never holds up the window.
+    keys: std::sync::mpsc::Sender<Vec<u8>>,
     child: Box<dyn Child + Send + Sync>,
     info: ConsoleInfo,
     history: Arc<Mutex<History>>,
@@ -234,7 +236,7 @@ fn shell(wanted: Option<&str>) -> (CommandBuilder, String) {
 }
 
 /// The shells the terminal can start, the default first.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn console_shells() -> Vec<ShellChoice> {
     shells().into_iter().map(|(c, _, _)| c).collect()
 }
@@ -299,7 +301,7 @@ fn take_text(pending: &mut Vec<u8>) -> String {
 /// Starts a shell in `folder` (the home folder when empty) and returns its
 /// number. `label` is what the window calls the folder; `shell` is one of
 /// [`console_shells`], or the default when empty.
-#[tauri::command]
+#[tauri::command(async)]
 #[allow(clippy::too_many_arguments)]
 pub fn console_open(
     app: AppHandle,
@@ -381,10 +383,23 @@ pub fn console_open(
         .master
         .try_clone_reader()
         .map_err(|e| format!("could not read the terminal: {e}"))?;
-    let writer = pair
+    let mut writer = pair
         .master
         .take_writer()
         .map_err(|e| format!("could not write to the terminal: {e}"))?;
+    // Keys go out in the order they were typed, on a thread of their own.
+    let (keys, typed) = std::sync::mpsc::channel::<Vec<u8>>();
+    std::thread::spawn(move || {
+        while let Ok(data) = typed.recv() {
+            if writer
+                .write_all(&data)
+                .and_then(|_| writer.flush())
+                .is_err()
+            {
+                break;
+            }
+        }
+    });
 
     let id = consoles.next.fetch_add(1, Ordering::Relaxed) + 1;
     let history = Arc::new(Mutex::new(History::default()));
@@ -392,7 +407,7 @@ pub fn console_open(
         id,
         Session {
             master: pair.master,
-            writer,
+            keys,
             child,
             info: ConsoleInfo {
                 id,
@@ -477,7 +492,7 @@ pub fn console_open(
 }
 
 /// The terminals still open, oldest first, for a window opened again.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn console_list(consoles: State<'_, Consoles>) -> Vec<ConsoleInfo> {
     let open = consoles.open.lock().unwrap();
     let mut list: Vec<ConsoleInfo> = open.values().map(|s| s.info.clone()).collect();
@@ -486,7 +501,7 @@ pub fn console_list(consoles: State<'_, Consoles>) -> Vec<ConsoleInfo> {
 }
 
 /// What a terminal printed so far, its last 2 MB.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn console_history(consoles: State<'_, Consoles>, id: u32) -> Printed {
     let history = consoles
         .open
@@ -511,7 +526,7 @@ pub fn console_history(consoles: State<'_, Consoles>, id: u32) -> Printed {
 
 /// The program the shell is running, when it runs one (`claude`, `npm`),
 /// so the window can ask before ending it.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn console_busy(consoles: State<'_, Consoles>, id: u32) -> Option<String> {
     let pid = consoles.open.lock().unwrap().get(&id)?.child.process_id()?;
     running_under(pid)
@@ -567,7 +582,7 @@ fn running_under(pid: u32) -> Option<String> {
 
 /// Opens a web address clicked in a terminal in the browser. Only http and
 /// https addresses: whatever a program prints must not start programs.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn open_link(url: String) -> CmdResult<()> {
     if !is_web_link(&url) {
         return Err(format!("not a web address: {url}"));
@@ -612,7 +627,7 @@ fn check_window_label(label: &str) -> CmdResult<()> {
 
 /// Moves terminal `id` into the terminal window `window`, or back to the
 /// main window when none. Every window hears of it (`console-placed`).
-#[tauri::command]
+#[tauri::command(async)]
 pub fn console_place(
     app: AppHandle,
     consoles: State<'_, Consoles>,
@@ -741,13 +756,12 @@ fn make_window(
 /// Sends typed keys, or pasted text, to a terminal.
 #[tauri::command]
 pub fn console_write(consoles: State<'_, Consoles>, id: u32, data: String) -> CmdResult<()> {
-    let mut open = consoles.open.lock().unwrap();
-    let session = open.get_mut(&id).ok_or("that terminal has closed")?;
+    let open = consoles.open.lock().unwrap();
+    let session = open.get(&id).ok_or("that terminal has closed")?;
     session
-        .writer
-        .write_all(data.as_bytes())
-        .and_then(|_| session.writer.flush())
-        .map_err(|e| format!("could not write to the terminal: {e}"))
+        .keys
+        .send(data.into_bytes())
+        .map_err(|_| "the terminal has stopped taking input".to_string())
 }
 
 /// Tells a terminal how many columns and rows it now has.
@@ -769,7 +783,7 @@ pub fn console_resize(
 }
 
 /// Ends a terminal's shell and everything it runs.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn console_close(app: AppHandle, consoles: State<'_, Consoles>, id: u32) {
     let session = consoles.open.lock().unwrap().remove(&id);
     if let Some(mut session) = session {

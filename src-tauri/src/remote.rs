@@ -168,7 +168,7 @@ pub async fn remote_connections(
 }
 
 /// Adds a connection (no `id`) or changes one.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn remote_save(
     id: Option<String>,
     input: ConnectionInput,
@@ -190,7 +190,7 @@ pub fn remote_save(
     view(&state, &site)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn remote_remove(id: String, state: State<'_, RemoteState>) -> CmdResult<RemoteView> {
     let mut store = RemoteStore::load().map_err(err)?;
     let removed = store.remove(&id).map_err(err)?;
@@ -200,7 +200,7 @@ pub fn remote_remove(id: String, state: State<'_, RemoteState>) -> CmdResult<Rem
 }
 
 /// Trusts a certificate or server key (`None` forgets the trusted one).
-#[tauri::command]
+#[tauri::command(async)]
 pub fn remote_trust(
     id: String,
     fingerprint: Option<String>,
@@ -390,7 +390,7 @@ pub async fn remote_watch_check(app: AppHandle, id: String) -> CmdResult<WatchCh
 }
 
 /// Stops watching a connection's local folder.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn remote_watch_stop(app: AppHandle, id: String) {
     let state = app.state::<RemoteState>();
     state
@@ -426,13 +426,13 @@ pub async fn remote_undo(app: AppHandle, id: String, backup: String) -> CmdResul
     .await
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn remote_forget_backup(id: String, backup: String) -> CmdResult<Vec<history::Backup>> {
     history::remove(&paths::home(), &id, &backup).map_err(err)?;
     Ok(history::list(&paths::home(), &id))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn remote_stop(id: String, state: State<'_, RemoteState>) {
     if let Some(stop) = state.busy.lock().unwrap().get(&id) {
         stop.store(true, Ordering::Relaxed);

@@ -132,7 +132,7 @@ pub async fn wp_run_updates(
 }
 
 /// Stops running updates: a download at once, an install once it is done.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn wp_updates_stop() {
     UPDATES_STOP.store(true, Ordering::SeqCst);
 }

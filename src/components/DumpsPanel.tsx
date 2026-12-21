@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, errorText, type Dump } from "../lib/api";
 import { useT } from "../lib/i18n";
+import { useActive } from "../lib/tabLife";
 
 const fileName = (path: string) => path.split(/[\\/]/).pop() ?? path;
 
@@ -21,10 +22,15 @@ export function DumpsPanel() {
   }, []);
   useEffect(() => {
     api.dumpsCatching().then(setCatching).catch(() => setCatching(false));
+  }, []);
+  // Rests while the window is minimized or in the tray.
+  const active = useActive();
+  useEffect(() => {
+    if (!active) return;
     reload();
     const timer = setInterval(reload, 1500);
     return () => clearInterval(timer);
-  }, [reload]);
+  }, [reload, active]);
 
   async function toggle(on: boolean) {
     setBusy(true);

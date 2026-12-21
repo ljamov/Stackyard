@@ -97,7 +97,7 @@ pub async fn db_import_csv(
 
 /// A scheduled task that backs the database up every night at 3:00 and
 /// keeps the newest 14 backups.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn db_schedule_backup(database: String, server: Option<String>) -> CmdResult<String> {
     stackyard_core::databases::check_name(&database).map_err(err)?;
     let home = paths::home();

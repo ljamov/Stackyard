@@ -100,7 +100,7 @@ pub async fn ai_tool_install(app: AppHandle, id: String) -> CmdResult<Vec<AiTool
     Ok(views(&app, ai::list(&paths::home())))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn ai_tool_remove(app: AppHandle, id: String) -> CmdResult<Vec<AiToolView>> {
     let tool = ai::find(&id).map_err(err)?;
     ai::uninstall(&paths::home(), tool).map_err(err)?;
@@ -109,7 +109,7 @@ pub fn ai_tool_remove(app: AppHandle, id: String) -> CmdResult<Vec<AiToolView>> 
 
 /// Opens the tool's own install and sign-in guide in the browser. Only the
 /// guides Stackyard lists can be opened.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn ai_tool_docs(id: String) -> CmdResult<()> {
     let url = ai::find(&id).map_err(err)?.docs;
     #[cfg(target_os = "macos")]
