@@ -26,6 +26,7 @@ import { useBusy } from "../../lib/tabLife";
 import { codeProblem, ConnectBackupCopy, LiveLinkStatus } from "./LiveLink";
 import { duration, SyncPreview, syncPlan, SyncSteps, type SyncPlan } from "./SyncSteps";
 import { LookBeforePush } from "./LookBeforePush";
+import { LiveWatch } from "./LiveWatch";
 
 type Live = NonNullable<WpEnvironment["live"]>;
 
@@ -277,6 +278,7 @@ export function LivePanel({
       <p className="muted small">
         <ExternalLink url={live.url} /> · {live.synced_at ? t("last in step {date}", { date: when(live.synced_at) }) : t("never in step yet")}
       </p>
+      <LiveWatch domain={domain} />
       <LiveLinkStatus domain={domain} way={way} round={linkRound} />
       <div className="stack tight">
         <div className="row" role="radiogroup" aria-label={t("Which way")}>
