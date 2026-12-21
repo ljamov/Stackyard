@@ -258,6 +258,25 @@ export type RuntimeFamily = {
   versions: RuntimeVersion[];
 };
 
+/** An installed runtime or service with a newer patch release. */
+export type PendingUpdate = {
+  kind: "runtime" | "service";
+  id: string;
+  version: string;
+  name: string;
+  installed: string;
+  newest: string;
+};
+
+export type UpdateAllCheck = { pending: PendingUpdate[]; checked: number; failed: string[] };
+
+export type UpdateAllProgress = {
+  key: string;
+  state: "working" | "done" | "failed";
+  step?: { step: "resolving" | "downloading" | "unpacking"; done?: number; total?: number | null };
+  error?: string;
+};
+
 export type InstallProgress = {
   kind: RuntimeKind;
   version: string;
@@ -1202,6 +1221,10 @@ export interface Api {
   agentsWrite(domain: string): Promise<string>;
   /** The user's own rules for AI tools in every project. */
   aiRules(): Promise<string>;
+  /** Newest patch releases of every installed runtime and service. */
+  updateAllCheck(): Promise<UpdateAllCheck>;
+  updateAllRun(items: PendingUpdate[]): Promise<{ updated: string[]; failed: [string, string][] }>;
+  onUpdateAllProgress(handler: (p: UpdateAllProgress) => void): Promise<() => void>;
   /** Saves the rules; with `apply` copies them into every site, else only into sites with AGENTS.md. Returns sites written. */
   aiRulesSave(text: string, apply: boolean): Promise<number>;
   previewNotes(domain: string): Promise<PreviewNotes>;
@@ -1641,6 +1664,9 @@ const tauriApi: Api = {
   siteExportStatic: (domain, dest) => invoke("pro_site_export_static", { domain, dest }),
   agentsWrite: (domain) => invoke("agents_write", { domain }),
   aiRules: () => invoke("ai_rules"),
+  updateAllCheck: () => invoke("update_all_check"),
+  updateAllRun: (items) => invoke("update_all_run", { items }),
+  onUpdateAllProgress: (handler) => listen<UpdateAllProgress>("update-all-progress", (e) => handler(e.payload)),
   aiRulesSave: (text, apply) => invoke("ai_rules_save", { text, apply }),
   previewNotes: (domain) => invoke("preview_notes", { domain }),
   previewNotesSave: (domain, requests) => invoke("preview_notes_save", { domain, requests }),

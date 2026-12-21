@@ -61,6 +61,7 @@ mod sitepics;
 mod sitetools;
 mod sleep;
 mod tray;
+mod updateall;
 mod updates;
 mod webhooks;
 mod wordpress;
@@ -2927,6 +2928,8 @@ pub fn run() {
             agents::agents_write,
             agents::ai_rules,
             agents::ai_rules_save,
+            updateall::update_all_check,
+            updateall::update_all_run,
             sitecache::site_cache,
             sitecache::site_cache_set,
             agents::preview_notes,

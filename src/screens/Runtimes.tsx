@@ -12,6 +12,7 @@ import { useModules } from "../lib/modules";
 import { useT } from "../lib/i18n";
 import { downloadState } from "../components/Progress";
 import { PhpSettings } from "../components/PhpSettings";
+import { UpdateEverything } from "../components/UpdateEverything";
 import { useBusy } from "../lib/tabLife";
 
 const key = (kind: string, version: string) => `${kind}/${version}`;
@@ -73,12 +74,20 @@ export function Runtimes() {
 
   return (
     <>
-      <header className="page-header">
-        <div>
-          <h1>{t("Runtimes")}</h1>
-          <p className="muted">{t("Install several versions side by side. Each site can pin its own version.")}</p>
-        </div>
-      </header>
+      <UpdateEverything onDone={runtimes.reload}>
+        {(button, panel) => (
+          <>
+            <header className="page-header">
+              <div>
+                <h1>{t("Runtimes")}</h1>
+                <p className="muted">{t("Install several versions side by side. Each site can pin its own version.")}</p>
+              </div>
+              {button}
+            </header>
+            {panel}
+          </>
+        )}
+      </UpdateEverything>
 
       <div role="group" aria-label={t("Language")} className="row wrap">
         {shown.length === 0 && <p className="muted">All runtimes are switched off in Settings.</p>}

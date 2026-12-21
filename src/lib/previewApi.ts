@@ -394,6 +394,7 @@ export function browserApi(): Api {
     const cells = Array.from({ length: 25 * 25 }, (_, k) => ((k * 7919) % 11 < 5 ? `M${(k % 25) + 4} ${Math.floor(k / 25) + 4}h1v1h-1z` : "")).join("");
     return { on: true, url: "http://192.168.1.20:8800", qr: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 33 33"><rect width="33" height="33" fill="white"/><path d="${cells}" fill="black"/></svg>` };
   };
+  const updateAllListeners = new Set<(p: import("./api").UpdateAllProgress) => void>();
   let aiRulesText = "Use tabs for indentation.\nWrite a test for every bug fix.\n";
   const notesBySite: Record<string, { requests: PreviewRequest[]; agents: boolean }> = {};
   const notesOf = (domain: string): PreviewNotes => {
@@ -1164,6 +1165,33 @@ const savedFiles = new Set<string>(["blog.stack"]);
       return `C:\\Users\\you\\Sites\\${domain.split(".")[0]}\\AGENTS.md`;
     },
     aiRules: async () => aiRulesText,
+    updateAllCheck: async () => {
+      await new Promise((r) => setTimeout(r, 600));
+      return {
+        checked: 6,
+        failed: [],
+        pending: [
+          { kind: "runtime", id: "php", version: "8.4", name: "PHP 8.4", installed: "8.4.26", newest: "8.4.27" },
+          { kind: "runtime", id: "node", version: "22", name: "Node.js 22", installed: "22.23.3", newest: "22.24.0" },
+          { kind: "service", id: "mysql", version: "8.4", name: "MySQL", installed: "8.4.6", newest: "8.4.7" },
+        ],
+      };
+    },
+    updateAllRun: async (items) => {
+      for (const i of items) {
+        const key = `${i.kind}/${i.id}/${i.version}`;
+        for (let done = 0; done <= 10; done += 5) {
+          updateAllListeners.forEach((h) => h({ key, state: "working", step: { step: "downloading", done: done * 1e6, total: 10e6 } }));
+          await new Promise((r) => setTimeout(r, 200));
+        }
+        updateAllListeners.forEach((h) => h({ key, state: "done" }));
+      }
+      return { updated: items.map((i) => `${i.kind}/${i.id}/${i.version}`), failed: [] };
+    },
+    onUpdateAllProgress: async (handler) => {
+      updateAllListeners.add(handler);
+      return () => updateAllListeners.delete(handler);
+    },
     aiRulesSave: async (text, apply) => {
       aiRulesText = text.trim() ? `${text.trim()}\n` : "";
       return apply ? 6 : 2;
