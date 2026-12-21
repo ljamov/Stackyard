@@ -1,0 +1,49 @@
+# The Stackyard program for an own server (Linux x86_64, one static file).
+# install.sh in deploy/server downloads it from the newest release.
+name: Server build
+
+on:
+  pull_request:
+    paths:
+      - "crates/stackyard-core/src/runner.rs"
+      - "crates/stackyard-core/src/cloudlink.rs"
+      - "crates/stackyard-cli/**"
+      - "deploy/server/**"
+      - ".github/workflows/server-build.yml"
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tools
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q musl-tools
+          rustup target add x86_64-unknown-linux-musl
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: server-musl
+      - name: Build
+        run: cargo build --release --locked -p stackyard-cli --target x86_64-unknown-linux-musl
+      - name: Check it runs
+        run: |
+          cp target/x86_64-unknown-linux-musl/release/stackyard stackyard-linux-x86_64
+          ./stackyard-linux-x86_64 --version
+          ./stackyard-linux-x86_64 server --help
+          bash -n deploy/server/install.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: stackyard-linux-x86_64
+          path: stackyard-linux-x86_64
+      - name: Put it on the release
+        if: github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "${{ github.event.release.tag_name }}" stackyard-linux-x86_64 --clobber --repo "${{ github.repository }}"

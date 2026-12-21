@@ -47,6 +47,7 @@ pub mod ports;
 pub mod projectfile;
 pub mod projects;
 pub mod remote;
+pub mod runner;
 pub mod runtimes;
 pub mod scheduler;
 pub mod services;
