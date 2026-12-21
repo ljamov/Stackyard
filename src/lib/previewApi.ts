@@ -908,6 +908,11 @@ const savedFiles = new Set<string>(["blog.stack"]);
       sitesChanged();
       return sites;
     },
+    siteRemoveExtras: async (name) => ({
+      database: { server: "mysql", name: name.replace(/\.\w+$/, "").replace(/\W/g, "_") },
+      database_shared: false,
+      files: [`C:\\stackyard\\backups\\sites\\${name}`, `C:\\stackyard\\config\\sites\\${name}`],
+    }),
     listParked: async () => parked,
     sitesFolder: async () => mockSitesFolder,
     setSitesFolder: async (path) => (mockSitesFolder = path),
@@ -951,6 +956,10 @@ const savedFiles = new Set<string>(["blog.stack"]);
     openPhpMyAdmin: async () => {},
     setupChoose: async () => false,
     setupApply: async () => {},
+    dataFolder: async () => ({ path: "C:\\stackyard", can_move: true, move_error: null }),
+    moveDataFolder: async () => {
+      throw "The browser preview can't move files.";
+    },
     setupFinish: async () => {},
     parkFolder: async (path) => {
       if (!path.trim()) throw "choose a folder";

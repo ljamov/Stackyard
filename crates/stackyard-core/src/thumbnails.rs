@@ -127,6 +127,11 @@ pub fn capture(home: &Path, browser: &Path, domain: &str, url: &str) -> Result<P
 }
 
 /// One headless screenshot of `url`, letting the page load for `budget_ms`.
+///
+/// A browser that quits at once without a picture has usually handed the
+/// page to another copy of itself still holding the profile; those are
+/// stopped and the picture is tried once more. The cache folder is made
+/// again before each try, in case it was cleaned away meanwhile.
 fn shoot(dir: &Path, browser: &Path, url: &str, budget_ms: u32) -> Result<Vec<u8>> {
     static SHOT: AtomicU64 = AtomicU64::new(0);
     // A browser left from an earlier picture (or an earlier Stackyard) holds
@@ -135,15 +140,51 @@ fn shoot(dir: &Path, browser: &Path, url: &str, budget_ms: u32) -> Result<Vec<u8
     // stopped, those are ended first.
     static CHECKED: AtomicBool = AtomicBool::new(false);
     let profile = dir.join("profile");
-    if !CHECKED.swap(true, Ordering::SeqCst) {
-        stop_profile_browsers(&profile);
+    for attempt in 0..2 {
+        std::fs::create_dir_all(dir).map_err(|source| Error::Io {
+            path: dir.to_path_buf(),
+            source,
+        })?;
+        if !CHECKED.swap(true, Ordering::SeqCst) {
+            stop_profile_browsers(&profile);
+        }
+        let shot = dir.join(format!(
+            "{}-{}.png",
+            std::process::id(),
+            SHOT.fetch_add(1, Ordering::Relaxed)
+        ));
+        let _ = std::fs::remove_file(&shot);
+        let timed_out = run_browser(browser, &profile, url, budget_ms, &shot)?;
+        if timed_out {
+            CHECKED.store(false, Ordering::SeqCst);
+        }
+        match std::fs::read(&shot) {
+            Ok(bytes) => {
+                let _ = std::fs::remove_file(&shot);
+                return Ok(bytes);
+            }
+            Err(_) if attempt == 0 => {
+                // No picture: clear out any browser holding the profile and
+                // try again.
+                CHECKED.store(false, Ordering::SeqCst);
+            }
+            Err(_) => {}
+        }
     }
-    let shot = dir.join(format!(
-        "{}-{}.png",
-        std::process::id(),
-        SHOT.fetch_add(1, Ordering::Relaxed)
-    ));
-    let _ = std::fs::remove_file(&shot);
+    Err(Error::Shell(
+        "the browser closed without taking a picture; it is tried again next time".into(),
+    ))
+}
+
+/// Runs the headless browser until it ends or runs out of time; true when
+/// it had to be stopped.
+fn run_browser(
+    browser: &Path,
+    profile: &Path,
+    url: &str,
+    budget_ms: u32,
+    shot: &Path,
+) -> Result<bool> {
     let mut command = Command::new(browser);
     command
         .arg("--headless=new")
@@ -181,21 +222,14 @@ fn shoot(dir: &Path, browser: &Path, url: &str, budget_ms: u32) -> Result<Vec<u8
     let started = Instant::now();
     loop {
         if child.try_wait().ok().flatten().is_some() {
-            break;
+            return Ok(false);
         }
         if started.elapsed() > TIMEOUT {
             stop_tree(child);
-            CHECKED.store(false, Ordering::SeqCst);
-            break;
+            return Ok(true);
         }
         std::thread::sleep(Duration::from_millis(200));
     }
-    let bytes = std::fs::read(&shot).map_err(|source| Error::Io {
-        path: shot.clone(),
-        source,
-    })?;
-    let _ = std::fs::remove_file(&shot);
-    Ok(bytes)
 }
 
 /// Stops the browser and every process it started: ending only the first
@@ -348,5 +382,45 @@ mod tests {
         let home = Path::new("/h");
         assert!(file(home, "shop.stack").ends_with("cache/thumbnails/shop.stack.jpg"));
         assert!(file(home, "../x").ends_with("cache/thumbnails/.._x.jpg"));
+    }
+
+    #[cfg(unix)]
+    fn fake_browser(dir: &Path, script: &str) -> PathBuf {
+        use std::os::unix::fs::PermissionsExt;
+        let path = dir.join("browser.sh");
+        std::fs::write(&path, format!("#!/bin/sh\n{script}\n")).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        path
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_browser_that_leaves_no_picture_gives_a_plain_error() {
+        let tmp = crate::testutil::tempdir();
+        let browser = fake_browser(&tmp, "exit 0");
+        // The cache folder is gone (cleaned away): it is made again.
+        let cache = tmp.join("cache/thumbnails");
+        let err = shoot(&cache, &browser, "https://a.stack/", 100).unwrap_err();
+        assert!(
+            err.to_string().contains("without taking a picture"),
+            "{err}"
+        );
+        assert!(cache.is_dir());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_picture_the_browser_writes_is_read_back() {
+        let tmp = crate::testutil::tempdir();
+        // Writes "png" to the file named by --screenshot=.
+        let browser = fake_browser(
+            &tmp,
+            r#"for a in "$@"; do case "$a" in --screenshot=*) printf png > "${a#--screenshot=}";; esac; done"#,
+        );
+        let cache = tmp.join("cache/thumbnails");
+        assert_eq!(
+            shoot(&cache, &browser, "https://a.stack/", 100).unwrap(),
+            b"png"
+        );
     }
 }

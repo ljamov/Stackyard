@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from "react";
-import { api, errorText, type Site } from "../lib/api";
+import { api, errorText, type RemoveExtras, type Site } from "../lib/api";
 import { useT } from "../lib/i18n";
 import { useBusy } from "../lib/tabLife";
 
 /**
  * Asks before a project, app or site goes: take it off Stackyard's lists
- * and keep its files, or delete its folder too. Deleting is picked on
- * purpose (it is not the default) and says which folders go.
+ * and keep its files, delete its folder too, or delete it completely (its
+ * database and what Stackyard kept about it as well). Deleting is picked
+ * on purpose (it is not the default) and says what goes.
  */
 export function RemoveDialog({
   site,
@@ -19,7 +20,13 @@ export function RemoveDialog({
   onRemoved: (error: string | null) => void;
 }) {
   const t = useT();
-  const [deleteFiles, setDeleteFiles] = useState(false);
+  const [how, setHow] = useState<"keep" | "files" | "all">("keep");
+  const deleteFiles = how !== "keep";
+  const [extras, setExtras] = useState<RemoveExtras | null>(null);
+  useEffect(() => {
+    if (how !== "all" || extras) return;
+    api.siteRemoveExtras(site.domain).then(setExtras, (e) => setError(errorText(e)));
+  }, [how, extras, site.domain]);
   const [busy, setBusy] = useState(false);
   useBusy(busy);
   const [error, setError] = useState<string | null>(null);
@@ -32,7 +39,7 @@ export function RemoveDialog({
     setBusy(true);
     setError(null);
     try {
-      await api.removeSite(site.domain, deleteFiles);
+      await api.removeSite(site.domain, deleteFiles, how === "all");
       onRemoved(null);
     } catch (e) {
       const text = errorText(e);
@@ -57,17 +64,26 @@ export function RemoveDialog({
         <fieldset className="stack radio-list">
           <legend className="sr-only">{t("What happens to the files")}</legend>
           <label className="check">
-            <input type="radio" name="remove-files" checked={!deleteFiles} onChange={() => setDeleteFiles(false)} />
+            <input type="radio" name="remove-files" checked={how === "keep"} onChange={() => setHow("keep")} />
             <span>
               <strong>{t("Keep the files")}</strong>
               <span className="muted small block">{t("Only takes it off Stackyard's lists. The folder stays as it is.")}</span>
             </span>
           </label>
           <label className="check">
-            <input type="radio" name="remove-files" checked={deleteFiles} onChange={() => setDeleteFiles(true)} />
+            <input type="radio" name="remove-files" checked={how === "files"} onChange={() => setHow("files")} />
             <span>
               <strong>{t("Delete the folder and everything in it")}</strong>
               <span className="muted small block">{t("This can't be undone. The database stays; remove it under Databases.")}</span>
+            </span>
+          </label>
+          <label className="check">
+            <input type="radio" name="remove-files" checked={how === "all"} onChange={() => setHow("all")} />
+            <span>
+              <strong>{t("Delete completely")}</strong>
+              <span className="muted small block">
+                {t("This can't be undone. The folder, its database and the backups, settings and logs Stackyard kept about it all go.")}
+              </span>
             </span>
           </label>
         </fieldset>
@@ -77,6 +93,19 @@ export function RemoveDialog({
               {f}
             </span>
           ))}
+          {how === "all" && !extras && !error && <span className="muted small">{t("Looking for what else goes…")}</span>}
+          {how === "all" && extras?.database && (
+            <span className="mono small error">{t("Database {name}", { name: extras.database.name })}</span>
+          )}
+          {how === "all" && extras?.database_shared && (
+            <span className="muted small">{t("The database stays: another site uses it too.")}</span>
+          )}
+          {how === "all" &&
+            extras?.files.map((f) => (
+              <span key={f} className="mono small error">
+                {f}
+              </span>
+            ))}
         </div>
         {error && (
           <p className="error small" role="alert">
@@ -88,7 +117,13 @@ export function RemoveDialog({
             {t("Cancel")}
           </button>
           <button type="button" className={`btn ${deleteFiles ? "danger" : "primary"}`} onClick={remove} disabled={busy}>
-            {busy ? t("Removing…") : deleteFiles ? t("Remove and delete files") : t("Remove")}
+            {busy
+              ? t("Removing…")
+              : how === "all"
+                ? t("Delete completely")
+                : deleteFiles
+                  ? t("Remove and delete files")
+                  : t("Remove")}
           </button>
         </div>
       </div>

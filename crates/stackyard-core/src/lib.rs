@@ -56,6 +56,7 @@ pub mod sitecopy;
 pub mod sitedb;
 pub mod siteorder;
 pub mod sitepack;
+pub mod sitepurge;
 pub mod sites;
 pub mod sitesize;
 pub mod starters;

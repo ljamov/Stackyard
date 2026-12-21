@@ -11,6 +11,17 @@ import { inWordPress, previewCheck } from "./previewHelpers";
 
 export { inWordPress, previewCheck };
 
+/** Stackyard's data folder (runtimes, services, databases, settings, logs). */
+export type RemoveExtras = {
+  /** The site's own database; null when it has none or another site uses it. */
+  database: { server: string; name: string } | null;
+  database_shared: boolean;
+  /** Backups, settings, logs and certificates kept about the site. */
+  files: string[];
+};
+
+export type DataFolder = { path: string; can_move: boolean; move_error: string | null };
+
 export type LanguageFile = { code: string; name: string; strings: Record<string, string> };
 export type LanguageFiles = {
   folder: string;
@@ -1106,7 +1117,9 @@ export interface Api {
   addStarterSite(site: NewStarterSite): Promise<Site[]>;
   onStarterProgress(handler: (p: StarterProgress) => void): Promise<() => void>;
   /** With `deleteFiles` the project's folder is deleted too. */
-  removeSite(name: string, deleteFiles?: boolean): Promise<Site[]>;
+  removeSite(name: string, deleteFiles?: boolean, everything?: boolean): Promise<Site[]>;
+  /** What "Delete completely" removes besides the site's folders. */
+  siteRemoveExtras(name: string): Promise<RemoveExtras>;
   listParked(): Promise<string[]>;
   /** Where new sites get their folder. */
   sitesFolder(): Promise<string>;
@@ -1124,6 +1137,10 @@ export interface Api {
   /** Saves the picks; true when the app restarts to move to the new folder. */
   setupChoose(home: string, sitesFolder: string, install: string[]): Promise<boolean>;
   setupApply(): Promise<void>;
+  /** Where Stackyard keeps its data, and why the last move failed. */
+  dataFolder(): Promise<DataFolder>;
+  /** Saves a new data folder and restarts Stackyard, which moves the files on start. */
+  moveDataFolder(folder: string): Promise<void>;
   setupFinish(): Promise<void>;
   parkFolder(path: string): Promise<string[]>;
   unparkFolder(path: string): Promise<string[]>;
@@ -1543,7 +1560,8 @@ const tauriApi: Api = {
     }),
   addStarterSite: (site) => invoke("add_starter_site", site),
   onStarterProgress: (handler) => listen<StarterProgress>("starter-progress", (e) => handler(e.payload)),
-  removeSite: (name, deleteFiles = false) => invoke("remove_site", { name, deleteFiles }),
+  removeSite: (name, deleteFiles = false, everything = false) => invoke("remove_site", { name, deleteFiles, everything }),
+  siteRemoveExtras: (name) => invoke("site_remove_extras", { name }),
   listParked: () => invoke("list_parked"),
   sitesFolder: () => invoke("sites_folder"),
   setSitesFolder: (path) => invoke("set_sites_folder", { path }),
@@ -1558,6 +1576,8 @@ const tauriApi: Api = {
   setupStatus: () => invoke("setup_status"),
   setupChoose: (home, sitesFolder, install) => invoke("setup_choose", { home, sitesFolder, install }),
   setupApply: () => invoke("setup_apply"),
+  dataFolder: () => invoke("data_folder"),
+  moveDataFolder: (folder) => invoke("move_data_folder", { folder }),
   setupFinish: () => invoke("setup_finish"),
   parkFolder: (path) => invoke("park_folder", { path }),
   unparkFolder: (path) => invoke("unpark_folder", { path }),
