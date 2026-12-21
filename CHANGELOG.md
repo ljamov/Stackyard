@@ -4,6 +4,32 @@ Each release has a section headed `## <version>`. The Installers workflow puts t
 version it builds into the release notes and into `latest.json`, so the app shows it next to the
 Update button, and the app shows its own version's section after it updates.
 
+## 0.31.0
+
+### Faster
+
+- **The window stays responsive.** Almost every command now runs in the background instead of on
+  the window's own thread, so reading files, listing services or a busy terminal no longer holds
+  up clicks and drawing (Pro commands too).
+- **The terminal draws with the graphics card** and scrolls instantly. It falls back to the old
+  drawing if the graphics card isn't available.
+- **Faster MySQL and MariaDB.** Imports are much quicker, long lines in live database dumps are
+  accepted, and MySQL uses less memory.
+- The Scheduler, Dumps panel and share visits stop checking for changes while the window is hidden.
+
+### New
+
+- **Move the data folder.** Settings › Data folder moves Stackyard's runtimes, services, databases,
+  settings and logs to another folder or drive, after a restart.
+- **Delete a site completely.** The Remove dialog has a new choice that also removes the site's
+  database and its login, backups, PHP settings, share logs, WordPress records and certificate,
+  and tells you about anything it couldn't remove.
+
+### Fixes
+
+- **Site pictures** are tried again when Edge closes without saving one, and if it still fails,
+  Stackyard says it will try again next time.
+
 ## 0.30.0
 
 ### Live sites
