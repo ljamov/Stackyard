@@ -61,6 +61,7 @@ fn facts(site: &Site) -> Facts {
         mail,
         wordpress: site.path.join("wp-load.php").is_file()
             || site.path.join("web/wp/wp-load.php").is_file(),
+        rules: Some(agents::load_rules(&home)),
     }
 }
 
@@ -74,6 +75,36 @@ pub async fn agents_write(domain: String) -> CmdResult<String> {
         agents::write(&site, &facts(&site))
             .map(|p| p.to_string_lossy().into_owned())
             .map_err(err)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// The user's own rules for every project.
+#[tauri::command]
+pub async fn ai_rules() -> CmdResult<String> {
+    Ok(agents::load_rules(ServiceManager::open().home()))
+}
+
+/// Saves the rules for every project. With `apply`, writes or updates
+/// AGENTS.md (and the CLAUDE.md line that loads it) in every site, else
+/// only in the sites that already have Stackyard's part. Returns how many
+/// sites were written.
+#[tauri::command]
+pub async fn ai_rules_save(text: String, apply: bool) -> CmdResult<u32> {
+    require("ai")?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let manager = ServiceManager::open();
+        agents::save_rules(manager.home(), &text).map_err(err)?;
+        let mut written = 0;
+        for s in manager.user_sites().map_err(err)? {
+            let site = s.site;
+            if (apply || agents::has_section(&site.path)) && site.path.is_dir() {
+                agents::write(&site, &facts(&site)).map_err(err)?;
+                written += 1;
+            }
+        }
+        Ok(written)
     })
     .await
     .map_err(|e| e.to_string())?

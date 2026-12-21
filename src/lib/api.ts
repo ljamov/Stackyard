@@ -1200,6 +1200,10 @@ export interface Api {
   onSiteCheckProgress(handler: (p: { site: string; url: string; pages: number }) => void): Promise<() => void>;
   /** Writes or updates Stackyard's part of the site's AGENTS.md; returns its path. */
   agentsWrite(domain: string): Promise<string>;
+  /** The user's own rules for AI tools in every project. */
+  aiRules(): Promise<string>;
+  /** Saves the rules; with `apply` copies them into every site, else only into sites with AGENTS.md. Returns sites written. */
+  aiRulesSave(text: string, apply: boolean): Promise<number>;
   previewNotes(domain: string): Promise<PreviewNotes>;
   previewNotesSave(domain: string, requests: PreviewRequest[]): Promise<PreviewNotes>;
   customServices(): Promise<CustomService[]>;
@@ -1636,6 +1640,8 @@ const tauriApi: Api = {
   siteCheck: (domain) => invoke("pro_site_check", { domain }),
   siteExportStatic: (domain, dest) => invoke("pro_site_export_static", { domain, dest }),
   agentsWrite: (domain) => invoke("agents_write", { domain }),
+  aiRules: () => invoke("ai_rules"),
+  aiRulesSave: (text, apply) => invoke("ai_rules_save", { text, apply }),
   previewNotes: (domain) => invoke("preview_notes", { domain }),
   previewNotesSave: (domain, requests) => invoke("preview_notes_save", { domain, requests }),
   onSiteCheckProgress: (handler) => listen<{ site: string; url: string; pages: number }>("site-check-progress", (e) => handler(e.payload)),

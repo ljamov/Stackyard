@@ -653,7 +653,12 @@ fn tell(app: &AppHandle, title: &str, body: &str) {
 /// terminal is waiting for an answer.
 #[tauri::command(async)]
 pub fn notify(app: AppHandle, title: String, body: String) {
-    let shown = app.notification().builder().title(&title).body(&body).show();
+    let shown = app
+        .notification()
+        .builder()
+        .title(&title)
+        .body(&body)
+        .show();
     if let Err(e) = shown {
         crate::applog::error(&format!("could not show a notification: {e}"));
     }

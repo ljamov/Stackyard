@@ -33,6 +33,8 @@ pub struct Facts {
     /// `http://127.0.0.1:8025` while Mailpit is on.
     pub mail: Option<String>,
     pub wordpress: bool,
+    /// The user's own rules for every project (see [`load_rules`]).
+    pub rules: Option<String>,
 }
 
 /// Stackyard's part of AGENTS.md, markers included.
@@ -74,6 +76,16 @@ pub fn section(site: &Site, facts: &Facts) -> String {
     s.push_str("- Requests noted beside the site's preview in Stackyard are in `.stackyard-requests.md`; tick them off there when done.\n");
     s.push_str("- Don't commit `.stackyard-requests.md` or put secrets in this file.\n");
     s.push_str(&format!("- Site name in Stackyard: `{}`.\n", site.domain()));
+    if let Some(rules) = facts
+        .rules
+        .as_deref()
+        .map(str::trim)
+        .filter(|r| !r.is_empty())
+    {
+        s.push_str("\n## Rules for every project\n\n");
+        s.push_str(rules);
+        s.push('\n');
+    }
     s.push_str(END);
     s.push('\n');
     s
@@ -107,7 +119,50 @@ pub fn write(site: &Site, facts: &Facts) -> Result<PathBuf> {
             source,
         })?;
     }
+    link_claude(&site.path)?;
     Ok(path)
+}
+
+const RULES: &str = "ai-rules.md";
+const CLAUDE_LINK: &str = "@AGENTS.md";
+
+/// The user's own rules for AI tools, kept once in Stackyard's data folder
+/// and copied into Stackyard's part of every site's AGENTS.md.
+pub fn load_rules(home: &Path) -> String {
+    std::fs::read_to_string(home.join(RULES)).unwrap_or_default()
+}
+
+pub fn save_rules(home: &Path, text: &str) -> Result<()> {
+    let path = home.join(RULES);
+    let text = text.replace("\r\n", "\n");
+    let text = text.trim();
+    let result = if text.is_empty() {
+        match std::fs::remove_file(&path) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+            _ => Ok(()),
+        }
+    } else {
+        std::fs::write(&path, format!("{text}\n"))
+    };
+    result.map_err(|source| Error::Io { path, source })
+}
+
+/// Claude Code reads CLAUDE.md, not AGENTS.md: makes the site's CLAUDE.md
+/// load AGENTS.md with an `@AGENTS.md` line, adding the file or the line
+/// only when missing. Returns whether it changed anything.
+pub fn link_claude(project: &Path) -> Result<bool> {
+    let path = project.join("CLAUDE.md");
+    let before = std::fs::read_to_string(&path).unwrap_or_default();
+    if before.lines().any(|l| l.trim() == CLAUDE_LINK) {
+        return Ok(false);
+    }
+    let after = if before.trim().is_empty() {
+        format!("{CLAUDE_LINK}\n")
+    } else {
+        format!("{}\n\n{CLAUDE_LINK}\n", before.trim_end())
+    };
+    std::fs::write(&path, after).map_err(|source| Error::Io { path, source })?;
+    Ok(true)
 }
 
 /// Whether AGENTS.md has Stackyard's part.
@@ -225,6 +280,7 @@ mod tests {
             database: Some(("shop".into(), "MySQL".into(), 3306)),
             mail: None,
             wordpress: true,
+            rules: None,
         };
         std::fs::write(dir.join("AGENTS.md"), "# Rules\n\nUse tabs.\n").unwrap();
         write(&s, &facts).unwrap();
@@ -247,6 +303,40 @@ mod tests {
         assert!(again.contains("PHP 8.5") && !again.contains("PHP 8.4"));
         assert!(again.trim_end().ends_with("More rules."), "{again}");
         assert!(has_section(&dir));
+    }
+
+    #[test]
+    fn rules_go_into_its_part_and_claude_md_loads_it() {
+        let dir = crate::testutil::tempdir();
+        let home = dir.join("home");
+        std::fs::create_dir_all(&home).unwrap();
+        assert_eq!(load_rules(&home), "");
+        save_rules(&home, "Write tests first.\r\nNo jQuery.\n\n").unwrap();
+        assert_eq!(load_rules(&home), "Write tests first.\nNo jQuery.\n");
+        let s = site(dir.clone());
+        let facts = Facts {
+            url: "https://shop.stack".into(),
+            runtime: "PHP 8.4".into(),
+            rules: Some(load_rules(&home)),
+            ..Default::default()
+        };
+        let part = section(&s, &facts);
+        assert!(part.contains("## Rules for every project\n\nWrite tests first.\nNo jQuery.\n<!-- stackyard:end -->"), "{part}");
+        save_rules(&home, "  ").unwrap();
+        assert!(!home.join(RULES).exists());
+
+        assert!(link_claude(&dir).unwrap());
+        assert_eq!(
+            std::fs::read_to_string(dir.join("CLAUDE.md")).unwrap(),
+            "@AGENTS.md\n"
+        );
+        assert!(!link_claude(&dir).unwrap());
+        std::fs::write(dir.join("CLAUDE.md"), "# Mine\n").unwrap();
+        assert!(link_claude(&dir).unwrap());
+        assert_eq!(
+            std::fs::read_to_string(dir.join("CLAUDE.md")).unwrap(),
+            "# Mine\n\n@AGENTS.md\n"
+        );
     }
 
     #[test]

@@ -394,6 +394,7 @@ export function browserApi(): Api {
     const cells = Array.from({ length: 25 * 25 }, (_, k) => ((k * 7919) % 11 < 5 ? `M${(k % 25) + 4} ${Math.floor(k / 25) + 4}h1v1h-1z` : "")).join("");
     return { on: true, url: "http://192.168.1.20:8800", qr: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 33 33"><rect width="33" height="33" fill="white"/><path d="${cells}" fill="black"/></svg>` };
   };
+  let aiRulesText = "Use tabs for indentation.\nWrite a test for every bug fix.\n";
   const notesBySite: Record<string, { requests: PreviewRequest[]; agents: boolean }> = {};
   const notesOf = (domain: string): PreviewNotes => {
     const n = (notesBySite[domain] ??= {
@@ -1161,6 +1162,11 @@ const savedFiles = new Set<string>(["blog.stack"]);
       notesOf(domain);
       notesBySite[domain].agents = true;
       return `C:\\Users\\you\\Sites\\${domain.split(".")[0]}\\AGENTS.md`;
+    },
+    aiRules: async () => aiRulesText,
+    aiRulesSave: async (text, apply) => {
+      aiRulesText = text.trim() ? `${text.trim()}\n` : "";
+      return apply ? 6 : 2;
     },
     previewNotes: async (domain) => notesOf(domain),
     previewNotesSave: async (domain, requests) => {

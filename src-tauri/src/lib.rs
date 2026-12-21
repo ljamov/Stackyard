@@ -2164,7 +2164,10 @@ fn set_site_version(
 /// there: parse errors and missing or warning functions, per plugin and
 /// theme for WordPress.
 #[tauri::command]
-async fn php_upgrade_check(domain: String, version: String) -> CmdResult<stackyard_core::phpcheck::Report> {
+async fn php_upgrade_check(
+    domain: String,
+    version: String,
+) -> CmdResult<stackyard_core::phpcheck::Report> {
     tauri::async_runtime::spawn_blocking(move || {
         let served = ServiceManager::open()
             .user_sites()
@@ -2922,6 +2925,8 @@ pub fn run() {
             customsvc::open_custom_services_folder,
             sitecheck::preview_watch,
             agents::agents_write,
+            agents::ai_rules,
+            agents::ai_rules_save,
             sitecache::site_cache,
             sitecache::site_cache_set,
             agents::preview_notes,

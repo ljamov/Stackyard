@@ -1045,3 +1045,9 @@ button.tree-name { cursor: pointer; }
 .security-badge { display: inline-block; min-width: 62px; padding: 1px 6px; border-radius: 4px; font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; text-align: center; background: var(--surface-2); color: var(--text-2); }
 .security-hole[data-severity="critical"] .security-badge, .security-hole[data-severity="high"] .security-badge { background: color-mix(in srgb, var(--error) 22%, transparent); color: var(--error); }
 .security-hole[data-severity="medium"] .security-badge { background: color-mix(in srgb, var(--warn) 22%, transparent); color: var(--warn); }
+
+.ai-rules-text {
+  width: 100%;
+  min-height: 8rem;
+  resize: vertical;
+}
