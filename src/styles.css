@@ -1067,3 +1067,16 @@ button.tree-name { cursor: pointer; }
 .update-all-list .progress-line {
   width: 260px;
 }
+
+.ai-model-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+.ai-model-list li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}

@@ -39,6 +39,7 @@ mod agent;
 mod agents;
 mod ai;
 mod aiapps;
+mod aimodels;
 mod applog;
 mod approvals;
 mod autostart;
@@ -2929,6 +2930,9 @@ pub fn run() {
             agents::ai_rules,
             agents::ai_rules_save,
             updateall::update_all_check,
+            aimodels::ai_models,
+            aimodels::ai_model_pull,
+            aimodels::ai_model_remove,
             updateall::update_all_run,
             sitecache::site_cache,
             sitecache::site_cache_set,

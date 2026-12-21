@@ -258,6 +258,9 @@ export type RuntimeFamily = {
   versions: RuntimeVersion[];
 };
 
+export type AiModel = { name: string; size: number; modified_at: string };
+export type AiModelProgress = { name: string; status: string; total?: number | null; completed?: number | null; error?: string | null };
+
 /** An installed runtime or service with a newer patch release. */
 export type PendingUpdate = {
   kind: "runtime" | "service";
@@ -1221,6 +1224,11 @@ export interface Api {
   agentsWrite(domain: string): Promise<string>;
   /** The user's own rules for AI tools in every project. */
   aiRules(): Promise<string>;
+  /** Ollama's downloaded models (Ollama must be running). */
+  aiModels(): Promise<AiModel[]>;
+  aiModelPull(name: string): Promise<AiModel[]>;
+  aiModelRemove(name: string): Promise<AiModel[]>;
+  onAiModelProgress(handler: (p: AiModelProgress) => void): Promise<() => void>;
   /** Newest patch releases of every installed runtime and service. */
   updateAllCheck(): Promise<UpdateAllCheck>;
   updateAllRun(items: PendingUpdate[]): Promise<{ updated: string[]; failed: [string, string][] }>;
@@ -1664,6 +1672,10 @@ const tauriApi: Api = {
   siteExportStatic: (domain, dest) => invoke("pro_site_export_static", { domain, dest }),
   agentsWrite: (domain) => invoke("agents_write", { domain }),
   aiRules: () => invoke("ai_rules"),
+  aiModels: () => invoke("ai_models"),
+  aiModelPull: (name) => invoke("ai_model_pull", { name }),
+  aiModelRemove: (name) => invoke("ai_model_remove", { name }),
+  onAiModelProgress: (handler) => listen<AiModelProgress>("ai-model-progress", (e) => handler(e.payload)),
   updateAllCheck: () => invoke("update_all_check"),
   updateAllRun: (items) => invoke("update_all_run", { items }),
   onUpdateAllProgress: (handler) => listen<UpdateAllProgress>("update-all-progress", (e) => handler(e.payload)),

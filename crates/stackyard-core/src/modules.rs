@@ -208,6 +208,14 @@ pub const MODULES: &[ModuleDef] = &[
         true,
     ),
     module(
+        "ollama",
+        "Ollama",
+        Service,
+        "Run AI models on this computer, offline, for apps and AI tools (about 1.5 GB download)",
+        false,
+        true,
+    ),
+    module(
         "shell",
         "Stackyard Shell",
         Feature,

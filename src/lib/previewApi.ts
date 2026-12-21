@@ -107,6 +107,7 @@ export function browserApi(): Api {
       "http://127.0.0.1:8333 · key stackyard · secret stackyard-secret",
     ),
     service("nats", "NATS", "2", [4222, 8222], "Message queue", "http://127.0.0.1:8222", null, "nats://127.0.0.1:4222"),
+    service("ollama", "Ollama", "0", [11434], "Local AI models", null, "0.40.9", "http://127.0.0.1:11434 (OpenAI-style API at /v1)"),
   ];
   const serviceHandlers = new Set<(p: ServiceProgress) => void>();
   const packHandlers = new Set<(p: PackProgress) => void>();
@@ -192,6 +193,7 @@ export function browserApi(): Api {
     mod("mongodb", "MongoDB", "service", "Document database (MongoDB Community Server, downloaded from mongodb.com)", false, true),
     mod("seaweedfs", "SeaweedFS", "service", "S3-compatible storage for uploads and buckets, like MinIO or AWS S3", false, true),
     mod("nats", "NATS", "service", "Message queue with JetStream, for jobs and events between apps", false, true),
+    mod("ollama", "Ollama", "service", "Run AI models on this computer, offline, for apps and AI tools (about 1.5 GB download)", false, true),
     mod("shell", "Stackyard Shell", "feature", "Terminal and PATH shims with each project's versions", true, true),
     mod("updates", "Updates", "feature", "Checks for new Stackyard versions every half hour and tells you; you choose when to install", true, true),
     mod("logs", "Log viewer", "feature", "Live logs from every service, with search", true, true),
@@ -395,6 +397,8 @@ export function browserApi(): Api {
     return { on: true, url: "http://192.168.1.20:8800", qr: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 33 33"><rect width="33" height="33" fill="white"/><path d="${cells}" fill="black"/></svg>` };
   };
   const updateAllListeners = new Set<(p: import("./api").UpdateAllProgress) => void>();
+  let aiModelList: import("./api").AiModel[] = [{ name: "qwen2.5-coder:7b", size: 4.68e9, modified_at: "2026-12-20T10:00:00Z" }];
+  const aiModelListeners = new Set<(p: import("./api").AiModelProgress) => void>();
   let aiRulesText = "Use tabs for indentation.\nWrite a test for every bug fix.\n";
   const notesBySite: Record<string, { requests: PreviewRequest[]; agents: boolean }> = {};
   const notesOf = (domain: string): PreviewNotes => {
@@ -1165,6 +1169,23 @@ const savedFiles = new Set<string>(["blog.stack"]);
       return `C:\\Users\\you\\Sites\\${domain.split(".")[0]}\\AGENTS.md`;
     },
     aiRules: async () => aiRulesText,
+    aiModels: async () => aiModelList,
+    aiModelPull: async (name) => {
+      for (let done = 0; done <= 10; done += 2) {
+        aiModelListeners.forEach((h) => h({ name, status: done < 10 ? "pulling" : "success", total: 2e9, completed: done * 2e8 }));
+        await new Promise((r) => setTimeout(r, 250));
+      }
+      aiModelList = [...aiModelList, { name: name.includes(":") ? name : `${name}:latest`, size: 2e9, modified_at: new Date().toISOString() }];
+      return aiModelList;
+    },
+    aiModelRemove: async (name) => {
+      aiModelList = aiModelList.filter((m) => m.name !== name);
+      return aiModelList;
+    },
+    onAiModelProgress: async (handler) => {
+      aiModelListeners.add(handler);
+      return () => aiModelListeners.delete(handler);
+    },
     updateAllCheck: async () => {
       await new Promise((r) => setTimeout(r, 600));
       return {

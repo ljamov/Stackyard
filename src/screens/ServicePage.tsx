@@ -4,6 +4,7 @@ import { useT } from "../lib/i18n";
 import { BrandIcon } from "../components/BrandIcon";
 import { SERVICE_STATE } from "../components/ServiceCard";
 import { ServiceLog } from "./Services";
+import { AiModels } from "../components/AiModels";
 
 /** One service in a tab of its own: its state, start and stop, how to connect, and its log. */
 export function ServicePage({ id }: { id: string }) {
@@ -97,6 +98,8 @@ export function ServicePage({ id }: { id: string }) {
           )}
         </dl>
       </section>
+
+      {s.id === "ollama" && s.installed && <AiModels running={s.state === "running"} />}
 
       {s.installed && <ServiceLog id={s.id} name={s.name} />}
     </>

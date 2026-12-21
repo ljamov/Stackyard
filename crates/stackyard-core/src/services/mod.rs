@@ -14,6 +14,7 @@ mod meilisearch;
 mod mongodb;
 mod mysql;
 mod nats;
+mod ollama;
 pub mod postgres;
 mod redis;
 pub mod seaweedfs;
@@ -135,6 +136,7 @@ impl ServiceManager {
             "mongodb" => mongodb::resolve(&self.http, def, p),
             "seaweedfs" => seaweedfs::resolve(&self.http, p),
             "nats" => nats::resolve(&self.http, p),
+            "ollama" => ollama::resolve(&self.http, p),
             _ => Err(Error::UnknownModule(id.to_string())),
         }
     }
@@ -238,6 +240,7 @@ impl ServiceManager {
             "mongodb" => mongodb::spec(&ctx),
             "seaweedfs" => seaweedfs::spec(&ctx),
             "nats" => nats::spec(&ctx),
+            "ollama" => ollama::spec(&ctx),
             _ => Err(Error::UnknownModule(id.to_string())),
         }
     }
@@ -578,6 +581,8 @@ pub fn program(id: &str, os: Os) -> &'static str {
         ("seaweedfs", true) => "weed.exe",
         ("nats", false) => "nats-server",
         ("nats", true) => "nats-server.exe",
+        ("ollama", false) => "ollama",
+        ("ollama", true) => "ollama.exe",
         _ => "",
     }
 }
