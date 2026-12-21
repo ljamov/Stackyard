@@ -265,6 +265,20 @@ export type WpInstallPreview = {
   outside: { path: string; files: number; bytes: number }[];
 };
 export type WpPulled = { snapshot: string; files: number; switches: number; settings: number; notes: string[] };
+export type WpLookPage = {
+  path: string;
+  local_url: string;
+  live_url: string;
+  /** data: addresses of the pictures. */
+  local: string | null;
+  live: string | null;
+  /** This copy's page with what differs from live marked. */
+  marked: string | null;
+  /** Share of the page that differs, 0 to 1. */
+  changed: number | null;
+  error: string | null;
+};
+
 export type WpLiveBackup = { id: string; domain: string; created_at: number; database: string[]; saved: string[]; added: string[]; bytes: number };
 export type WpLiveLink = {
   kind: "sftp" | "ftps" | "ftp" | "plugin" | "files";
@@ -395,6 +409,8 @@ export interface WpApi {
   syncStop(): Promise<void>;
   onSyncProgress(handler: (p: WpSyncProgress) => void): Promise<() => void>;
   liveBackups(domain: string): Promise<WpLiveBackup[]>;
+  /** Pictures of pages on this copy and its live site, with what differs marked. */
+  lookBeforePush(domain: string, paths: string[]): Promise<WpLookPage[]>;
   restoreLiveBackup(domain: string, id: string): Promise<void>;
   removeLiveBackup(domain: string, id: string): Promise<void>;
   /** Reads the live database to pick single posts from; returns when. */
@@ -489,6 +505,7 @@ const tauriWp: WpApi = {
   syncStop: () => invoke("pro_wp_sync_stop"),
   onSyncProgress: (handler) => listen<WpSyncProgress>("wp-sync-progress", (e) => handler(e.payload)),
   liveBackups: (domain) => invoke("pro_wp_live_backups", { domain }),
+  lookBeforePush: (domain, paths) => invoke("pro_look_before_push", { domain, paths }),
   restoreLiveBackup: (domain, id) => invoke("pro_wp_live_backup_restore", { domain, id }),
   removeLiveBackup: (domain, id) => invoke("pro_wp_live_backup_remove", { domain, id }),
   readLive: (domain) => invoke("pro_wp_live_read", { domain }),
@@ -1057,6 +1074,24 @@ function mockWp(): WpApi {
       return () => syncHandlers.splice(syncHandlers.indexOf(handler), 1);
     },
     liveBackups: async (domain) => liveBackups.filter((b) => b.domain === domain),
+    lookBeforePush: async (domain, paths) => {
+      await new Promise((r) => setTimeout(r, 900));
+      const shot = (hue: number, box: boolean) =>
+        "data:image/svg+xml;utf8," +
+        encodeURIComponent(
+          `<svg xmlns="http://www.w3.org/2000/svg" width="900" height="1125"><rect width="900" height="1125" fill="#f6f4ef"/><rect width="900" height="90" fill="hsl(${hue},40%,30%)"/><rect x="60" y="160" width="520" height="60" fill="#222"/><rect x="60" y="250" width="700" height="18" fill="#999"/><rect x="60" y="285" width="640" height="18" fill="#999"/><rect x="60" y="360" width="360" height="240" fill="hsl(${hue},50%,60%)"/>${box ? '<rect x="56" y="356" width="368" height="248" fill="rgba(230,40,40,.35)" stroke="#e62828" stroke-width="4"/>' : ""}</svg>`,
+        );
+      return (paths.length ? paths : ["/"]).map((path, i) => ({
+        path,
+        local_url: `https://${domain}${path}`,
+        live_url: `https://example.com${path}`,
+        local: shot(30, false),
+        live: shot(i === 0 ? 200 : 30, false),
+        marked: shot(30, i === 0),
+        changed: i === 0 ? 0.08 : 0,
+        error: null,
+      }));
+    },
     restoreLiveBackup: async () => wait(1200),
     removeLiveBackup: async (_d, id) => void liveBackups.splice(liveBackups.findIndex((b) => b.id === id), 1),
     readLive: async () => {

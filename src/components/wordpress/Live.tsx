@@ -25,6 +25,7 @@ import { size } from "./WordPressTools";
 import { useBusy } from "../../lib/tabLife";
 import { codeProblem, ConnectBackupCopy, LiveLinkStatus } from "./LiveLink";
 import { duration, SyncPreview, syncPlan, SyncSteps, type SyncPlan } from "./SyncSteps";
+import { LookBeforePush } from "./LookBeforePush";
 
 type Live = NonNullable<WpEnvironment["live"]>;
 
@@ -613,6 +614,7 @@ function SyncChanges({
               onCancel={() => setSecretAsk(null)}
             />
           )}
+          {!busy && !secretAsk && !paused && push && <LookBeforePush domain={domain} />}
           {!busy && !secretAsk && !paused && (
             <div className="row">
               <button
