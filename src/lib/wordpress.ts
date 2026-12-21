@@ -266,6 +266,28 @@ export type WpInstallPreview = {
   outside: { path: string; files: number; bytes: number }[];
 };
 export type WpPulled = { snapshot: string; files: number; switches: number; settings: number; notes: string[] };
+export type WpSecurityHole = {
+  title: string;
+  severity: "critical" | "high" | "medium" | "low" | "unknown";
+  score: number | null;
+  fixed_in: string | null;
+  unfixed: boolean;
+  link: string | null;
+};
+export type WpSecurityReport = {
+  checked_at: number;
+  source: string;
+  findings: {
+    kind: "core" | "plugin" | "theme";
+    slug: string;
+    name: string;
+    version: string;
+    holes: WpSecurityHole[];
+    closed: boolean;
+    error: string | null;
+  }[];
+};
+
 export type WatchState = {
   url: string;
   checked_at: number;
@@ -434,6 +456,8 @@ export interface WpApi {
   syncStop(): Promise<void>;
   onSyncProgress(handler: (p: WpSyncProgress) => void): Promise<() => void>;
   liveBackups(domain: string): Promise<WpLiveBackup[]>;
+  /** Known vulnerabilities in a site's WordPress, plugins and themes. */
+  securityCheck(domain: string, fresh?: boolean): Promise<WpSecurityReport>;
   /** Live site watch: every linked live site and what was last found. */
   watchList(): Promise<WatchView[]>;
   watchSet(domain: string, on: boolean): Promise<WatchView[]>;
@@ -540,6 +564,7 @@ const tauriWp: WpApi = {
   syncStop: () => invoke("pro_wp_sync_stop"),
   onSyncProgress: (handler) => listen<WpSyncProgress>("wp-sync-progress", (e) => handler(e.payload)),
   liveBackups: (domain) => invoke("pro_wp_live_backups", { domain }),
+  securityCheck: (domain, fresh = false) => invoke("pro_wp_security_check", { domain, fresh }),
   watchList: () => invoke("pro_watch_list"),
   watchSet: (domain, on) => invoke("pro_watch_set", { domain, on }),
   watchCheck: (domain) => invoke("pro_watch_check", { domain }),
@@ -1116,6 +1141,30 @@ function mockWp(): WpApi {
       return () => syncHandlers.splice(syncHandlers.indexOf(handler), 1);
     },
     liveBackups: async (domain) => liveBackups.filter((b) => b.domain === domain),
+    securityCheck: async () => {
+      await new Promise((r) => setTimeout(r, 900));
+      return {
+        checked_at: Date.now() / 1000,
+        source: "WPVulnerability (wpvulnerability.net)",
+        findings: [
+          {
+            kind: "plugin",
+            slug: "old-slider",
+            name: "Old Slider",
+            version: "3.1.0",
+            closed: true,
+            error: null,
+            holes: [
+              { title: "Old Slider < 3.2.0 - Unauthenticated SQL Injection", severity: "critical", score: 9.8, fixed_in: "3.2.0", unfixed: false, link: "https://www.cve.org/" },
+              { title: "Old Slider <= 3.1.0 - Reflected XSS", severity: "medium", score: 6.1, fixed_in: null, unfixed: false, link: null },
+            ],
+          },
+          { kind: "plugin", slug: "contact-form-7", name: "Contact Form 7", version: "6.1.1", closed: false, error: null, holes: [] },
+          { kind: "core", slug: "core", name: "WordPress", version: "6.8.3", closed: false, error: null, holes: [] },
+          { kind: "theme", slug: "neat", name: "Neat", version: "1.0", closed: false, error: null, holes: [] },
+        ],
+      };
+    },
     watchList: async () => watched(),
     watchSet: async (domain, on) => {
       if (on) watchOff.delete(domain);
