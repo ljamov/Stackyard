@@ -4,6 +4,30 @@ Each release has a section headed `## <version>`. The Installers workflow puts t
 version it builds into the release notes and into `latest.json`, so the app shows it next to the
 Update button, and the app shows its own version's section after it updates.
 
+## 0.30.0
+
+### Live sites
+
+- **A push that breaks off half-way can carry on.** If sending files fails or you press Stop, the
+  live site stays in maintenance mode and the push pauses instead of putting everything back. A
+  card on the Live site tab shows how many files are already on the live site and why it stopped,
+  with **Continue the push** (sends only what's missing) and **Put the live site back** (Pro).
+- **Push over changed live posts when you mean to.** An Everything push that was blocked because
+  posts or comments changed on the live site now has a **Replace them** checkbox. The backup keeps
+  the live posts (Pro).
+- **FTP pushes survive timeouts.** A file that times out is sent again on a fresh login, and the
+  "server refused passive mode: 229" error after a timeout is gone.
+
+### WordPress updates
+
+- **Check for updates** on the Overview lists WordPress, plugins and themes together, with
+  **Update everything**.
+- Updates show what's happening: "Update 2 of 5: WooCommerce 9.4.1 → 10.4.0", MB downloaded,
+  speed and time left.
+- **Stop and Continue**: downloads carry on from where they stopped, and a broken connection is
+  retried. Update everything finishes with translations, runs the WooCommerce database update,
+  and checks WordPress's files afterwards.
+
 ## 0.29.1
 
 ### Fixes
