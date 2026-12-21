@@ -17,6 +17,7 @@ pub mod muplugin;
 pub mod php;
 pub mod repair;
 pub mod replace;
+pub mod update;
 pub mod woo;
 
 use std::io::{BufReader, Read, Seek, SeekFrom};

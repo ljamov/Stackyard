@@ -18,6 +18,20 @@ use super::{io_error, partial_name, set_mtime, Connection, Entry, OnBytes, Proto
 use crate::{Error, Result};
 
 const TIMEOUT: Duration = Duration::from_secs(30);
+/// How long a reply or a data read may take: busy shared hosts can take a
+/// while to confirm a file they took.
+const READ_TIMEOUT: Duration = Duration::from_secs(60);
+/// Waits before each new try of a file whose transfer broke off, logging
+/// in again first. A server that answers with a 5xx refusal is not asked again.
+#[cfg(not(test))]
+const RETRY_WAITS: [Duration; 4] = [
+    Duration::from_secs(1),
+    Duration::from_secs(3),
+    Duration::from_secs(8),
+    Duration::from_secs(15),
+];
+#[cfg(test)]
+const RETRY_WAITS: [Duration; 4] = [Duration::from_millis(10); 4];
 const CHUNK: usize = 64 * 1024;
 
 fn fail(message: impl Into<String>) -> Error {
@@ -214,6 +228,9 @@ fn take_tickets(conn: &mut ClientConnection, tcp: &mut TcpStream) {
 struct Control {
     stream: Stream,
     pending: Vec<u8>,
+    /// The last command failed because the server refused it for good
+    /// (a 5xx reply), not because the connection had trouble.
+    refused: bool,
 }
 
 impl Control {
@@ -275,6 +292,7 @@ impl Control {
         if ok.contains(&code) {
             Ok(text)
         } else {
+            self.refused = code >= 500;
             Err(fail(format!(
                 "{shown}: the server said {code} {}",
                 text.trim()
@@ -289,6 +307,12 @@ pub(crate) struct Ftp {
     peer: IpAddr,
     mlsd: bool,
     mfmt: bool,
+    /// What it logged in with, to log in again after the connection broke.
+    connection: Connection,
+    password: Option<String>,
+    /// A transfer broke off, so replies may be out of step with commands:
+    /// the next use logs in again first.
+    broken: bool,
 }
 
 fn connect_tcp(host: &str, port: u16) -> Result<TcpStream> {
@@ -300,8 +324,8 @@ fn connect_tcp(host: &str, port: u16) -> Result<TcpStream> {
     for addr in &addrs {
         match TcpStream::connect_timeout(addr, TIMEOUT) {
             Ok(tcp) => {
-                let _ = tcp.set_read_timeout(Some(TIMEOUT));
-                let _ = tcp.set_write_timeout(Some(TIMEOUT));
+                let _ = tcp.set_read_timeout(Some(READ_TIMEOUT));
+                let _ = tcp.set_write_timeout(Some(READ_TIMEOUT));
                 let _ = tcp.set_nodelay(true);
                 return Ok(tcp);
             }
@@ -318,13 +342,14 @@ impl Ftp {
     pub(crate) fn connect(connection: &Connection, password: Option<&str>) -> Result<Self> {
         let addrs = check::find(&connection.host, connection.port).map_err(Stopped::into_error)?;
         let tcp = check::reach(connection, &addrs).map_err(Stopped::into_error)?;
-        let _ = tcp.set_read_timeout(Some(TIMEOUT));
-        let _ = tcp.set_write_timeout(Some(TIMEOUT));
+        let _ = tcp.set_read_timeout(Some(READ_TIMEOUT));
+        let _ = tcp.set_write_timeout(Some(READ_TIMEOUT));
         let _ = tcp.set_nodelay(true);
         let peer = tcp.peer_addr().map_err(|e| fail(e.to_string()))?.ip();
         let mut control = Control {
             stream: Stream::Plain(tcp),
             pending: Vec::new(),
+            refused: false,
         };
         let (code, text) = control.reply()?;
         if code != 220 {
@@ -384,33 +409,83 @@ impl Ftp {
             peer,
             mlsd: features.contains("MLSD") || features.contains("MLST"),
             mfmt: features.contains("MFMT"),
+            connection: connection.clone(),
+            password: password.map(str::to_string),
+            broken: false,
         })
+    }
+
+    /// Logs in again in place of a connection that broke.
+    fn reopen(&mut self) -> Result<()> {
+        let fresh = Ftp::connect(&self.connection, self.password.as_deref())?;
+        let mut old = std::mem::replace(self, fresh);
+        // Saying goodbye on a stuck connection could wait a long time.
+        old.control.stream = Stream::Closed;
+        Ok(())
+    }
+
+    /// Runs `op`, and when the connection breaks or times out on the way
+    /// (or the server is busy, a 4xx reply), logs in again and tries once
+    /// more, a few times with growing waits. A refusal (5xx), a stop or a
+    /// problem with the local file is not tried again.
+    fn again<T>(&mut self, mut op: impl FnMut(&mut Self) -> Result<T>) -> Result<T> {
+        let mut waits = RETRY_WAITS.iter();
+        loop {
+            self.control.refused = false;
+            let tried = if self.broken { self.reopen() } else { Ok(()) }.and_then(|()| op(self));
+            let e = match tried {
+                Ok(value) => return Ok(value),
+                Err(e) => e,
+            };
+            if self.control.refused {
+                return Err(e);
+            }
+            self.broken = true;
+            let transient = matches!(&e, Error::Remote(m) if m != "stopped");
+            match waits.next() {
+                Some(wait) if transient => std::thread::sleep(*wait),
+                _ => return Err(e),
+            }
+        }
     }
 
     /// Opens a passive data connection and starts `command` on it.
     fn data(&mut self, command: &str) -> Result<Stream> {
-        let port = match self.control.send("EPSV")? {
-            (229, text) => parse_epsv(&text),
-            _ => None,
-        };
+        let (mut code, mut text) = self.control.send("EPSV")?;
+        // A reply left over from a transfer that broke off can come first;
+        // the one to EPSV follows it.
+        for _ in 0..2 {
+            if code == 229 || code >= 400 {
+                break;
+            }
+            (code, text) = self.control.reply()?;
+        }
+        let port = if code == 229 { parse_epsv(&text) } else { None };
         let port = match port {
             Some(port) => port,
             None => {
                 let (code, text) = self.control.send("PASV")?;
-                if code != 227 {
-                    return Err(fail(format!(
-                        "the server refused passive mode: {code} {text}"
-                    )));
-                }
-                // The address in the reply is often a private one behind NAT;
-                // the server we are talking to is the one to connect to.
-                parse_pasv(&text)
-                    .ok_or_else(|| fail(format!("could not read the server's reply {text:?}")))?
+                // Out of step: the reply to EPSV came only now.
+                let port = match code {
+                    227 => parse_pasv(&text),
+                    229 => parse_epsv(&text),
+                    _ => {
+                        self.control.refused = code >= 500;
+                        return Err(fail(format!(
+                            "the server refused passive mode: {code} {}",
+                            text.trim()
+                        )));
+                    }
+                };
+                // The address in a PASV reply is often a private one behind
+                // NAT; the server we are talking to is the one to connect to.
+                port.ok_or_else(|| fail(format!("could not read the server's reply {text:?}")))?
             }
         };
         let tcp = connect_tcp(&self.peer.to_string(), port)?;
         let (code, text) = self.control.send(command)?;
         if !(100..200).contains(&code) {
+            self.control.refused = code >= 500;
             return Err(fail(format!(
                 "{}: the server said {code} {}",
                 command_name(command),
@@ -429,6 +504,7 @@ impl Ftp {
         if (200..300).contains(&code) {
             Ok(())
         } else {
+            self.control.refused = code >= 500;
             Err(fail(format!(
                 "{}: the server said {code} {}",
                 command_name(command),
@@ -473,6 +549,66 @@ impl Drop for Ftp {
 
 impl Remote for Ftp {
     fn list(&mut self, dir: &str) -> Result<Vec<Entry>> {
+        self.again(|ftp| ftp.list_once(dir))
+    }
+
+    fn download(&mut self, remote: &str, local: &Path, on_bytes: OnBytes) -> Result<()> {
+        // A download that broke off goes on from the part already here.
+        self.again(|ftp| ftp.download_once(remote, local, &mut *on_bytes))
+    }
+
+    fn upload(&mut self, local: &Path, remote: &str, on_bytes: OnBytes) -> Result<()> {
+        self.again(|ftp| ftp.upload_from(local, remote, 0, &mut *on_bytes))
+    }
+
+    fn can_resume(&self) -> bool {
+        true
+    }
+
+    fn append(&mut self, local: &Path, remote: &str, from: u64, on_bytes: OnBytes) -> Result<()> {
+        // Not tried again here: part of it may have reached the server.
+        if self.broken {
+            self.reopen()?;
+        }
+        let done = self.upload_from(local, remote, from, on_bytes);
+        if done.is_err() && !self.control.refused {
+            self.broken = true;
+        }
+        done
+    }
+
+    fn rename(&mut self, from: &str, to: &str) -> Result<()> {
+        self.again(|ftp| {
+            ftp.control
+                .expect(&format!("RNFR {from}"), &format!("Renaming {from}"), &[350])?;
+            ftp.control
+                .expect(&format!("RNTO {to}"), &format!("Renaming {from}"), &[250])
+                .map(|_| ())
+        })
+    }
+
+    fn make_dir(&mut self, dir: &str) -> Result<()> {
+        self.again(|ftp| ftp.make_dir_once(dir))
+    }
+
+    fn remove_file(&mut self, path: &str) -> Result<()> {
+        self.again(|ftp| {
+            ftp.control
+                .expect(&format!("DELE {path}"), &format!("Deleting {path}"), &[250])
+                .map(|_| ())
+        })
+    }
+
+    fn start_dir(&mut self) -> Result<String> {
+        if self.broken {
+            return Err(fail("the connection broke off"));
+        }
+        self.start_dir_once()
+    }
+}
+
+impl Ftp {
+    fn list_once(&mut self, dir: &str) -> Result<Vec<Entry>> {
         if self.mlsd {
             let text = self.read_all(&format!("MLSD {dir}"))?;
             return Ok(text.lines().filter_map(parse_mlsd).collect());
@@ -483,7 +619,7 @@ impl Remote for Ftp {
         Ok(text.lines().filter_map(parse_list).collect())
     }
 
-    fn download(&mut self, remote: &str, local: &Path, on_bytes: OnBytes) -> Result<()> {
+    fn download_once(&mut self, remote: &str, local: &Path, on_bytes: OnBytes) -> Result<()> {
         let modified = self.modified(remote);
         let size = match self.control.send(&format!("SIZE {remote}")) {
             Ok((213, text)) => text.trim().parse().ok(),
@@ -534,47 +670,24 @@ impl Remote for Ftp {
         std::fs::rename(&part, local).map_err(io_error(local))
     }
 
-    fn upload(&mut self, local: &Path, remote: &str, on_bytes: OnBytes) -> Result<()> {
-        self.upload_from(local, remote, 0, on_bytes)
-    }
-
-    fn can_resume(&self) -> bool {
-        true
-    }
-
-    fn append(&mut self, local: &Path, remote: &str, from: u64, on_bytes: OnBytes) -> Result<()> {
-        self.upload_from(local, remote, from, on_bytes)
-    }
-
-    fn rename(&mut self, from: &str, to: &str) -> Result<()> {
-        self.control
-            .expect(&format!("RNFR {from}"), &format!("Renaming {from}"), &[350])?;
-        self.control
-            .expect(&format!("RNTO {to}"), &format!("Renaming {from}"), &[250])
-            .map(|_| ())
-    }
-
-    fn make_dir(&mut self, dir: &str) -> Result<()> {
+    fn make_dir_once(&mut self, dir: &str) -> Result<()> {
         match self.control.send(&format!("MKD {dir}"))? {
             (257 | 250, _) => Ok(()),
             // Most likely there already; check by going into it.
             (code, text) => match self.control.send(&format!("CWD {dir}"))? {
                 (250, _) => Ok(()),
-                _ => Err(fail(format!(
-                    "could not make {dir}: {code} {}",
-                    text.trim()
-                ))),
+                _ => {
+                    self.control.refused = true;
+                    Err(fail(format!(
+                        "could not make {dir}: {code} {}",
+                        text.trim()
+                    )))
+                }
             },
         }
     }
 
-    fn remove_file(&mut self, path: &str) -> Result<()> {
-        self.control
-            .expect(&format!("DELE {path}"), &format!("Deleting {path}"), &[250])
-            .map(|_| ())
-    }
-
-    fn start_dir(&mut self) -> Result<String> {
+    fn start_dir_once(&mut self) -> Result<String> {
         let text = self
             .control
             .expect("PWD", "Finding the start folder", &[257])?;
@@ -1042,5 +1155,134 @@ mod tests {
         assert_eq!(seen, 5);
         let meta = std::fs::metadata(&target).unwrap();
         assert_eq!(super::super::mtime_of(&meta), Some(1_706_702_400));
+    }
+
+    /// Logs a test session in, as `logs_in_lists_and_downloads_over_plain_ftp` does.
+    fn log_in(input: &mut std::io::BufReader<TcpStream>, out: &mut TcpStream) {
+        let mut say = |text: &str| out.write_all(format!("{text}\r\n").as_bytes()).unwrap();
+        say("220 ready");
+        expect_line(input, "USER sam");
+        say("331 password please");
+        expect_line(input, "PASS secret");
+        say("230 in");
+        expect_line(input, "FEAT");
+        say("211 End");
+        expect_line(input, "TYPE I");
+        say("200 ok");
+    }
+
+    fn test_connection(port: u16) -> Connection {
+        Connection {
+            id: "test".into(),
+            site: "a.stack".into(),
+            name: "Test".into(),
+            protocol: Protocol::Ftp,
+            host: "127.0.0.1".into(),
+            port,
+            user: "sam".into(),
+            key_file: None,
+            remote_dir: String::new(),
+            local_dir: String::new(),
+            skip: Vec::new(),
+            server_key: None,
+            at_once: None,
+        }
+    }
+
+    #[test]
+    fn logs_in_again_and_sends_a_file_whose_upload_broke_off() {
+        use std::io::BufRead;
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let got = Arc::new(Mutex::new(Vec::<String>::new()));
+        let seen = got.clone();
+        std::thread::spawn(move || {
+            // First login: the upload goes in, then the server goes quiet
+            // and drops the connection without confirming it.
+            for round in 0..2 {
+                let (mut out, _) = listener.accept().unwrap();
+                let mut input = std::io::BufReader::new(out.try_clone().unwrap());
+                log_in(&mut input, &mut out);
+                let data = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+                let data_port = data.local_addr().unwrap().port();
+                expect_line(&mut input, "EPSV");
+                out.write_all(
+                    format!("229 Entering Extended Passive Mode (|||{data_port}|)\r\n").as_bytes(),
+                )
+                .unwrap();
+                let (mut channel, _) = data.accept().unwrap();
+                expect_line(&mut input, "STOR /www/a.php");
+                out.write_all(b"150 go\r\n").unwrap();
+                let mut body = String::new();
+                channel.read_to_string(&mut body).unwrap();
+                seen.lock().unwrap().push(body);
+                if round == 0 {
+                    drop(out);
+                    continue;
+                }
+                out.write_all(b"226 done\r\n").unwrap();
+                let mut line = String::new();
+                let _ = input.read_line(&mut line);
+            }
+        });
+        let local = crate::testutil::tempdir().join("a.php");
+        std::fs::write(&local, "<?php echo 1;").unwrap();
+        let mut ftp = Ftp::connect(&test_connection(port), Some("secret")).unwrap();
+        ftp.upload(&local, "/www/a.php", &mut |_| true).unwrap();
+        assert_eq!(*got.lock().unwrap(), vec!["<?php echo 1;", "<?php echo 1;"]);
+        assert!(!ftp.broken);
+    }
+
+    #[test]
+    fn skips_a_leftover_reply_before_the_passive_one() {
+        let port = serve(|input, out| {
+            log_in(input, out);
+            let data = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            let data_port = data.local_addr().unwrap().port();
+            expect_line(input, "EPSV");
+            // A transfer from before is confirmed only now.
+            out.write_all(
+                format!("226 done\r\n229 Entering Extended Passive Mode (|||{data_port}|)\r\n")
+                    .as_bytes(),
+            )
+            .unwrap();
+            let (mut channel, _) = data.accept().unwrap();
+            expect_line(input, "MLSD /www");
+            out.write_all(b"150 here\r\n").unwrap();
+            channel
+                .write_all(b"type=file;size=1;modify=20240131120000; a.php\r\n")
+                .unwrap();
+            drop(channel);
+            out.write_all(b"226 done\r\n").unwrap();
+            expect_line(input, "QUIT");
+        });
+        let mut ftp = Ftp::connect(&test_connection(port), Some("secret")).unwrap();
+        ftp.mlsd = true;
+        let entries = ftp.list("/www").unwrap();
+        assert_eq!(entries.len(), 1);
+    }
+
+    #[test]
+    fn does_not_ask_again_after_a_refusal() {
+        let port = serve(|input, out| {
+            log_in(input, out);
+            let data = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            let data_port = data.local_addr().unwrap().port();
+            expect_line(input, "EPSV");
+            out.write_all(
+                format!("229 Entering Extended Passive Mode (|||{data_port}|)\r\n").as_bytes(),
+            )
+            .unwrap();
+            let _channel = data.accept().unwrap();
+            expect_line(input, "STOR /www/a.php");
+            out.write_all(b"550 Permission denied\r\n").unwrap();
+            expect_line(input, "QUIT");
+        });
+        let local = crate::testutil::tempdir().join("a.php");
+        std::fs::write(&local, "x").unwrap();
+        let mut ftp = Ftp::connect(&test_connection(port), Some("secret")).unwrap();
+        let e = ftp.upload(&local, "/www/a.php", &mut |_| true).unwrap_err();
+        assert!(e.to_string().contains("550"), "{e}");
+        assert!(!ftp.broken);
     }
 }
