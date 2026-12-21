@@ -258,6 +258,12 @@ export type RuntimeFamily = {
   versions: RuntimeVersion[];
 };
 
+export type RemoteStatus = { allowed: boolean; on: boolean; connected: boolean; error: string | null; since: string | null };
+export type RemoteCode = { code: string; kind: "phone" | "ai"; expires_in: number; phone_url: string; mcp_url: string; qr?: string | null };
+export type RemoteToken = { id: string; kind: "phone" | "ai"; name: string | null; created_at: string; last_used_at: string | null };
+export type RemoteTokens = { tokens: RemoteToken[]; connected: boolean; mcp_url: string; phone_url: string };
+export type AgentReport = { title: string; site: string | null; state: "working" | "waiting" };
+
 export type AiModel = { name: string; size: number; modified_at: string };
 export type AiModelProgress = { name: string; status: string; total?: number | null; completed?: number | null; error?: string | null };
 
@@ -1224,6 +1230,14 @@ export interface Api {
   agentsWrite(domain: string): Promise<string>;
   /** The user's own rules for AI tools in every project. */
   aiRules(): Promise<string>;
+  /** Pro remote access: the phone page and AI apps reach this PC through Stackyard Cloud. */
+  remoteStatus(): Promise<RemoteStatus>;
+  remoteSet(on: boolean): Promise<RemoteStatus>;
+  remoteCode(kind: "phone" | "ai"): Promise<RemoteCode>;
+  remoteTokens(): Promise<RemoteTokens>;
+  remoteRevoke(id: string): Promise<RemoteTokens>;
+  /** Tells the app which AI agents run in the terminals, for the phone page. */
+  agentStates(list: AgentReport[]): Promise<void>;
   /** Ollama's downloaded models (Ollama must be running). */
   aiModels(): Promise<AiModel[]>;
   aiModelPull(name: string): Promise<AiModel[]>;
@@ -1672,6 +1686,12 @@ const tauriApi: Api = {
   siteExportStatic: (domain, dest) => invoke("pro_site_export_static", { domain, dest }),
   agentsWrite: (domain) => invoke("agents_write", { domain }),
   aiRules: () => invoke("ai_rules"),
+  remoteStatus: () => invoke("remote_status"),
+  remoteSet: (on) => invoke("remote_set", { on }),
+  remoteCode: (kind) => invoke("remote_code", { kind }),
+  remoteTokens: () => invoke("remote_tokens"),
+  remoteRevoke: (id) => invoke("remote_revoke", { id }),
+  agentStates: (list) => invoke("agent_states", { list }),
   aiModels: () => invoke("ai_models"),
   aiModelPull: (name) => invoke("ai_model_pull", { name }),
   aiModelRemove: (name) => invoke("ai_model_remove", { name }),

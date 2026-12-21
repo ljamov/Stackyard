@@ -650,9 +650,23 @@ function startRun(key: number, tool: string, name: string) {
   update(key, { agent: { tool, name, state: "working", since: Date.now(), attention: false } });
 }
 
+let reported = "";
+
+/** Tells the app which agents run and which wait, for the phone page (Pro remote access). */
+function reportAgents() {
+  const list = sessions
+    .filter((s) => s.agent)
+    .map((s) => ({ title: s.agent!.name, site: s.label, state: s.agent!.state === "waiting" ? ("waiting" as const) : ("working" as const) }));
+  const text = JSON.stringify(list);
+  if (text === reported) return;
+  reported = text;
+  void api.agentStates(list).catch(() => {});
+}
+
 /** Once a second: agents gone quiet are waiting; every few seconds, agents that ended are dropped. */
 function watchAgents() {
   agentTicks += 1;
+  reportAgents();
   const now = Date.now();
   for (const s of sessions) {
     if (!s.agent) continue;

@@ -1080,3 +1080,20 @@ button.tree-name { cursor: pointer; }
   align-items: center;
   gap: 12px;
 }
+
+.remote-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+.remote-list li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.remote-steps {
+  margin: 0;
+  padding-left: 1.2em;
+}

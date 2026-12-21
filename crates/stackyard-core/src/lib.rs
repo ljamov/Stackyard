@@ -9,6 +9,7 @@ pub mod apps;
 pub mod archive;
 pub mod catalog;
 pub mod cleanup;
+pub mod cloudlink;
 pub mod control;
 pub mod customsvc;
 pub mod databases;

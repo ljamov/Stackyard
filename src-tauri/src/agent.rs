@@ -231,7 +231,7 @@ fn last_use() -> &'static Mutex<Option<Instant>> {
 }
 
 /// Runs a command through the app's handler and waits for its answer.
-fn run(app: &AppHandle, command: &str, body: Value) -> Result<Value, String> {
+pub(crate) fn run(app: &AppHandle, command: &str, body: Value) -> Result<Value, String> {
     let webview = webview(app)?;
     *last_use().lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
     let request = InvokeRequest {
