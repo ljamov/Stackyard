@@ -602,6 +602,19 @@ export function selectTerminal(key: number) {
 
 // --- AI agents in the shells ---
 
+const NOTICE_KEY = "stackyard.agent.notices";
+/** A run shorter than this (a quick answer) brings no notice. */
+const NOTICE_AFTER_MS = 20_000;
+
+/** Whether a system notice comes when an agent stops and waits (on unless switched off). */
+export function agentNotices(): boolean {
+  return localStorage.getItem(NOTICE_KEY) !== "off";
+}
+
+export function setAgentNotices(on: boolean) {
+  localStorage.setItem(NOTICE_KEY, on ? "on" : "off");
+}
+
 const typedLines = new Map<number, TypedLine>();
 const lastOutput = new Map<number, number>();
 let agentTicks = 0;
@@ -646,6 +659,10 @@ function watchAgents() {
     if (s.agent.state === "working" && now - (lastOutput.get(s.key) ?? 0) > QUIET_MS) {
       const unseen = s.key !== active || document.hidden;
       update(s.key, { agent: { ...s.agent, state: "waiting", attention: unseen } });
+      // Someone looking elsewhere hears that it is their turn.
+      if ((document.hidden || !document.hasFocus()) && agentNotices() && now - s.agent.since > NOTICE_AFTER_MS) {
+        void api.notify(`${s.agent.name} is waiting`, `${s.label ?? "A terminal"}: it stopped and may need your answer.`).catch(() => {});
+      }
     }
     // A program takes a moment to start after its command is typed.
     if (agentTicks % 3 === 0 && s.id !== null && now - s.agent.since > 6000) {

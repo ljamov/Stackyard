@@ -2846,6 +2846,7 @@ pub fn run() {
             set_site_version,
             add_site,
             remove_site,
+            tray::notify,
             php_upgrade_check,
             site_remove_extras,
             list_parked,

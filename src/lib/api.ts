@@ -1125,6 +1125,8 @@ export interface Api {
   /** Opens the system's file picker for videos; empty when cancelled. */
   pickVideos(start?: string): Promise<string[]>;
   aiTools(): Promise<AiTool[]>;
+  /** Shows a system notification. */
+  notify(title: string, body: string): Promise<void>;
   /** Tokens and list-price cost of AI coding tools in the last `days` days. */
   aiSpend(days: number): Promise<AiSpend>;
   /** Like aiTools, with the newest version of each from npm. */
@@ -1572,6 +1574,7 @@ const tauriApi: Api = {
     return Array.isArray(picked) ? picked : typeof picked === "string" ? [picked] : [];
   },
   aiTools: () => invoke("ai_tools"),
+  notify: (title, body) => invoke("notify", { title, body }),
   aiSpend: (days) => invoke("ai_spend", { days }),
   checkAiTools: () => invoke("ai_tools_check"),
   installAiTool: (id) => invoke("ai_tool_install", { id }),

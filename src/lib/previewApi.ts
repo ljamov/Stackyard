@@ -833,6 +833,7 @@ const savedFiles = new Set<string>(["blog.stack"]);
       return typed ? typed.split(",").map((p) => p.trim()).filter(Boolean) : [];
     },
     aiTools: async () => aiTools,
+    notify: async (title, body) => console.info("notice:", title, body),
     aiSpend: async (days) => {
       const per_day = Array.from({ length: days }, (_, i) => {
         const day = new Date(Date.now() - (days - 1 - i) * 86_400_000).toISOString().slice(0, 10);

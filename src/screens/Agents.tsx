@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { api, errorText, type AiTool, type CopyInfo, type Site } from "../lib/api";
 import { useT } from "../lib/i18n";
 import { useLoad } from "../lib/useLoad";
-import { screenOf, showSession, startAgent, useTerminal, type TerminalSession } from "../lib/terminal";
+import { agentNotices, screenOf, setAgentNotices, showSession, startAgent, useTerminal, type TerminalSession } from "../lib/terminal";
 import { AgentLogo, agentLine } from "../components/TerminalPane";
 import { CopyReview } from "../components/WorkCopies";
 import { ExternalLink } from "../components/ExternalLink";
@@ -50,6 +50,7 @@ export function Agents() {
   const [error, setError] = useState<string | null>(null);
   const [review, setReview] = useState<string | null>(null);
   const [, setTick] = useState(0);
+  const [notices, setNotices] = useState(agentNotices);
 
   useEffect(() => {
     api.aiTools().then(setTools).catch(() => setTools([]));
@@ -178,6 +179,18 @@ export function Agents() {
           </p>
         )}
       </section>
+
+      <label className="row small">
+        <input
+          type="checkbox"
+          checked={notices}
+          onChange={(e) => {
+            setAgentNotices(e.target.checked);
+            setNotices(e.target.checked);
+          }}
+        />
+        {t("Show a Windows notice when an agent stops and waits while Stackyard is in the background")}
+      </label>
 
       {running.length === 0 ? (
         <p className="muted">{t("No agents running. Agents started in any terminal show here too.")}</p>
