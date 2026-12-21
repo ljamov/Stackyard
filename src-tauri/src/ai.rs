@@ -139,3 +139,23 @@ pub async fn ai_tool_open(id: String, folder: String) -> CmdResult<()> {
     .map_err(|e| e.to_string())?
     .map_err(err)
 }
+
+/// Tokens and list-price cost of Claude Code and Codex in the last `days`
+/// days, per site, read from their own logs on this computer.
+#[tauri::command]
+pub async fn ai_spend(days: u32) -> CmdResult<ai::spend::Report> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let sites: Vec<ai::spend::SiteFolders> = stackyard_core::services::ServiceManager::open()
+            .user_sites()
+            .map_err(err)?
+            .into_iter()
+            .map(|s| ai::spend::SiteFolders {
+                domain: s.site.domain(),
+                folders: stackyard_core::sites::site_folders(&s.site),
+            })
+            .collect();
+        ai::spend::for_user(days, &sites).map_err(err)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}

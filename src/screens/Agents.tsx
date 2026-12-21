@@ -6,6 +6,7 @@ import { screenOf, showSession, startAgent, useTerminal, type TerminalSession } 
 import { AgentLogo, agentLine } from "../components/TerminalPane";
 import { CopyReview } from "../components/WorkCopies";
 import { ExternalLink } from "../components/ExternalLink";
+import { AiSpend } from "../components/AiSpend";
 import { useShown } from "../lib/tabLife";
 
 /** The last lines a terminal printed, without blank ones at the end. */
@@ -226,6 +227,8 @@ export function Agents() {
           })}
         </div>
       )}
+
+      <AiSpend />
     </>
   );
 }

@@ -2955,6 +2955,7 @@ pub fn run() {
             roll_back_update,
             ai::ai_tools,
             ai::ai_tools_check,
+            ai::ai_spend,
             ai::ai_tool_install,
             ai::ai_tool_remove,
             ai::ai_tool_open,
