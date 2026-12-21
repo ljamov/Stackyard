@@ -513,3 +513,13 @@ export function terminalFindColors(c: ThemeColors | null) {
     activeMatchColorOverviewRuler: accent,
   };
 }
+
+/** A made-up page picture for the browser preview's Look before push. */
+export function mockPagePicture(hue: number, box: boolean): string {
+  return (
+    "data:image/svg+xml;utf8," +
+    encodeURIComponent(
+      `<svg xmlns="http://www.w3.org/2000/svg" width="900" height="1125"><rect width="900" height="1125" fill="#f6f4ef"/><rect width="900" height="90" fill="hsl(${hue},40%,30%)"/><rect x="60" y="160" width="520" height="60" fill="#222"/><rect x="60" y="250" width="700" height="18" fill="#999"/><rect x="60" y="285" width="640" height="18" fill="#999"/><rect x="60" y="360" width="360" height="240" fill="hsl(${hue},50%,60%)"/>${box ? '<rect x="56" y="356" width="368" height="248" fill="rgba(230,40,40,.35)" stroke="#e62828" stroke-width="4"/>' : ""}</svg>`,
+    )
+  );
+}

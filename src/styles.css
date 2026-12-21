@@ -1020,3 +1020,18 @@ button.tree-name { cursor: pointer; }
 .spend-toggle { padding-left: 4px; border-color: transparent; }
 .spend-sub { display: block; padding-left: 22px; }
 .spend-folder { display: block; }
+
+/* Look before push (WordPress › Live). */
+.look > summary { cursor: pointer; }
+.look > .stack { margin-top: 8px; }
+.look-page { border-top: 1px solid var(--border); padding-top: 10px; }
+.look-shot { margin: 0; }
+.look-shot img { display: block; width: 100%; max-height: 560px; object-fit: cover; object-position: top; border: 1px solid var(--border); border-radius: 6px; background: var(--surface-2); }
+.look-side { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+
+/* Live site watch (WordPress › Live). */
+.live-watch { padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; }
+.live-watch[data-state="down"], .live-watch[data-state="failing"] { border-color: var(--error); }
+.watch-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--muted); flex: none; }
+.live-watch[data-state="up"] .watch-dot { background: var(--ok); }
+.live-watch[data-state="down"] .watch-dot, .live-watch[data-state="failing"] .watch-dot { background: var(--error); }

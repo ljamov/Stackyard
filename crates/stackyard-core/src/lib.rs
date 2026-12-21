@@ -35,6 +35,7 @@ pub(crate) mod manifest;
 pub mod mcp;
 pub mod modules;
 pub mod movein;
+pub mod pagediff;
 pub mod paths;
 pub mod phpconfig;
 pub mod phpmyadmin;

@@ -25,6 +25,8 @@ import { size } from "./WordPressTools";
 import { useBusy } from "../../lib/tabLife";
 import { codeProblem, ConnectBackupCopy, LiveLinkStatus } from "./LiveLink";
 import { duration, SyncPreview, syncPlan, SyncSteps, type SyncPlan } from "./SyncSteps";
+import { LookBeforePush } from "./LookBeforePush";
+import { LiveWatch } from "./LiveWatch";
 
 type Live = NonNullable<WpEnvironment["live"]>;
 
@@ -276,6 +278,7 @@ export function LivePanel({
       <p className="muted small">
         <ExternalLink url={live.url} /> · {live.synced_at ? t("last in step {date}", { date: when(live.synced_at) }) : t("never in step yet")}
       </p>
+      <LiveWatch domain={domain} />
       <LiveLinkStatus domain={domain} way={way} round={linkRound} />
       <div className="stack tight">
         <div className="row" role="radiogroup" aria-label={t("Which way")}>
@@ -613,6 +616,7 @@ function SyncChanges({
               onCancel={() => setSecretAsk(null)}
             />
           )}
+          {!busy && !secretAsk && !paused && push && <LookBeforePush domain={domain} />}
           {!busy && !secretAsk && !paused && (
             <div className="row">
               <button
@@ -825,17 +829,47 @@ function LiveBackups({ domain }: { domain: string }) {
     }
   }
 
+  const [nightly, setNightly] = useState<boolean | null>(null);
+  useEffect(() => {
+    wp.nightlyBackup(domain).then(setNightly, () => setNightly(false));
+  }, [domain]);
+
+  async function switchNightly(on: boolean) {
+    setError(null);
+    try {
+      setNightly(await wp.setNightlyBackup(domain, on));
+    } catch (e) {
+      setError(errorText(e));
+    }
+  }
+
   if (!list) return null;
   return (
     <div className="stack tight">
-      <p className="muted small">{t("Taken before each push: the live database and the files the push changed.")}</p>
+      <p className="muted small">{t("Taken before each push (the live database and the files the push changed), and every night when switched on (the live database).")}</p>
+      <div className="row wrap between centered">
+        <label className="row small">
+          <input type="checkbox" checked={nightly === true} disabled={nightly === null} onChange={(e) => void switchNightly(e.target.checked)} />
+          {t("Back up the live database every night at 2:30, keeping the newest 7")}
+        </label>
+        <button
+          type="button"
+          className="btn small"
+          disabled={busy !== null}
+          onClick={() => act("now", async () => void (await wp.liveBackupNow(domain)), t("The live database is backed up."))}
+        >
+          {busy === "now" ? t("Backing up…") : t("Back up now")}
+        </button>
+      </div>
       {list.length === 0 && <p className="muted small">{t("No backups yet.")}</p>}
       {list.map((b) => (
         <div key={b.id} className="list-row">
           <div className="stack tight">
             <span className="small">{when(b.created_at)}</span>
             <span className="muted small">
-              {size(b.bytes)} · {b.saved.length === 1 ? t("1 file") : t("{count} files", { count: b.saved.length })}
+              {b.kind === "nightly"
+                ? `${size(b.bytes)} · ${t("Nightly: database")}`
+                : `${size(b.bytes)} · ${b.saved.length === 1 ? t("1 file") : t("{count} files", { count: b.saved.length })}`}
             </span>
           </div>
           <div className="row">

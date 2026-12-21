@@ -114,9 +114,9 @@ pub fn capture(home: &Path, browser: &Path, domain: &str, url: &str) -> Result<P
         source,
     })?;
     let dest = file(home, domain);
-    let mut bytes = shoot(&dir, browser, url, 8_000)?;
+    let mut bytes = shoot(&dir, browser, url, 8_000, (1280, 800))?;
     if is_blank(&bytes) {
-        bytes = shoot(&dir, browser, url, 20_000)?;
+        bytes = shoot(&dir, browser, url, 20_000, (1280, 800))?;
         if is_blank(&bytes) {
             forget(home, domain);
             return Err(Error::Shell("the page came out blank".into()));
@@ -126,19 +126,43 @@ pub fn capture(home: &Path, browser: &Path, domain: &str, url: &str) -> Result<P
     Ok(dest)
 }
 
+/// A full-size PNG of the top `height` pixels of `url`, `width` wide, for
+/// comparing pages (Look before push). Uses the same browser and profile as
+/// site pictures, kept in `home`'s picture cache.
+pub fn page_picture(
+    home: &Path,
+    browser: &Path,
+    url: &str,
+    width: u32,
+    height: u32,
+) -> Result<Vec<u8>> {
+    shoot(&dir(home), browser, url, 10_000, (width, height))
+}
+
 /// One headless screenshot of `url`, letting the page load for `budget_ms`.
 ///
 /// A browser that quits at once without a picture has usually handed the
 /// page to another copy of itself still holding the profile; those are
 /// stopped and the picture is tried once more. The cache folder is made
 /// again before each try, in case it was cleaned away meanwhile.
-fn shoot(dir: &Path, browser: &Path, url: &str, budget_ms: u32) -> Result<Vec<u8>> {
+fn shoot(
+    dir: &Path,
+    browser: &Path,
+    url: &str,
+    budget_ms: u32,
+    size: (u32, u32),
+) -> Result<Vec<u8>> {
     static SHOT: AtomicU64 = AtomicU64::new(0);
     // A browser left from an earlier picture (or an earlier Stackyard) holds
     // the profile: a new one would hand the page to it and quit at once,
     // leaving no file. Once per run, and after every browser that had to be
     // stopped, those are ended first.
     static CHECKED: AtomicBool = AtomicBool::new(false);
+    // Two browsers on one profile hand pages to each other: one at a time.
+    static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _one = ONE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let profile = dir.join("profile");
     for attempt in 0..2 {
         std::fs::create_dir_all(dir).map_err(|source| Error::Io {
@@ -154,7 +178,7 @@ fn shoot(dir: &Path, browser: &Path, url: &str, budget_ms: u32) -> Result<Vec<u8
             SHOT.fetch_add(1, Ordering::Relaxed)
         ));
         let _ = std::fs::remove_file(&shot);
-        let timed_out = run_browser(browser, &profile, url, budget_ms, &shot)?;
+        let timed_out = run_browser(browser, &profile, url, budget_ms, size, &shot)?;
         if timed_out {
             CHECKED.store(false, Ordering::SeqCst);
         }
@@ -183,6 +207,7 @@ fn run_browser(
     profile: &Path,
     url: &str,
     budget_ms: u32,
+    (width, height): (u32, u32),
     shot: &Path,
 ) -> Result<bool> {
     let mut command = Command::new(browser);
@@ -198,7 +223,7 @@ fn run_browser(
         // separate profile may not trust yet.
         .arg("--ignore-certificate-errors")
         .arg(format!("--user-data-dir={}", profile.display()))
-        .arg("--window-size=1280,800")
+        .arg(format!("--window-size={width},{height}"))
         .arg(format!("--virtual-time-budget={budget_ms}"))
         .arg(format!("--screenshot={}", shot.display()))
         .arg(url)
@@ -400,7 +425,7 @@ mod tests {
         let browser = fake_browser(&tmp, "exit 0");
         // The cache folder is gone (cleaned away): it is made again.
         let cache = tmp.join("cache/thumbnails");
-        let err = shoot(&cache, &browser, "https://a.stack/", 100).unwrap_err();
+        let err = shoot(&cache, &browser, "https://a.stack/", 100, (1280, 800)).unwrap_err();
         assert!(
             err.to_string().contains("without taking a picture"),
             "{err}"
@@ -419,7 +444,7 @@ mod tests {
         );
         let cache = tmp.join("cache/thumbnails");
         assert_eq!(
-            shoot(&cache, &browser, "https://a.stack/", 100).unwrap(),
+            shoot(&cache, &browser, "https://a.stack/", 100, (1280, 800)).unwrap(),
             b"png"
         );
     }
