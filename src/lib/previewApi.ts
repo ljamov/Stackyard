@@ -819,6 +819,31 @@ const savedFiles = new Set<string>(["blog.stack"]);
       return typed ? typed.split(",").map((p) => p.trim()).filter(Boolean) : [];
     },
     aiTools: async () => aiTools,
+    aiSpend: async (days) => {
+      const per_day = Array.from({ length: days }, (_, i) => {
+        const day = new Date(Date.now() - (days - 1 - i) * 86_400_000).toISOString().slice(0, 10);
+        const cost = i % 6 === 5 ? 0 : 0.4 + ((i * 37) % 23) / 4;
+        return { day, cost, tokens: Math.round(cost * 900_000) };
+      });
+      const tokens = (m: number) => ({ input: 40_000 * m, output: 90_000 * m, cache_write: 400_000 * m, cache_read: 9_000_000 * m });
+      const rows = [
+        { site: "shop.stack", folder: "C:\\Sites\\shop", tool: "claude-code" as const, model: "claude-opus-5-6", tokens: tokens(3), cost: 18.42, sessions: 14 },
+        { site: "blog.stack", folder: "D:\\Sites\\blog", tool: "codex" as const, model: "gpt-6.2-sol", tokens: tokens(1), cost: 4.1, sessions: 5 },
+        { site: "shop.stack", folder: "C:\\Sites\\shop", tool: "claude-code" as const, model: "claude-haiku-5-5", tokens: tokens(0.5), cost: 0.21, sessions: 9 },
+        { site: null, folder: "C:\\Users\\me\\scratch", tool: "claude-code" as const, model: "claude-sonnet-5-6", tokens: tokens(0.8), cost: 2.66, sessions: 3 },
+      ];
+      return {
+        days,
+        rows,
+        per_day,
+        cost: per_day.reduce((a, d) => a + d.cost, 0),
+        tokens: tokens(5.3),
+        sessions: 31,
+        unpriced: [],
+        prices_checked: "2026-12-21",
+        sources: ["C:\\Users\\me\\.claude\\projects", "C:\\Users\\me\\.codex\\sessions"],
+      };
+    },
     checkAiTools: async () => {
       await new Promise((r) => setTimeout(r, 300));
       return (aiTools = aiTools.map((t) => {

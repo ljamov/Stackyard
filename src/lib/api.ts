@@ -1006,6 +1006,30 @@ export type FfmpegStatus = {
   version: string | null;
   installing: boolean;
 };
+export type AiTokens = { input: number; output: number; cache_write: number; cache_read: number };
+
+/** What Claude Code and Codex spent, read from their logs on this computer. */
+export type AiSpend = {
+  days: number;
+  rows: {
+    site: string | null;
+    folder: string;
+    tool: "claude-code" | "codex";
+    model: string;
+    tokens: AiTokens;
+    /** null when the model's price is not known. */
+    cost: number | null;
+    sessions: number;
+  }[];
+  per_day: { day: string; cost: number; tokens: number }[];
+  cost: number;
+  tokens: AiTokens;
+  sessions: number;
+  unpriced: string[];
+  prices_checked: string;
+  sources: string[];
+};
+
 export type AiTool = {
   id: string;
   name: string;
@@ -1091,6 +1115,8 @@ export interface Api {
   /** Opens the system's file picker for videos; empty when cancelled. */
   pickVideos(start?: string): Promise<string[]>;
   aiTools(): Promise<AiTool[]>;
+  /** Tokens and list-price cost of AI coding tools in the last `days` days. */
+  aiSpend(days: number): Promise<AiSpend>;
   /** Like aiTools, with the newest version of each from npm. */
   checkAiTools(): Promise<AiTool[]>;
   /** Installs a tool, or updates it to the newest version. */
@@ -1535,6 +1561,7 @@ const tauriApi: Api = {
     return Array.isArray(picked) ? picked : typeof picked === "string" ? [picked] : [];
   },
   aiTools: () => invoke("ai_tools"),
+  aiSpend: (days) => invoke("ai_spend", { days }),
   checkAiTools: () => invoke("ai_tools_check"),
   installAiTool: (id) => invoke("ai_tool_install", { id }),
   removeAiTool: (id) => invoke("ai_tool_remove", { id }),

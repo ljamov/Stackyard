@@ -10,6 +10,7 @@
 //! The tool's command (`claude`, `codex`...) is a shim in `<home>/bin` like
 //! `php` and `node`, leading back to `stackyard`, which runs the tool.
 
+pub mod spend;
 pub mod terminal;
 
 use std::ffi::OsString;
