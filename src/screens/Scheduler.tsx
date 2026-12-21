@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { api, errorText, type SchedulePreview, type Site, type Task, type TaskInput, type TaskRun } from "../lib/api";
 import { useT } from "../lib/i18n";
+import { useActive } from "../lib/tabLife";
 
 const PRESETS: { label: string; schedule: string }[] = [
   { label: "Every minute", schedule: "* * * * *" },
@@ -37,13 +38,18 @@ export function Scheduler() {
       .catch((e) => setError(errorText(e)));
   }, []);
 
-  // Runs start and end on their own; keep what is shown current.
+  // Runs start and end on their own; keep what is shown current, and rest
+  // behind other tabs or while the window is hidden.
+  const shown = useActive();
   useEffect(() => {
-    reload();
     api.listSites().then(setSites).catch(() => {});
+  }, []);
+  useEffect(() => {
+    if (!shown) return;
+    reload();
     const timer = setInterval(reload, 3000);
     return () => clearInterval(timer);
-  }, [reload]);
+  }, [reload, shown]);
 
   useEffect(() => {
     let current = true;
@@ -65,12 +71,12 @@ export function Scheduler() {
   }, [form.schedule]);
 
   useEffect(() => {
-    if (!logFor) return;
+    if (!logFor || !shown) return;
     const load = () => api.taskLog(logFor).then(setLog).catch(() => setLog([]));
     load();
     const timer = setInterval(load, 3000);
     return () => clearInterval(timer);
-  }, [logFor]);
+  }, [logFor, shown]);
 
   async function attempt(action: () => Promise<Task[]>) {
     try {

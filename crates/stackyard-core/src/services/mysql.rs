@@ -56,6 +56,9 @@ pub(super) fn spec(ctx: &Context) -> Result<ProcessSpec> {
     let mut args = server_args(ctx, &datadir);
     // X Protocol is rarely used locally; off saves a port and memory.
     args.push("--mysqlx=OFF".into());
+    // Query statistics nobody reads locally; off saves a good part of
+    // MySQL's memory.
+    args.push("--performance-schema=OFF".into());
     let mut spec = ctx.base_spec(args);
     spec.stop_with = clean_stop(ctx, &["mysqladmin.exe"]);
     Ok(spec)
@@ -96,6 +99,14 @@ pub(super) fn server_args(ctx: &Context, datadir: &Path) -> Vec<String> {
         format!("--datadir={}", slash(datadir)),
         format!("--port={}", ctx.ports[0]),
         "--bind-address=127.0.0.1".to_string(),
+        // Tuned for a computer's own sites, where speed matters more than
+        // surviving a power cut mid-second: the log is written at each
+        // commit and flushed to disk once a second, which makes imports and
+        // pulls from a live site many times faster. A crash of the server
+        // alone loses nothing.
+        "--innodb-flush-log-at-trx-commit=2".to_string(),
+        // Big .sql files from live sites carry long INSERT lines.
+        "--max-allowed-packet=256M".to_string(),
     ];
     if ctx.os == Os::Windows {
         args.push("--console".into());

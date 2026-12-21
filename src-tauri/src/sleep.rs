@@ -27,14 +27,14 @@ fn view(settings: &Settings) -> SleepView {
     }
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn sleep_settings() -> CmdResult<SleepView> {
     Ok(view(&Settings::load().map_err(err)?))
 }
 
 /// Saves the idle time and what keeps running; used from the next start of
 /// each service.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn set_sleep_settings(
     minutes: u32,
     keep_databases: bool,

@@ -77,12 +77,12 @@ fn view() -> CmdResult<StartupView> {
     })
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn startup_settings() -> CmdResult<StartupView> {
     view()
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn set_startup_settings(with_windows: bool, start_services: bool) -> CmdResult<StartupView> {
     if with_windows != self::with_windows() {
         set_with_windows(with_windows)?;

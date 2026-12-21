@@ -51,7 +51,7 @@ fn views(engine: &Engine) -> Vec<CustomView> {
         .collect()
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn custom_services(engine: State<'_, Arc<Engine>>) -> CmdResult<Vec<CustomView>> {
     require()?;
     Ok(views(&engine))
@@ -98,7 +98,7 @@ pub async fn custom_service_log(
 }
 
 /// Opens `services.d` in the file manager, with an example file the first time.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn open_custom_services_folder() -> CmdResult<String> {
     let dir = customsvc::prepare(&paths::home()).map_err(err)?;
     crate::sitetools::open_with_system(dir.as_os_str())?;

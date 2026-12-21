@@ -72,6 +72,20 @@ npm run build              # type-checks the interface and builds it
   the same rule and avoid heavy dependencies.
 - **Check every download.** Anything Stackyard downloads is verified against a published checksum
   before it is unpacked.
+- **Keep the window quick.** These rules keep Stackyard fast as it grows:
+  1. No command runs on the window's thread: every `#[tauri::command]` is `async` or
+     `#[tauri::command(async)]`. The few exceptions are listed in `src-tauri/src/command_rules.rs`, and a
+     test fails on any other.
+  2. Work that touches the disk, the network or other programs runs in `spawn_blocking` or a worker
+     thread, never while holding a lock the window needs.
+  3. Send an event when something changes rather than asking every few seconds. Where a screen must
+     ask, use `useActive()` so it rests behind other tabs and while the window is hidden, and no more
+     often than every 2 seconds.
+  4. Streams (terminal output, progress, logs) go out in batches of about one frame, with a size limit.
+  5. A big screen or library loads the first time it is opened (`React.lazy` or `import()`).
+  6. Lists that can pass a few hundred rows draw only the rows on screen.
+  7. A service or runtime starts nothing until it is used, and sleeps when idle where it can.
+  8. Release budgets: start in under 1 s, under 40 MB in the tray, installer under 15 MB.
 - **Stay on 127.0.0.1.** Services listen only on the local machine.
 
 By contributing you agree that your work is released under the

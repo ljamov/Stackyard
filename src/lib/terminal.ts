@@ -203,7 +203,6 @@ export async function makeScreen(events: ScreenEvents): Promise<Screen> {
     scrollback: SCROLLBACK,
     // A screen a program clears goes up into the lines above, not away.
     scrollOnEraseInDisplay: true,
-    smoothScrollDuration: 80,
     fastScrollSensitivity: 5,
     drawBoldTextInBrightColors: true,
     minimumContrastRatio: 4.5,
@@ -316,6 +315,34 @@ export function setFontSize(size: number) {
   publish();
 }
 
+const GPU_KEY = "stackyard.terminal.gpu";
+const onGpu = new WeakSet<Screen>();
+
+/**
+ * Draws `screen` with the graphics card (xterm.js's WebGL renderer), which
+ * keeps scrolling and fast output smooth. Only once the terminal is on the
+ * page and has a size: started in a hidden or detached host, the renderer
+ * measures the wrong pixel ratio. If the graphics card is missing or its
+ * context is lost, the terminal goes back to drawing with HTML, as before.
+ */
+async function drawWithGpu(screen: Screen) {
+  if (onGpu.has(screen) || !screen.host.isConnected || screen.host.clientWidth === 0) return;
+  try {
+    if (localStorage.getItem(GPU_KEY) === "off") return;
+  } catch {
+    // No storage: the default, on.
+  }
+  onGpu.add(screen);
+  try {
+    const { WebglAddon } = await import("@xterm/addon-webgl");
+    const gpu = new WebglAddon();
+    gpu.onContextLoss(() => gpu.dispose());
+    screen.term.loadAddon(gpu);
+  } catch {
+    // No WebGL2 here: HTML drawing stays.
+  }
+}
+
 /** Keeps `screen` sized to `container` while it is in it; returns the undo. */
 export function fitInto(screen: Screen, container: HTMLElement, focus = true): () => void {
   container.appendChild(screen.host);
@@ -326,6 +353,7 @@ export function fitInto(screen: Screen, container: HTMLElement, focus = true): (
     } catch {
       // Hidden for a moment; fits on the next change.
     }
+    void drawWithGpu(screen);
   };
   fitNow();
   const observer = new ResizeObserver(fitNow);

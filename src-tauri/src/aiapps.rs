@@ -15,25 +15,25 @@ fn program() -> CmdResult<PathBuf> {
     Ok(mcp::client_setup(&paths::home(), &cli).program)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn ai_apps() -> CmdResult<Vec<clients::AiAppStatus>> {
     let program = program().unwrap_or_else(|_| PathBuf::from("stackyard"));
     clients::status(&program).map_err(err)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn add_to_ai_app(id: String) -> CmdResult<clients::AiAppStatus> {
     clients::add(&id, &program()?).map_err(err)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn remove_from_ai_app(id: String) -> CmdResult<clients::AiAppStatus> {
     let program = program().unwrap_or_else(|_| PathBuf::from("stackyard"));
     clients::remove(&id, &program).map_err(err)
 }
 
 /// Adds Stackyard to every AI app found on this computer.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn add_to_all_ai_apps() -> CmdResult<Vec<clients::AiAppStatus>> {
     clients::add_to_all_found(&program()?).map_err(err)
 }

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, errorText, type ShareVisit, type WebhookReply } from "../lib/api";
 import { useT } from "../lib/i18n";
-import { useShown } from "../lib/tabLife";
+import { useActive } from "../lib/tabLife";
 
 function size(bytes: number) {
   if (bytes < 1024) return `${bytes} B`;
@@ -14,7 +14,7 @@ const statusClass = (status: number) => (status >= 500 ? "error" : status >= 400
 /** Every visit through the site's public link, live, with its headers and Send again. */
 export function ShareVisits({ domain }: { domain: string }) {
   const t = useT();
-  const shown = useShown();
+  const shown = useActive();
   const [visits, setVisits] = useState<ShareVisit[]>([]);
   const [open, setOpen] = useState<string | null>(null);
   const [replies, setReplies] = useState<Record<string, WebhookReply | string>>({});

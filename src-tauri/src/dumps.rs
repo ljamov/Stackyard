@@ -16,12 +16,12 @@ pub async fn dumps_list(host: Option<String>) -> Vec<Dump> {
     dumps::list(&paths::home(), 500, host.as_deref())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn dumps_clear() -> CmdResult<()> {
     dumps::clear(&paths::home()).map_err(err)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn dumps_catching() -> bool {
     dumps::catching(&paths::home())
 }

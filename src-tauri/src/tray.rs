@@ -237,7 +237,7 @@ pub(crate) fn set_update<R: Runtime>(app: &AppHandle<R>, version: Option<&str>) 
 }
 
 /// What the window was asked to do from the tray, once.
-#[tauri::command]
+#[tauri::command(async)]
 pub(crate) fn take_tray_action(tray: tauri::State<'_, Tray>) -> Option<String> {
     tray.action.lock().unwrap().take()
 }

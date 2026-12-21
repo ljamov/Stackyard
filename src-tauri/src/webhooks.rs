@@ -86,12 +86,12 @@ fn view(engine: &Engine) -> WebhookView {
     }
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn webhook_status(engine: State<'_, Arc<Engine>>) -> CmdResult<WebhookView> {
     Ok(view(&engine))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn webhook_switch(
     app: AppHandle,
     engine: State<'_, Arc<Engine>>,
@@ -133,7 +133,7 @@ pub fn webhook_set_forward(
     Ok(view(&engine))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn webhook_request(id: u64) -> CmdResult<Hook> {
     webhooks::requests(&paths::home())
         .into_iter()
@@ -151,7 +151,7 @@ pub async fn webhook_replay(id: u64) -> CmdResult<Reply> {
     .map_err(|e| e.to_string())?
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn webhook_clear(engine: State<'_, Arc<Engine>>) -> CmdResult<WebhookView> {
     webhooks::clear(&paths::home());
     Ok(view(&engine))

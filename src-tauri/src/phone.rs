@@ -62,7 +62,7 @@ fn view(port: Option<u16>) -> PhoneLink {
     }
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn phone_link(domain: String) -> CmdResult<PhoneLink> {
     let (site, _) = find_site(&domain)?;
     Ok(view(site.settings.lan_port))

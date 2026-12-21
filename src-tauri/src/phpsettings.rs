@@ -32,7 +32,7 @@ pub async fn set_php_setting(
     .map_err(|e| e.to_string())?
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn add_xdebug(version: String, file: String) -> CmdResult<PhpSettings> {
     phpconfig::add_xdebug(&paths::home(), &version, std::path::Path::new(&file)).map_err(err)
 }

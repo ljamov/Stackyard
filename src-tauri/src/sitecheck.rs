@@ -15,7 +15,7 @@ static WATCHES: Mutex<Option<HashMap<String, Watch>>> = Mutex::new(None);
 
 /// Starts or stops telling the window (`site-files-changed`) when the
 /// site's files are saved.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn preview_watch(app: AppHandle, domain: String, on: bool) -> CmdResult<()> {
     let mut guard = WATCHES.lock().unwrap_or_else(|e| e.into_inner());
     let watches = guard.get_or_insert_with(HashMap::new);
