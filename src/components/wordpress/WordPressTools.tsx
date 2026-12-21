@@ -6,7 +6,7 @@ import { useT } from "../../lib/i18n";
 import {
   wp,
   type WooView,
-  type WpCoreUpdate,
+  type WpUpdateItem,
   type WpDebug,
   type WpDiskUse,
   type WpEnvironment,
@@ -22,6 +22,7 @@ import { StagingTab } from "./Staging";
 import { Icon } from "../Icon";
 import { AutostartCheck, SiteDatabaseNotice, useSiteDatabase } from "../SiteDatabase";
 import { DatabaseCheck } from "./DatabaseCheck";
+import { UpdatesRun } from "./Updates";
 import { Keep, useBusy, useRememberedTab, useShown } from "../../lib/tabLife";
 import "../site-views.css";
 import { useProActive } from "../../lib/licence";
@@ -329,7 +330,8 @@ function OverviewTab({
   const t = useT();
   const { isOn } = useModules();
   const [disk, setDisk] = useState<WpDiskUse | null>(null);
-  const [update, setUpdate] = useState<WpCoreUpdate | null>(null);
+  const [updates, setUpdates] = useState<WpUpdateItem[] | null>(null);
+  const [updating, setUpdating] = useState<WpUpdateItem[] | null>(null);
   const action = useAction();
 
   useEffect(() => {
@@ -337,6 +339,9 @@ function OverviewTab({
   }, [site.domain]);
   const live = env?.live;
   const db = database.db;
+  const core = updates?.find((u) => u.kind === "core");
+  const plugins = updates?.filter((u) => u.kind === "plugin").length ?? 0;
+  const themes = updates?.filter((u) => u.kind === "theme").length ?? 0;
 
   const rows: [string, ReactNode][] = [
     [t("Site domain"), <span className="mono">{site.domain}</span>],
@@ -395,36 +400,61 @@ function OverviewTab({
           <button
             type="button"
             className="btn small"
-            disabled={action.busy !== null}
+            disabled={action.busy !== null || updating !== null}
             onClick={() =>
               action.run(
-                overview.wp_cli ? t("Checking for a new WordPress…") : t("Downloading WP-CLI, then checking for a new WordPress…"),
-                () => wp.coreUpdate(site.domain),
+                overview.wp_cli ? t("Checking WordPress, plugins and themes for updates…") : t("Downloading WP-CLI, then checking for updates…"),
+                () => wp.updates(site.domain, true),
                 (u) => {
-                  setUpdate(u);
-                  return u.available ? null : t("WordPress is up to date.");
+                  setUpdates(u);
+                  return u.length ? null : t("WordPress, its plugins and themes are up to date.");
                 },
               )
             }
           >
-            {t("Check for a WordPress update")}
+            {t("Check for updates")}
           </button>
-          {update?.available && (
-            <button
-              type="button"
-              className="btn small primary"
-              disabled={action.busy !== null}
-              onClick={() =>
-                action.run(t("Updating WordPress…"), () => wp.updateCore(site.domain), () => {
-                  setUpdate(null);
-                  return t("WordPress is updated.");
-                })
-              }
-            >
-              {t("Update to WordPress {version}", { version: update.available })}
-            </button>
+          {updates && updates.length > 0 && !updating && (
+            <>
+              {core && (
+                <button type="button" className="btn small" disabled={action.busy !== null} onClick={() => setUpdating([core])}>
+                  {t("Update to WordPress {version}", { version: core.to })}
+                </button>
+              )}
+              <button type="button" className="btn small primary" disabled={action.busy !== null} onClick={() => setUpdating([...updates, translations(t)])}>
+                {t("Update everything ({count})", { count: updates.length })}
+              </button>
+            </>
           )}
         </div>
+        {updates && updates.length > 0 && !updating && (
+          <p className="muted small">
+            {[
+              core && t("WordPress {from} → {to}", { from: core.from, to: core.to }),
+              plugins > 0 && t("{count} plugins", { count: plugins }),
+              themes > 0 && t("{count} themes", { count: themes }),
+            ]
+              .filter(Boolean)
+              .join(" · ")}
+            {". "}
+            {t("Update everything also brings the translations up to date, and runs WooCommerce's database update after WooCommerce.")}
+          </p>
+        )}
+        {updating && (
+          <UpdatesRun
+            domain={site.domain}
+            items={updating}
+            onFinished={() => {
+              extensionLists.delete(`${site.domain}|plugin`);
+              extensionLists.delete(`${site.domain}|theme`);
+              void wp
+                .updates(site.domain, false)
+                .then(setUpdates)
+                .catch(() => {});
+            }}
+            onClose={() => setUpdating(null)}
+          />
+        )}
         {action.status}
       </section>
       <div className="wp-side">
@@ -487,6 +517,7 @@ function ExtensionsTab({ site, kind, wpCli, blockTheme }: { site: Site; kind: Wp
   const [filter, setFilter] = useState<Filter>("all");
   const [search, setSearch] = useState("");
   const [slug, setSlug] = useState("");
+  const [updating, setUpdating] = useState<WpUpdateItem[] | null>(null);
   const action = useAction();
   const word = kind === "plugin" ? t("plugins") : t("themes");
 
@@ -530,10 +561,21 @@ function ExtensionsTab({ site, kind, wpCli, blockTheme }: { site: Site; kind: Wp
   }, [key]);
 
   const change = (name: string, act: "activate" | "deactivate" | "update" | "delete", label: string) =>
-    action.run(label, () => wp.changeExtension(site.domain, kind, name, act), (l) => {
-      keep(l);
-      return null;
-    });
+    act === "update"
+      ? startUpdates(name)
+      : action.run(label, () => wp.changeExtension(site.domain, kind, name, act), (l) => {
+          keep(l);
+          return null;
+        });
+
+  /** Updates one (`*`: all) with the step-by-step view: download size, speed, time left, Continue. */
+  async function startUpdates(name: string) {
+    const all = await action.run(t("Getting the updates ready…"), () => wp.updates(site.domain, false, kind));
+    if (!all) return;
+    const items = all.filter((i) => name === "*" || i.name === name);
+    if (items.length) setUpdating(items);
+    else action.setError(t("WordPress no longer lists an update for it; check for updates again."));
+  }
 
   async function install(activate: boolean) {
     const s = slug.trim();
@@ -565,7 +607,7 @@ function ExtensionsTab({ site, kind, wpCli, blockTheme }: { site: Site; kind: Wp
     ["inactive", t("Inactive")],
     ["updates", t("Update available")],
   ];
-  const disabled = action.busy !== null;
+  const disabled = action.busy !== null || updating !== null;
 
   return (
     <div className="stack">
@@ -632,6 +674,14 @@ function ExtensionsTab({ site, kind, wpCli, blockTheme }: { site: Site; kind: Wp
         </div>
       )}
       {action.status}
+      {updating && (
+        <UpdatesRun
+          domain={site.domain}
+          items={updating}
+          onFinished={() => void wp.extensions(site.domain, kind, false).then(keep).catch(() => {})}
+          onClose={() => setUpdating(null)}
+        />
+      )}
       {list && shown.length === 0 && <p className="muted small">{t("Nothing to show.")}</p>}
       {kind === "plugin" ? (
         <div className="wp-plugins">
@@ -793,6 +843,11 @@ function ThemeCard({
       </div>
     </div>
   );
+}
+
+/** The last step of Update everything: every language pack of WordPress, its plugins and themes. */
+function translations(t: T): WpUpdateItem {
+  return { kind: "translations", name: "translations", title: t("Translations"), from: "", to: "", package: null };
 }
 
 function newPassword() {

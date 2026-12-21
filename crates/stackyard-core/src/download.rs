@@ -191,6 +191,170 @@ impl Http {
     }
 }
 
+/// Waits before asking again for the rest of a download that broke off.
+#[cfg(not(test))]
+const RESUME_WAITS: [Duration; 5] = [
+    Duration::from_secs(2),
+    Duration::from_secs(5),
+    Duration::from_secs(10),
+    Duration::from_secs(20),
+    Duration::from_secs(30),
+];
+#[cfg(test)]
+const RESUME_WAITS: [Duration; 5] = [Duration::from_millis(10); 5];
+
+/// How long one request may take to send its body: one that stalls is
+/// given up and asked again from where it got to.
+const RESUME_REQUEST: Duration = Duration::from_secs(120);
+
+impl Http {
+    /// Downloads `url` to `dest` and goes on where it broke off: a dropped
+    /// or stalled connection asks for the rest (an HTTP range) a few times
+    /// with growing waits, and what came stays in `dest` + `.part`, so a
+    /// later call, after a stop or a failure, goes on from there too.
+    /// `progress` gets (bytes so far, total if known) and returns `false`
+    /// to stop. No checksum: the caller checks the file.
+    pub fn download_resumable(
+        &self,
+        url: &str,
+        dest: &Path,
+        progress: &mut dyn FnMut(u64, Option<u64>) -> bool,
+    ) -> Result<()> {
+        let io = |source| Error::Io {
+            path: dest.to_owned(),
+            source,
+        };
+        if let Some(parent) = dest.parent() {
+            std::fs::create_dir_all(parent).map_err(io)?;
+        }
+        let part = with_suffix(dest, ".part");
+        let mut waits = RESUME_WAITS.iter();
+        loop {
+            let tried = self.resume_once(url, &part, progress);
+            match tried {
+                Ok(()) => return std::fs::rename(&part, dest).map_err(io),
+                Err(Resume::Stopped) => {
+                    return Err(Error::Download {
+                        url: url.to_string(),
+                        message: "stopped".into(),
+                    })
+                }
+                Err(Resume::Fatal(e)) => return Err(e),
+                Err(Resume::Again(e)) => match waits.next() {
+                    Some(wait) => std::thread::sleep(*wait),
+                    None => return Err(e),
+                },
+            }
+        }
+    }
+
+    fn resume_once(
+        &self,
+        url: &str,
+        part: &Path,
+        progress: &mut dyn FnMut(u64, Option<u64>) -> bool,
+    ) -> std::result::Result<(), Resume> {
+        let io = |source| {
+            Resume::Fatal(Error::Io {
+                path: part.to_owned(),
+                source,
+            })
+        };
+        let have = std::fs::metadata(part).map(|m| m.len()).unwrap_or(0);
+        let mut request = self
+            .agent
+            .get(url)
+            .config()
+            .timeout_recv_body(Some(RESUME_REQUEST))
+            .build();
+        if have > 0 {
+            request = request.header("Range", &format!("bytes={have}-"));
+        }
+        let mut response = match request.call() {
+            Ok(response) => response,
+            // Asked for bytes past the end: the part is the whole file.
+            Err(ureq::Error::StatusCode(416)) if have > 0 => return Ok(()),
+            Err(ureq::Error::StatusCode(code)) if code < 500 && code != 408 && code != 429 => {
+                return Err(Resume::Fatal(download_error(
+                    url,
+                    ureq::Error::StatusCode(code),
+                )))
+            }
+            Err(e) => return Err(Resume::Again(download_error(url, e))),
+        };
+        let partial = response.status().as_u16() == 206;
+        let header = |name: &str| {
+            response
+                .headers()
+                .get(name)
+                .and_then(|v| v.to_str().ok())
+                .map(str::to_string)
+        };
+        // `bytes 100-999/1000` → 1000.
+        let total = if partial {
+            header("content-range")
+                .and_then(|r| r.rsplit_once('/').and_then(|(_, t)| t.trim().parse().ok()))
+        } else {
+            header("content-length").and_then(|l| l.trim().parse().ok())
+        };
+        let mut file = if partial {
+            std::fs::OpenOptions::new()
+                .append(true)
+                .open(part)
+                .map_err(io)?
+        } else {
+            File::create(part).map_err(io)?
+        };
+        let mut done = if partial { have } else { 0 };
+        if !progress(done, total) {
+            return Err(Resume::Stopped);
+        }
+        let mut reader = response.body_mut().as_reader();
+        let mut buf = vec![0; 64 * 1024];
+        let mut last_report = Instant::now();
+        loop {
+            let n = match reader.read(&mut buf) {
+                Ok(0) => break,
+                Ok(n) => n,
+                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+                Err(e) => {
+                    let _ = file.sync_all();
+                    return Err(Resume::Again(Error::Download {
+                        url: url.to_string(),
+                        message: e.to_string(),
+                    }));
+                }
+            };
+            file.write_all(&buf[..n]).map_err(io)?;
+            done += n as u64;
+            if last_report.elapsed() >= Duration::from_millis(100) {
+                last_report = Instant::now();
+                if !progress(done, total) {
+                    let _ = file.sync_all();
+                    return Err(Resume::Stopped);
+                }
+            }
+        }
+        file.sync_all().map_err(io)?;
+        if total.is_some_and(|t| done < t) {
+            return Err(Resume::Again(Error::Download {
+                url: url.to_string(),
+                message: format!("the connection closed after {done} bytes"),
+            }));
+        }
+        progress(done, total);
+        Ok(())
+    }
+}
+
+/// Why one request of [`Http::download_resumable`] ended early.
+enum Resume {
+    Stopped,
+    /// Worth asking again for the rest.
+    Again(Error),
+    Fatal(Error),
+}
+
 /// SHA-256 of a file on disk, as lowercase hex.
 pub fn sha256_file(path: &Path) -> Result<String> {
     file_checksum(path, &"0".repeat(64))
@@ -377,6 +541,66 @@ mod tests {
         );
         assert_eq!(find_checksum(&list, "node-v22.1.0-linux-x64"), None);
         assert_eq!(find_checksum("nothex  a.zip", "a.zip"), None);
+    }
+
+    #[test]
+    fn goes_on_where_a_download_broke_off() {
+        use std::io::{BufRead, BufReader};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let body = b"0123456789".to_vec();
+        let ranges = std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+        let seen_ranges = ranges.clone();
+        std::thread::spawn(move || {
+            for (round, stream) in listener.incoming().enumerate() {
+                let mut stream = stream.unwrap();
+                let mut reader = BufReader::new(stream.try_clone().unwrap());
+                let mut range = String::new();
+                loop {
+                    let mut line = String::new();
+                    if reader.read_line(&mut line).unwrap_or(0) == 0 || line == "\r\n" {
+                        break;
+                    }
+                    if let Some(v) = line.to_ascii_lowercase().strip_prefix("range:") {
+                        range = v.trim().to_string();
+                    }
+                }
+                seen_ranges.lock().unwrap().push(range.clone());
+                if round == 0 {
+                    // Promises ten bytes, sends four, hangs up.
+                    let _ = write!(
+                        stream,
+                        "HTTP/1.1 200 OK\r\nContent-Length: 10\r\nConnection: close\r\n\r\n0123"
+                    );
+                    continue;
+                }
+                let from: usize = range
+                    .trim_start_matches("bytes=")
+                    .trim_end_matches('-')
+                    .parse()
+                    .unwrap();
+                let _ = write!(
+                    stream,
+                    "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes {from}-9/10\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    10 - from
+                );
+                let _ = stream.write_all(&body[from..]);
+            }
+        });
+        let dest = crate::testutil::tempdir().join("plugin.zip");
+        let mut last = (0, None);
+        Http::new()
+            .download_resumable(&format!("http://{addr}/plugin.zip"), &dest, &mut |d, t| {
+                last = (d, t);
+                true
+            })
+            .unwrap();
+        assert_eq!(std::fs::read(&dest).unwrap(), b"0123456789");
+        assert_eq!(last, (10, Some(10)));
+        assert_eq!(
+            *ranges.lock().unwrap(),
+            vec!["".to_string(), "bytes=4-".to_string()]
+        );
     }
 
     #[test]

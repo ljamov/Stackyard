@@ -12,6 +12,21 @@ use stackyard_core::wordpress::{
 };
 
 use crate::{err, sitetools::find_site, CmdResult};
+use stackyard_core::wordpress::update::{self, UpdateItem, UpdateProgress, UpdateRun};
+use std::sync::atomic::{AtomicBool, Ordering};
+use tauri::{AppHandle, Emitter};
+
+/// Set by Stop while updates run.
+static UPDATES_STOP: AtomicBool = AtomicBool::new(false);
+static UPDATES_BUSY: AtomicBool = AtomicBool::new(false);
+
+/// How far along a site's updates are, for `wp-update-progress`.
+#[derive(Clone, Serialize)]
+struct UpdateEvent {
+    domain: String,
+    #[serde(flatten)]
+    progress: UpdateProgress,
+}
 
 async fn blocking<T: Send + 'static>(
     work: impl FnOnce() -> CmdResult<T> + Send + 'static,
@@ -60,6 +75,66 @@ pub async fn wp_core_update(domain: String) -> CmdResult<CoreUpdate> {
 #[tauri::command]
 pub async fn wp_update_core(domain: String) -> CmdResult<()> {
     with_site(domain, wordpress::update_core).await
+}
+
+/// Every update the site has: WordPress, plugins and themes, or only
+/// those of one `kind`.
+#[tauri::command]
+pub async fn wp_updates(
+    domain: String,
+    check: bool,
+    kind: Option<Kind>,
+) -> CmdResult<Vec<UpdateItem>> {
+    with_site(domain, move |home, wp| match kind {
+        Some(kind) => update::extension_updates(home, wp, kind, check),
+        None => update::available_updates(home, wp, check),
+    })
+    .await
+}
+
+/// Makes the updates one after another, telling `wp-update-progress` how
+/// far along each is. A download that breaks off goes on where it stopped,
+/// here or the next time these updates run.
+#[tauri::command]
+pub async fn wp_run_updates(
+    app: AppHandle,
+    domain: String,
+    items: Vec<UpdateItem>,
+) -> CmdResult<UpdateRun> {
+    if UPDATES_BUSY.swap(true, Ordering::SeqCst) {
+        return Err("updates are already running; wait for them or stop them first".into());
+    }
+    UPDATES_STOP.store(false, Ordering::SeqCst);
+    let name = domain.clone();
+    let result = with_site(domain, move |home, wp| {
+        let mut last = std::time::Instant::now() - std::time::Duration::from_secs(1);
+        let mut stage = None;
+        Ok(update::run_updates(home, wp, &items, &mut |progress| {
+            // Ten a second at most, and every new step.
+            let key = (progress.index, progress.stage);
+            if stage != Some(key) || last.elapsed().as_millis() >= 100 {
+                stage = Some(key);
+                last = std::time::Instant::now();
+                let _ = app.emit(
+                    "wp-update-progress",
+                    UpdateEvent {
+                        domain: name.clone(),
+                        progress,
+                    },
+                );
+            }
+            !UPDATES_STOP.load(Ordering::SeqCst)
+        }))
+    })
+    .await;
+    UPDATES_BUSY.store(false, Ordering::SeqCst);
+    result
+}
+
+/// Stops running updates: a download at once, an install once it is done.
+#[tauri::command]
+pub fn wp_updates_stop() {
+    UPDATES_STOP.store(true, Ordering::SeqCst);
 }
 
 #[tauri::command]

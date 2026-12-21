@@ -41,6 +41,15 @@ export type WpDbReport = {
 export type WpDiskUse = { total: number; uploads: number; plugins: number; themes: number; database: number | null };
 export type WpCoreUpdate = { current: string | null; available: string | null };
 export type WpKind = "plugin" | "theme";
+export type WpUpdateKind = "core" | "plugin" | "theme" | "translations";
+/** One update to make; `package` is the zip to download, when WordPress knows it. */
+export type WpUpdateItem = { kind: WpUpdateKind; name: string; title: string; from: string; to: string; package: string | null };
+export type WpUpdateStage = "download" | "install" | "database" | "check";
+/** How far along a run of updates is: update `index` of `count`, and bytes downloaded of the package's size (0 = unknown). */
+export type WpUpdateProgress = { domain: string; index: number; count: number; name: string; title: string; stage: WpUpdateStage; done: number; total: number };
+export type WpUpdateResult = { kind: WpUpdateKind; name: string; ok: boolean; error: string | null; notes: string[] };
+/** A result for each update tried, in order; those after a stop have none. */
+export type WpUpdateRun = { results: WpUpdateResult[]; stopped: boolean };
 export type WpExtension = {
   name: string;
   title: string;
@@ -192,7 +201,16 @@ export type WpChangeList = {
   target_new_posts: number;
   staging_new_users: number;
 };
-export type WpMergeChoice = { level: WpMergeLevel; files: string[]; switches: string[]; settings: string[] };
+export type WpMergeChoice = {
+  level: WpMergeLevel;
+  files: string[];
+  switches: string[];
+  settings: string[];
+  /** An Everything push only: go ahead although posts or comments changed on the live site, replacing them. */
+  replace_live_content?: boolean;
+};
+/** A push that broke off half-way (the connection dropped, or Stop): what was sent stays on the live site. */
+export type WpPausedPush = { backup: string; started_at: number; paused_at: number; level: WpMergeLevel; to_send: number; sent: number; error: string };
 export type WpMerged = { snapshot: string; files: number; switches: number; settings: number; notes: string[] };
 export type WpPostSummary = { id: number; title: string; post_type: string; status: string; slug: string; modified: string };
 export type WpExisting = "update" | "skip" | "new";
@@ -270,6 +288,12 @@ export interface WpApi {
   diskUse(domain: string): Promise<WpDiskUse>;
   coreUpdate(domain: string): Promise<WpCoreUpdate>;
   updateCore(domain: string): Promise<void>;
+  /** Every update the site has: WordPress, then plugins, then themes. `check` asks wordpress.org now. */
+  updates(domain: string, check: boolean, kind?: WpKind | null): Promise<WpUpdateItem[]>;
+  /** Makes the updates one after another; a download that broke off goes on where it stopped next time. */
+  runUpdates(domain: string, items: WpUpdateItem[]): Promise<WpUpdateRun>;
+  updatesStop(): Promise<void>;
+  onUpdateProgress(handler: (p: WpUpdateProgress) => void): Promise<() => void>;
   /** `checkUpdates` asks wordpress.org for new versions (a few seconds); without it the list shows what WordPress last found. */
   extensions(domain: string, kind: WpKind, checkUpdates: boolean): Promise<WpExtension[]>;
   /** A theme's own picture as a data: URL. */
@@ -345,6 +369,12 @@ export interface WpApi {
   syncChanges(domain: string, way: WpWay): Promise<WpSyncChanges>;
   /** `confirm` is the main site's name, typed for an Everything push. */
   push(domain: string, choice: WpMergeChoice, confirm: string): Promise<WpPushed>;
+  /** The push of this copy that paused half-way, if one did. */
+  pushPaused(domain: string): Promise<WpPausedPush | null>;
+  /** Sends the rest of a paused push, then finishes it. */
+  pushContinue(domain: string): Promise<WpPushed>;
+  /** Puts the live site back as it was before a paused push. */
+  pushPutBack(domain: string): Promise<void>;
   /** How this copy reaches its live site; with the plugin, whether its code still works. */
   liveLink(domain: string): Promise<WpLiveLink>;
   /** Saves a new Stackyard Connect code in place of the one that stopped working. */
@@ -380,6 +410,10 @@ const tauriWp: WpApi = {
   diskUse: (domain) => invoke("wp_disk_use", { domain }),
   coreUpdate: (domain) => invoke("wp_core_update", { domain }),
   updateCore: (domain) => invoke("wp_update_core", { domain }),
+  updates: (domain, check, kind) => invoke("wp_updates", { domain, check, kind: kind ?? null }),
+  runUpdates: (domain, items) => invoke("wp_run_updates", { domain, items }),
+  updatesStop: () => invoke("wp_updates_stop"),
+  onUpdateProgress: (handler) => listen<WpUpdateProgress>("wp-update-progress", (e) => handler(e.payload)),
   extensions: (domain, kind, checkUpdates) => invoke("wp_extensions", { domain, kind, checkUpdates }),
   themeScreenshot: (domain, theme) => invoke("wp_theme_screenshot", { domain, theme }),
   changeExtension: (domain, kind, name, action) => invoke("wp_change_extension", { domain, kind, name, action }),
@@ -440,6 +474,9 @@ const tauriWp: WpApi = {
   postsMove: (source, target, choice) => invoke("pro_wp_posts_move", { source, target, choice }),
   syncChanges: (domain, way) => invoke("pro_wp_sync_changes", { domain, way }),
   push: (domain, choice, confirm) => invoke("pro_wp_push", { domain, choice, confirm }),
+  pushPaused: (domain) => invoke("pro_wp_push_paused", { domain }),
+  pushContinue: (domain) => invoke("pro_wp_push_continue", { domain }),
+  pushPutBack: (domain) => invoke("pro_wp_push_put_back", { domain }),
   openLive: (domain, admin) => invoke("pro_wp_open_live", { domain, admin }),
   liveLink: (domain) => invoke("pro_wp_live_link", { domain }),
   liveSetCode: (domain, code) => invoke("pro_wp_live_set_code", { domain, code }),
@@ -505,6 +542,49 @@ function mockWp(): WpApi {
     diskUse: async () => ({ total: 1.9e9, uploads: 1.6e9, plugins: 1.8e8, themes: 2.1e7, database: 4.2e7 }),
     coreUpdate: async () => ({ current: "6.8.3", available: null }),
     updateCore: async () => wait(),
+    updates: async (_d, _check, only) => {
+      const items: WpUpdateItem[] = only
+        ? []
+        : [{ kind: "core", name: "wordpress", title: "WordPress", from: "6.8.3", to: "6.9", package: "https://downloads.wordpress.org/release/wordpress-6.9.zip" }];
+      for (const [kind, all] of [
+        ["plugin", plugins],
+        ["theme", themes],
+      ] as const)
+        if (!only || only === kind)
+        for (const e of all)
+          if (e.update === "available")
+            items.push({ kind, name: e.name, title: e.title, from: e.version, to: e.update_version ?? "", package: `https://downloads.wordpress.org/${kind}/${e.name}.zip` });
+      return items;
+    },
+    runUpdates: async (domain, items) => {
+      updatesStopped = false;
+      const results: WpUpdateResult[] = [];
+      for (const [index, item] of items.entries()) {
+        const total = item.kind === "core" ? 3.1e7 : 4.2e6;
+        const say = (stage: WpUpdateStage, done = 0) =>
+          updateHandlers.forEach((h) => h({ domain, index, count: items.length, name: item.name, title: item.title, stage, done, total: stage === "download" ? total : 0 }));
+        for (let done = 0; done <= total; done += total / 12) {
+          if (updatesStopped) return { results, stopped: true };
+          say("download", done);
+          await wait(120);
+        }
+        say("install");
+        await wait(700);
+        if (item.kind === "core" || item.name === "woocommerce") {
+          say("database");
+          await wait(500);
+        }
+        results.push({ kind: item.kind, name: item.name, ok: true, error: null, notes: [] });
+      }
+      return { results, stopped: false };
+    },
+    updatesStop: async () => {
+      updatesStopped = true;
+    },
+    onUpdateProgress: async (handler) => {
+      updateHandlers.push(handler);
+      return () => updateHandlers.splice(updateHandlers.indexOf(handler), 1);
+    },
     extensions: async (_d, kind, checkUpdates) => {
       if (checkUpdates) await wait(900);
       return list(kind).map((e) => ({ ...e }));
@@ -898,6 +978,20 @@ function mockWp(): WpApi {
       liveBackups.unshift({ id: `${Date.now()}`, domain, created_at: Date.now() / 1000, database: ["database/wp_options.sql.gz"], saved: choice.files, added: [], bytes: 3.2e8 });
       return { backup: liveBackups[0].id, files: choice.files.length, switches: choice.switches.length, settings: choice.settings.length, site_answers: true, notes: [] };
     },
+    pushPaused: async () => pausedMock,
+    pushContinue: async (domain) => {
+      const paused = pausedMock;
+      for (let i = paused?.sent ?? 0; i <= (paused?.to_send ?? 0); i += 9) {
+        for (const h of syncHandlers) h({ domain, stage: "files", message: `Sent ${i} of ${paused?.to_send}`, done: i, total: paused?.to_send ?? 0 });
+        await wait(150);
+      }
+      pausedMock = null;
+      return { backup: paused?.backup ?? "", files: paused?.to_send ?? 0, switches: 0, settings: 0, site_answers: true, notes: [] };
+    },
+    pushPutBack: async () => {
+      await wait(1200);
+      pausedMock = null;
+    },
     pull: async (domain, choice) => {
       const steps: [WpCloneStage, string][] = [
         ["connecting", "Connecting to the live server…"],
@@ -981,6 +1075,21 @@ function mockWp(): WpApi {
 }
 
 const syncHandlers: ((p: WpSyncProgress) => void)[] = [];
+const updateHandlers: ((p: WpUpdateProgress) => void)[] = [];
+/** In the preview, `?paused` shows a push that broke off half-way. */
+let pausedMock: WpPausedPush | null =
+  typeof location !== "undefined" && new URLSearchParams(location.search).has("paused")
+    ? {
+        backup: "1766330000",
+        started_at: Date.now() / 1000 - 600,
+        paused_at: Date.now() / 1000 - 300,
+        level: "settings",
+        to_send: 119,
+        sent: 38,
+        error: "sent 38 of 119 files; 5 failed (wp-content/themes/delo-higiena/page-b2b.php: the server stopped answering)",
+      }
+    : null;
+let updatesStopped = false;
 let liveLinkMock: WpLiveLink = {
   kind: "plugin",
   connection: "live0001",

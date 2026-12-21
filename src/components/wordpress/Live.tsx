@@ -13,6 +13,7 @@ import {
   type WpMergeChoice,
   type WpMergeLevel,
   type WpPulled,
+  type WpPausedPush,
   type WpPushed,
   type WpSyncChanges,
   type WpSyncProgress,
@@ -327,6 +328,10 @@ function SyncChanges({
   const [settings, setSettings] = useState<Set<string>>(new Set());
   const [level, setLevel] = useState<WpMergeLevel>("code");
   const [typed, setTyped] = useState("");
+  // An Everything push over live posts and comments that changed, ticked by hand.
+  const [replaceLive, setReplaceLive] = useState(false);
+  // A push that broke off half-way: what was sent stays, Continue sends the rest.
+  const [paused, setPaused] = useState<WpPausedPush | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   useBusy(busy !== null);
   const [error, setError] = useState<string | null>(null);
@@ -339,6 +344,14 @@ function SyncChanges({
   const [took, setTook] = useState<number | null>(null);
   const push = way === "push";
   const name = main.split(".")[0];
+
+  const lookForPaused = () => {
+    if (push)
+      wp.pushPaused(domain)
+        .then(setPaused)
+        .catch(() => setPaused(null));
+  };
+  useEffect(lookForPaused, [domain, push]);
 
   async function work<R>(label: string, job: () => Promise<R>): Promise<R | undefined> {
     setBusy(label);
@@ -378,6 +391,7 @@ function SyncChanges({
       files: [...files],
       switches: level === "everything" ? [] : [...switches],
       settings: level === "settings" ? [...settings] : [],
+      replace_live_content: push && level === "everything" && replaceLive,
     };
   }
   // Pushing files that look like secrets waits for a yes.
@@ -406,7 +420,7 @@ function SyncChanges({
       if (done) {
         setPushed(done);
         setList(null);
-      }
+      } else lookForPaused();
     } else {
       const done = await work(t("Pulling…"), () => wp.pull(domain, choice));
       if (done) {
@@ -417,7 +431,29 @@ function SyncChanges({
   }
 
   const nothing = list && list.files.length === 0 && list.switches.length === 0 && list.settings.length === 0;
-  const contentBlocks = push && level === "everything" && list?.live_content_changed;
+  const contentChanged = push && level === "everything" && list?.live_content_changed;
+  const contentBlocks = contentChanged && !replaceLive;
+
+  async function goOn() {
+    setTook(null);
+    const began = Date.now();
+    const done = await work(t("Going on with the push…"), () => wp.pushContinue(domain));
+    setTook((Date.now() - began) / 1000);
+    if (done) {
+      setPaused(null);
+      setPushed(done);
+      setList(null);
+    } else lookForPaused();
+  }
+
+  async function putBack() {
+    const done = await work(t("Putting the live site back…"), () => wp.pushPutBack(domain).then(() => true));
+    if (done) {
+      setPaused(null);
+      setPushed(null);
+      setUndone(true);
+    } else lookForPaused();
+  }
   const other = push ? t("the live site") : domain;
 
   return (
@@ -427,7 +463,32 @@ function SyncChanges({
           ? t("Lists what changed on {site} since it was last in step with the live site. A backup of the live site is taken first, and the live site shows a maintenance page while it changes.", { site: domain })
           : t("Lists what changed on the live site since {site} was last in step with it. A snapshot of {site} is taken first, so the pull can be undone.", { site: domain })}
       </p>
-      {!list && !busy && (
+      {paused && !busy && (
+        <div className="stack tight wp-paused" role="alert">
+          <p className="warn small">
+            <strong>{t("A push paused half-way.")}</strong>{" "}
+            {t("{sent} of {total} files are on the live site, {left} still to send. Paused {date}.", {
+              sent: paused.sent,
+              total: paused.to_send,
+              left: Math.max(0, paused.to_send - paused.sent),
+              date: when(paused.paused_at),
+            })}
+          </p>
+          {paused.error && <p className="muted small">{paused.error}</p>}
+          <p className="muted small">
+            {t("The live site shows its maintenance page (WordPress lifts it by itself after 10 minutes). Continue sends only what is missing, then finishes the push; Put back restores the backup taken before it.")}
+          </p>
+          <div className="row wrap">
+            <button type="button" className="btn primary" onClick={() => void goOn()}>
+              {t("Continue the push")}
+            </button>
+            <button type="button" className="btn" onClick={() => void putBack()}>
+              {t("Put the live site back")}
+            </button>
+          </div>
+        </div>
+      )}
+      {!list && !busy && !paused && (
         <div className="row">
           <button type="button" className="btn primary" onClick={find}>
             {t("Find the changes")}
@@ -514,11 +575,18 @@ function SyncChanges({
 
           {level === "everything" && push && (
             <div className="stack tight">
-              {contentBlocks ? (
-                <p className="warn small">
-                  {t("Posts or comments changed on the live site since {date}. Pushing everything would lose them: pull from live first, or move single posts instead.", { date: when(list.base_at) })}
-                </p>
-              ) : (
+              {contentChanged && (
+                <>
+                  <p className="warn small">
+                    {t("Posts or comments changed on the live site since {date}. Pushing everything would replace them with this copy's: pull from live first, or move single posts instead.", { date: when(list.base_at) })}
+                  </p>
+                  <label className="row small">
+                    <input type="checkbox" checked={replaceLive} onChange={(e) => setReplaceLive(e.target.checked)} />
+                    <span>{t("Replace them: push this copy's posts and comments anyway. The backup taken first keeps the live ones.")}</span>
+                  </label>
+                </>
+              )}
+              {!contentBlocks && (
                 <label className="stack tight small">
                   {t("Type {name} to confirm.", { name })}
                   <input value={typed} onChange={(e) => setTyped(e.target.value)} />
@@ -545,7 +613,7 @@ function SyncChanges({
               onCancel={() => setSecretAsk(null)}
             />
           )}
-          {!busy && !secretAsk && (
+          {!busy && !secretAsk && !paused && (
             <div className="row">
               <button
                 type="button"
