@@ -4,6 +4,30 @@ Each release has a section headed `## <version>`. The Installers workflow puts t
 version it builds into the release notes and into `latest.json`, so the app shows it next to the
 Update button, and the app shows its own version's section after it updates.
 
+## 0.33.0
+
+### Phone and AI apps (Pro)
+
+- **Use Stackyard from your phone.** Turn on Remote access in Settings › Phone and AI apps, then
+  scan the QR code with your phone and add the page to your Home Screen. From there you can see
+  services, watched live sites, AI agents and approval cards, start or stop services, answer an
+  approval card, check a live site and back it up.
+- **Connect AI apps on your phone or the web.** "Connect an AI app" gives an MCP address and a
+  one-time sign-in code for Claude or ChatGPT custom connectors. They get the same tools and
+  approval cards as AI tools on this computer.
+- Everything goes through Stackyard Cloud over one outgoing connection. Nothing listens on your PC
+  and no port is opened. Settings lists every phone and AI app let in, each with Shut out.
+
+### Own server (preview)
+
+- **`stackyard runner` for Linux servers.** It connects a server to Stackyard Cloud, so the
+  phone page and AI apps can reach it, start and stop its services and see its websites.
+- **`stackyard server`** adds and removes websites on the server with automatic HTTPS, and
+  `stackyard licence` puts a Pro key on a computer from the terminal.
+- **A setup script** prepares a fresh Debian 12 or Ubuntu 24.04 server with Caddy, PHP, MariaDB
+  and a firewall. The Linux program is attached to each release. This hasn't been tried on a real
+  server yet.
+
 ## 0.32.0
 
 ### Live sites (Pro)
