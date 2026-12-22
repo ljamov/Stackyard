@@ -4,6 +4,40 @@ Each release has a section headed `## <version>`. The Installers workflow puts t
 version it builds into the release notes and into `latest.json`, so the app shows it next to the
 Update button, and the app shows its own version's section after it updates.
 
+## 0.32.0
+
+### Live sites (Pro)
+
+- **Look before you push.** In the Live site tab, pick pages and see the local and live page side
+  by side, or one picture with the changed parts marked.
+- **Nightly live backups.** A switch in the live site's Backups backs it up every night at 2:30 and
+  keeps the newest 7. There's also a Back up now button.
+- **Live site watch.** A status dot, response time and days left on the certificate in the Live
+  site panel. "Watch every 5 minutes" shows a Windows notice when a site goes down or its
+  certificate is about to run out.
+- **Plugin security check.** A Security tab in the WordPress view lists known vulnerabilities in
+  the site's plugins, themes and WordPress itself, with the version that fixes each one.
+
+### AI
+
+- **AI usage and cost** on the Agents board: what Claude Code and Codex cost over the last 7, 30
+  or 90 days, by day and by site, read from their own logs on this computer. Nothing is sent
+  anywhere.
+- **A notice when an agent is waiting.** If an AI agent in a terminal stops and waits for you while
+  Stackyard is in the background, Windows shows a notice.
+- **AI rules for every project.** Write them once under AI tools and Stackyard copies them into
+  each site's `AGENTS.md`. `CLAUDE.md` picks them up too.
+- **Ollama** as a service, with a Models panel to download and remove AI models that run on this
+  computer.
+
+### Sites and updates
+
+- **PHP upgrade check.** Before a site moves to a newer PHP, Stackyard lists code that the new
+  version removed or changed, by file and line.
+- **Update everything.** One button on Runtimes (or `stackyard update --all`) installs the newest
+  patch release of every runtime and service, restarting what was running.
+- **WordPress on SQLite** starter: a light WordPress with no database server, for tests and demos.
+
 ## 0.31.0
 
 ### Faster
