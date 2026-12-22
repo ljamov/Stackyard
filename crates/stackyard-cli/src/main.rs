@@ -30,6 +30,7 @@ use stackyard_core::supervisor::ProcessState;
 use stackyard_core::system::{self, Elevate};
 use stackyard_core::web::{self, Backend, Ports};
 use stackyard_core::{ai, images, paths, platform, sitepack, starters, Error};
+use stackyard_core::{licence, runner};
 
 mod wp;
 
@@ -38,6 +39,34 @@ mod wp;
 struct Cli {
     #[command(subcommand)]
     command: Command,
+}
+
+#[derive(Subcommand)]
+enum LicenceAction {
+    /// Add a Stackyard Pro key to this computer
+    Add { key: String },
+    /// Take Stackyard Pro off this computer, freeing it for another
+    Remove,
+}
+
+#[derive(Subcommand)]
+enum ServerAction {
+    /// Websites on this server
+    Sites,
+    /// Add a website; HTTPS comes on once its domain points here
+    Add {
+        domain: String,
+        /// Its folder; /var/www/<domain> when left out
+        #[arg(long)]
+        root: Option<PathBuf>,
+        /// Run it on this PHP, e.g. 8.3; the newest installed with --php alone
+        #[arg(long, num_args = 0..=1, default_missing_value = "")]
+        php: Option<String>,
+    },
+    /// Take a website off this server (its files stay)
+    Remove { domain: String },
+    /// The server's web, PHP and database services
+    Services,
 }
 
 #[derive(Subcommand)]
@@ -61,6 +90,18 @@ enum Command {
     Modules {
         #[command(subcommand)]
         action: Option<ModuleAction>,
+    },
+    /// Stackyard Pro on this computer: show it, add a key, or take it off
+    Licence {
+        #[command(subcommand)]
+        action: Option<LicenceAction>,
+    },
+    /// Own server (Linux): keep it connected to Stackyard Cloud, for the phone page and AI apps
+    Runner,
+    /// Own server (Linux): its websites and services
+    Server {
+        #[command(subcommand)]
+        action: ServerAction,
     },
     /// Show or change the domain ending for new sites (default .stack)
     Tld {
@@ -1153,6 +1194,53 @@ fn run(cli: Cli) -> stackyard_core::Result<()> {
         Command::Wp { args } => wp::run(args)?,
         Command::Ai { action } => ai_tools(action)?,
         Command::App { action } => app_actions(action)?,
+        Command::Licence { action } => {
+            let home = paths::home();
+            let status = match action {
+                None => licence::status(&home),
+                Some(LicenceAction::Add { key }) => licence::activate(&home, &key)?,
+                Some(LicenceAction::Remove) => licence::deactivate(&home)?,
+            };
+            println!("{}", serde_json::to_string_pretty(&status).unwrap_or_default());
+        }
+        Command::Runner => {
+            runner::run(&paths::home(), &own_program()?, env!("CARGO_PKG_VERSION"))?;
+        }
+        Command::Server { action } => match action {
+            ServerAction::Sites => {
+                let sites = runner::sites();
+                if sites.is_empty() {
+                    println!("No websites yet. Add one with: stackyard server add <domain> --php");
+                }
+                for site in sites {
+                    let php = site.php.map(|v| format!("PHP {v}")).unwrap_or_else(|| "static".into());
+                    println!("{:<32} {:<10} {}", site.domain, php, site.root.display());
+                }
+            }
+            ServerAction::Add { domain, root, php } => {
+                let php = match php.as_deref() {
+                    Some("") => Some(runner::php_versions().into_iter().next().ok_or_else(|| {
+                        Error::Setup("No PHP is installed on this server.".into())
+                    })?),
+                    other => other.map(str::to_string),
+                };
+                let site = runner::add_site(&domain, root.as_deref(), php.as_deref())?;
+                println!(
+                    "Added {} ({}). Point its DNS A record at this server; HTTPS starts by itself.",
+                    site.domain,
+                    site.root.display()
+                );
+            }
+            ServerAction::Remove { domain } => {
+                runner::remove_site(&domain)?;
+                println!("Took {domain} off this server. Its files are still there.");
+            }
+            ServerAction::Services => {
+                for unit in runner::units() {
+                    println!("{:<20} {:<12} {}", unit.id, unit.name, unit.state);
+                }
+            }
+        },
         Command::Tld { value: None } => println!("{}", Settings::load()?.tld),
         Command::Tld { value: Some(value) } => {
             let mut settings = Settings::load()?;
