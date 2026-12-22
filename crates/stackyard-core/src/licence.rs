@@ -259,7 +259,7 @@ fn now_secs() -> u64 {
         .unwrap_or(0)
 }
 
-fn now_iso() -> String {
+pub(crate) fn now_iso() -> String {
     let secs = now_secs() as i64;
     let days = secs.div_euclid(86_400);
     let rem = secs.rem_euclid(86_400);

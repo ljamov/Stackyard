@@ -27,6 +27,17 @@ kind = "blocked"
 kind = "blocked"
 [console_write]
 kind = "blocked"
+# Remote access lets phones and AI apps in: only the user decides that.
+[remote_set]
+kind = "blocked"
+[remote_code]
+kind = "blocked"
+[remote_revoke]
+kind = "blocked"
+[remote_tokens]
+kind = "blocked"
+[agent_states]
+kind = "blocked"
 [console_resize]
 kind = "blocked"
 [console_place]

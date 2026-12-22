@@ -90,6 +90,7 @@ pub fn follow(app: &AppHandle) {
                         crate::applog::info(&format!("licence is now {:?}", status.state));
                         let _ = app.emit("licence-changed", &status);
                         recheck_updates(&app);
+                        crate::remoteaccess::follow(&app);
                     }
                     Ok(_) => {}
                     Err(e) => crate::applog::info(&format!("licence check-in later: {e}")),

@@ -524,3 +524,10 @@ export function mockPagePicture(hue: number, box: boolean): string {
     )
   );
 }
+
+/** A made-up QR code for the browser preview's phone sign-in. */
+export function mockQr(): string {
+  let path = "";
+  for (let y = 0; y < 25; y++) for (let x = 0; x < 25; x++) if ((x * 7 + y * 13 + x * y) % 3 === 0 || (x < 7 && y < 7) || (x > 17 && y < 7) || (x < 7 && y > 17)) path += `M${x + 4} ${y + 4}h1v1h-1z`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 33 33" shape-rendering="crispEdges"><rect width="33" height="33" fill="#fff"/><path d="${path}" fill="#000"/></svg>`;
+}

@@ -56,6 +56,7 @@ mod phone;
 mod phpsettings;
 mod projectfile;
 mod remote;
+mod remoteaccess;
 mod sitecache;
 mod sitecheck;
 mod sitepics;
@@ -2931,6 +2932,12 @@ pub fn run() {
             agents::ai_rules_save,
             updateall::update_all_check,
             aimodels::ai_models,
+            remoteaccess::agent_states,
+            remoteaccess::remote_status,
+            remoteaccess::remote_set,
+            remoteaccess::remote_code,
+            remoteaccess::remote_tokens,
+            remoteaccess::remote_revoke,
             aimodels::ai_model_pull,
             aimodels::ai_model_remove,
             updateall::update_all_run,
@@ -3054,6 +3061,7 @@ pub fn run() {
                 )),
             }
             updates::watch(app.handle());
+            remoteaccess::follow(app.handle());
             detach_old_projects();
             std::thread::spawn(|| {
                 paths::clean_old_work(&paths::home());

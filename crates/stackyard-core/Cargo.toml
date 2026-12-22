@@ -36,6 +36,8 @@ image = { version = "0.25", default-features = false, features = ["jpeg", "png",
 ravif = { version = "0.13", default-features = false, features = ["threading"] }
 webp = { version = "0.3", default-features = false }
 oxipng = { version = "10", default-features = false, features = ["parallel"] }
+# Remote access for Pro: the WebSocket the PC keeps open to Stackyard Cloud.
+tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

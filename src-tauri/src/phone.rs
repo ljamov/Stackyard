@@ -35,7 +35,7 @@ fn lan_address() -> Option<IpAddr> {
 }
 
 /// A QR code as a small SVG, dark squares on white with a quiet zone.
-fn qr_svg(text: &str) -> Option<String> {
+pub(crate) fn qr_svg(text: &str) -> Option<String> {
     let code = qrcode::QrCode::new(text.as_bytes()).ok()?;
     let width = code.width();
     let colors = code.to_colors();

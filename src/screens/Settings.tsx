@@ -8,6 +8,7 @@ import { IgnoreSettings } from "../components/IgnoreList";
 import { McpPermissions } from "../components/McpPermissions";
 import { Updates } from "../components/Updates";
 import { ProLicence } from "../components/ProLicence";
+import { RemoteAccess } from "../components/RemoteAccess";
 import { api, errorText, type McpStatus, type McpTool, type Module } from "../lib/api";
 import { useModules } from "../lib/modules";
 import { useLoad } from "../lib/useLoad";
@@ -98,6 +99,8 @@ export function Settings() {
       <Updates />
 
       <ProLicence />
+
+      <RemoteAccess />
 
       <AppearanceSettings />
 

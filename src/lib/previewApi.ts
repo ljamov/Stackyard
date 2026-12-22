@@ -5,6 +5,7 @@
 import type { ConsoleInfo, AiApp, AiProgress, AiTool, Api, Blueprint, CleanupItem, CodeEditor, CodeEditors, CopyInfo, CustomService, Database, DbBackup, DefenderExclusions, DefenderStatus, DoctorCheck, Dump, FfmpegProgress, FfmpegStatus, GitCommit, GitStatus, ImageFormat, ImageResult, ImagesProgress, InstallProgress, InterfaceFile, InterfaceFileName, McpStatus, McpTool, Module, PackProgress, PhoneLink, PhpMyAdminStatus, PhpSettings, PlannedFile, PreviewNotes, PreviewRequest, ProjectFileView, RemoteBackup, RemoteConnection, RemoteEntry, RemoteProgress, RuntimeFamily, RuntimeKind, RuntimeVersion, SchedulePreview, Service, ServiceProgress, ShareLink, ShareProgress, ShareStatus, Site, SiteBackup, SiteCache, SiteDb, SiteMoveProgress, SiteSettings, SiteSize, SiteVersion, SiteWorkers, SleepSettings, Starter, StarterProgress, StartupSettings, SystemStatus, Task, TaskInput, TaskRun, TerminalStatus, ThemeFiles, UpdateStatus, UploadIgnore, VideoFormat, VideoResult, VideosProgress, WebhookStatus, Worker, WorkerView, WorkspaceContents } from "./api";
 import { arrange, flatten, type SiteItem } from "./siteGroups";
 import { previewCheck, inWordPress } from "./previewHelpers";
+import { mockQr } from "./theme";
 
 let consoleCount = 0;
 const consoleLine: Record<number, string> = {};
@@ -399,6 +400,11 @@ export function browserApi(): Api {
   const updateAllListeners = new Set<(p: import("./api").UpdateAllProgress) => void>();
   let aiModelList: import("./api").AiModel[] = [{ name: "qwen2.5-coder:7b", size: 4.68e9, modified_at: "2026-12-20T10:00:00Z" }];
   const aiModelListeners = new Set<(p: import("./api").AiModelProgress) => void>();
+  let remote: import("./api").RemoteStatus = { allowed: true, on: false, connected: false, error: null, since: null };
+  let remoteTokens: import("./api").RemoteToken[] = [
+    { id: "t1", kind: "phone", name: "iPhone", created_at: "2026-12-20T18:00:00Z", last_used_at: "2026-12-21T21:10:00Z" },
+    { id: "t2", kind: "ai", name: "Claude", created_at: "2026-12-21T09:00:00Z", last_used_at: null },
+  ];
   let aiRulesText = "Use tabs for indentation.\nWrite a test for every bug fix.\n";
   const notesBySite: Record<string, { requests: PreviewRequest[]; agents: boolean }> = {};
   const notesOf = (domain: string): PreviewNotes => {
@@ -1169,6 +1175,26 @@ const savedFiles = new Set<string>(["blog.stack"]);
       return `C:\\Users\\you\\Sites\\${domain.split(".")[0]}\\AGENTS.md`;
     },
     aiRules: async () => aiRulesText,
+    remoteStatus: async () => remote,
+    remoteSet: async (on) => {
+      await new Promise((r) => setTimeout(r, 500));
+      remote = { ...remote, on, connected: on, since: on ? new Date().toISOString() : null };
+      return remote;
+    },
+    remoteCode: async (kind) => ({
+      code: "K7QM-29XD",
+      kind,
+      expires_in: 600,
+      phone_url: "https://stackyard-cloud.ljamov.workers.dev/app#pair=K7QM-29XD",
+      mcp_url: "https://stackyard-cloud.ljamov.workers.dev/mcp",
+      qr: kind === "phone" ? mockQr() : null,
+    }),
+    remoteTokens: async () => ({ tokens: remoteTokens, connected: remote.connected, mcp_url: "https://stackyard-cloud.ljamov.workers.dev/mcp", phone_url: "https://stackyard-cloud.ljamov.workers.dev/app" }),
+    remoteRevoke: async (id) => {
+      remoteTokens = remoteTokens.filter((t) => t.id !== id);
+      return { tokens: remoteTokens, connected: remote.connected, mcp_url: "https://stackyard-cloud.ljamov.workers.dev/mcp", phone_url: "https://stackyard-cloud.ljamov.workers.dev/app" };
+    },
+    agentStates: async () => {},
     aiModels: async () => aiModelList,
     aiModelPull: async (name) => {
       for (let done = 0; done <= 10; done += 2) {
